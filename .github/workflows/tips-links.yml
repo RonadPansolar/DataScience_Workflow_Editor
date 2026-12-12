@@ -1,0 +1,75 @@
+# 주 1회 토막상식 링크를 점검합니다(계획 6절).
+# 응답이 없거나 오류(4xx·5xx)인 글이 있으면 "토막상식-링크" 라벨의 이슈를 올리고(열려 있으면 고치고),
+# 모두 열리면 열린 이슈를 닫습니다.
+name: 토막상식 링크 점검
+
+on:
+  schedule:
+    - cron: '41 0 * * 1' # 매주 월요일 09:41(한국 시각)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: tips-links
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: 24
+
+jobs:
+  links:
+    name: 링크 점검
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 저장소 받기
+        uses: actions/checkout@v6
+
+      - name: pnpm 준비
+        uses: pnpm/action-setup@v6
+
+      - name: Node.js 준비
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: 부품 설치
+        run: pnpm install --frozen-lockfile
+
+      - name: 링크 점검
+        run: |
+          pnpm tips:links --json link-report.json --markdown link-report.md
+          cat link-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 이슈 올리기·고치기·닫기
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const fs = require('fs');
+            const report = JSON.parse(fs.readFileSync('link-report.json', 'utf8'));
+            const body = fs.readFileSync('link-report.md', 'utf8');
+            const label = '토막상식-링크';
+            try {
+              await github.rest.issues.getLabel({ ...context.repo, name: label });
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              await github.rest.issues.createLabel({ ...context.repo, name: label, color: '0f766e', description: '주 1회 토막상식 링크 점검' });
+            }
+            const { data: open } = await github.rest.issues.listForRepo({ ...context.repo, state: 'open', labels: label, per_page: 10 });
+            const existing = open.find((issue) => !issue.pull_request);
+            if (report.failed.length > 0) {
+              const title = `토막상식 링크 점검: 문제 ${report.failed.length}개 (${report.checkedDate})`;
+              if (existing) {
+                await github.rest.issues.update({ ...context.repo, issue_number: existing.number, title, body });
+                await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body: `${report.checkedDate}에 다시 점검했습니다. 문제가 있는 링크 ${report.failed.length}개.` });
+              } else {
+                await github.rest.issues.create({ ...context.repo, title, body, labels: [label] });
+              }
+            } else if (existing) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body: `${report.checkedDate} 점검에서 링크가 모두 열렸습니다. 이슈를 닫습니다.` });
+              await github.rest.issues.update({ ...context.repo, issue_number: existing.number, state: 'closed', state_reason: 'completed' });
+            }
