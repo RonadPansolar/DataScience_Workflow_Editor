@@ -23,6 +23,14 @@
 - 화면은 WCAG 2.2 AA를 지킵니다. 브라우저 시험의 axe 검사에서 위반이 없어야 합니다.
 - 상대 경로 import에는 `.ts`/`.tsx` 확장자를 붙입니다(스크립트를 Node로 바로 돌리기 위해). enum, namespace, 매개변수 속성처럼 지워지지 않는 TypeScript 문법은 쓰지 않습니다.
 
+## 화면 만들 때
+
+- 편집기 화면은 `src/editors/`에 있습니다. 메뉴 막대, 도구 상자, 명령 팔레트, 단축키 안내는 한 명령 목록(`Command`)에서 만듭니다. 새 기능은 명령 목록에 먼저 더하고, 아직 동작하지 않으면 `disabledReason`에 언제 더해지는지 적습니다.
+- 한 글자 단축키는 `keyScope: 'canvas'`로 두어 캔버스·도구 상자에 포커스가 있을 때만 동작하게 합니다(WCAG 2.1.4). 키는 `KeyboardEvent.code`로 비교합니다(`src/editors/shared/keys.ts`).
+- 화면 영역은 `data-region` 속성으로 찾습니다. 렌더 중에 ref를 읽거나 쓰지 않습니다(eslint `react-hooks/refs`).
+- 인라인 `style` 속성 문자열과 `<style>` 요소는 CSP가 막습니다. 모양은 클래스(`src/editors/editors.css`)로 주고, 위치·색 같은 값만 React `style` 객체(CSSOM)로 넣습니다.
+- 도움말 글은 `help/<편집기>/*.md`(머리말: id, title, order, summary, sources)에 씁니다. ```` ```example ````은 입력과 결과, ```` ```source ````는 입력만, ```` ```bad ````는 쓰지 않는 표기입니다. 수식은 KaTeX가 읽지 못하면 빌드가 멈춥니다. 링크는 `https://` 주소나 `#help-<글 id>`만 씁니다.
+
 ## 올리기 전에
 
 ```sh
