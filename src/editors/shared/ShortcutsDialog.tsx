@@ -11,7 +11,8 @@ interface ShortcutsDialogProps {
   readonly commands: readonly Command[];
   readonly extra?: readonly { readonly keys: string; readonly label: string; readonly group: string }[];
   readonly onClose: () => void;
-  readonly theme?: 'dark' | 'light';
+  /** dark·light는 로드맵 편집기의 작업 공간 색, auto는 시스템 설정을 따르는 데이터베이스 편집기 */
+  readonly theme?: 'dark' | 'light' | 'auto';
 }
 
 export function ShortcutsDialog({ open, title, commands, extra = [], onClose, theme = 'dark' }: ShortcutsDialogProps) {

@@ -40,6 +40,27 @@ export function reshuffle(ids: readonly string[], random: () => number, avoidFir
   return order;
 }
 
+export interface RoundProgress {
+  /** 이번 바퀴에서 본 글 id(본 차례대로) */
+  readonly seen: readonly string[];
+  /** 이번 바퀴에서 아직 보지 않은 글 수 */
+  readonly remaining: number;
+  /** 이번 바퀴에서 두 번 이상 나온 글 id. 차례가 바르면 늘 비어 있습니다 */
+  readonly repeated: readonly string[];
+}
+
+/** 이번 바퀴의 진행(계획 7절 2단계 "60개가 겹치지 않고 한 바퀴 돎"을 화면에서 확인하는 데 씀) */
+export function roundProgress(state: RotationState): RoundProgress {
+  const seen = state.order.slice(0, Math.max(0, state.index + 1));
+  const counts = new Map<string, number>();
+  for (const id of seen) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return {
+    seen,
+    remaining: state.order.length - seen.length,
+    repeated: [...counts].filter(([, count]) => count > 1).map(([id]) => id),
+  };
+}
+
 function sameSet(a: readonly string[], b: readonly string[]): boolean {
   if (a.length !== b.length) return false;
   const set = new Set(a);

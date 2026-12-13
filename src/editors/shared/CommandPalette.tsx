@@ -35,7 +35,8 @@ interface PaletteProps {
   readonly items: readonly PaletteItem[];
   readonly emptyText: string;
   readonly onClose: () => void;
-  readonly theme?: 'dark' | 'light';
+  /** dark·light는 로드맵 편집기의 작업 공간 색, auto는 시스템 설정을 따르는 데이터베이스 편집기 */
+  readonly theme?: 'dark' | 'light' | 'auto';
   /** 목록 수 제한(파일 찾기처럼 많을 때) */
   readonly limit?: number;
 }

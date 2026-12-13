@@ -57,7 +57,8 @@ describe('주소', () => {
   it('편집기 주소와 열 페이지를 읽습니다', () => {
     expect(parseRoute('/db')).toEqual({ name: 'db', open: null });
     expect(parseRoute('/db?open=du-explore-data')).toEqual({ name: 'db', open: 'du-explore-data' });
-    expect(parseRoute('/roadmap/')).toEqual({ name: 'roadmap' });
+    expect(parseRoute('/roadmap/')).toEqual({ name: 'roadmap', focus: null });
+    expect(parseRoute('/roadmap?focus=phase-du')).toEqual({ name: 'roadmap', focus: 'phase-du' });
     expect(parseRoute('/nope')).toEqual({ name: 'not-found', path: '/nope' });
   });
 });

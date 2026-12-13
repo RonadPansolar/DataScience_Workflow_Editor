@@ -1,9 +1,10 @@
 import { Database, House } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { shortSha } from '../../app/format.ts';
 import { useLibraryData } from '../../app/library-data.ts';
 import { href, navigate } from '../../app/router.ts';
 import { appStore, useActiveSource, useAppState } from '../../app/store.ts';
+import { useSaveStatus } from '../../app/use-save-status.ts';
 import { flowFrom, type RoadmapView } from '../../core/roadmap/view.ts';
 import { cmd, isEnabled, menuLabel, SEPARATOR, type Command, type MenuDef } from '../shared/commands.ts';
 import { CommandPalette, commandItems } from '../shared/CommandPalette.tsx';
@@ -31,7 +32,26 @@ const REGION_NAME: Record<Region, string> = {
   help: '도움말 패널',
 };
 
-const DEFAULT_LAYOUT = { left: true, right: true, bottom: true, expanded: false, grid: true, minimap: true };
+/** 작업 공간 색(정책안 14.3, 19.1): 포토샵처럼 어두운 색이 기본이고, 밝게나 시스템 설정 따르기로 바꿉니다. */
+type WorkspaceTheme = 'dark' | 'light' | 'system';
+const THEMES: readonly WorkspaceTheme[] = ['dark', 'light', 'system'];
+
+const DEFAULT_LAYOUT = { left: true, right: true, bottom: true, expanded: false, grid: true, minimap: true, theme: 'dark' as WorkspaceTheme };
+
+const DARK_QUERY = '(prefers-color-scheme: dark)';
+
+function subscribeColorScheme(onChange: () => void): () => void {
+  const media = window.matchMedia(DARK_QUERY);
+  media.addEventListener('change', onChange);
+  return () => media.removeEventListener('change', onChange);
+}
+
+function prefersDark(): boolean {
+  return window.matchMedia(DARK_QUERY).matches;
+}
+
+/** 단계 블록에서 들어올 때의 확대 비율(정책안 19.6: 단계 블록 수준에서 노드를 누르면 60%로 확대해 그 자리로 감) */
+const FOCUS_ZOOM = 0.6;
 
 /** 화면 영역 요소(data-region). 편집기는 한 번에 하나만 열리므로 문서에서 찾습니다. */
 function regionElement(region: Exclude<Region, 'help'>): HTMLElement | null {
@@ -45,7 +65,7 @@ function fitViewport(bounds: { x: number; y: number; width: number; height: numb
   return { zoom, x: (size.width - width * zoom) / 2 - bounds.x * zoom, y: (size.height - height * zoom) / 2 - bounds.y * zoom };
 }
 
-export function RoadmapEditor() {
+export function RoadmapEditor({ focus = null }: { readonly focus?: string | null } = {}) {
   const appState = useAppState();
   const active = useActiveSource();
   const data = useLibraryData(active);
@@ -68,6 +88,11 @@ export function RoadmapEditor() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [announcement, setAnnouncement] = useState('');
   const [fittedFor, setFittedFor] = useState<string | null>(null);
+  const [focusedFor, setFocusedFor] = useState<string | null>(null);
+  const systemDark = useSyncExternalStore(subscribeColorScheme, prefersDark, () => true);
+  const theme: WorkspaceTheme = THEMES.includes(layout.theme) ? layout.theme : 'dark';
+  const light = theme === 'light' || (theme === 'system' && !systemDark);
+  const saveStatus = useSaveStatus();
 
 
   const toolDef = TOOLS.find((candidate) => candidate.id === tool) ?? TOOLS[0]!;
@@ -83,6 +108,23 @@ export function RoadmapEditor() {
   if (fitKey && fitKey !== fittedFor) {
     setFittedFor(fitKey);
     setViewport(fitViewport(view!.bounds, size));
+  }
+  // 첫 화면의 로드맵 개요에서 단계를 누르고 들어오면(#/roadmap?focus=<노드 id>) 그 노드를 60%로 가운데에 둡니다.
+  const focusKey = fitKey && focus ? `${fitKey}:${focus}` : null;
+  if (focusKey && focusKey !== focusedFor) {
+    setFocusedFor(focusKey);
+    const target = view!.nodes.find((node) => node.id === focus);
+    if (target) {
+      setSelection(new Set([target.id]));
+      setViewport({
+        zoom: FOCUS_ZOOM,
+        x: size.width / 2 - (target.x + target.width / 2) * FOCUS_ZOOM,
+        y: size.height / 2 - (target.y + Math.min(target.height, size.height / FOCUS_ZOOM - 80) / 2) * FOCUS_ZOOM,
+      });
+      setAnnouncement(`${target.title}(으)로 왔습니다. 확대 60%`);
+    } else {
+      setAnnouncement(`"${focus}" 노드는 지금 로드맵에 없습니다.`);
+    }
   }
 
   const announce = useCallback((text: string) => {
@@ -255,13 +297,40 @@ export function RoadmapEditor() {
     { id: 'view.preview', group: '보기', label: '미리보기 모드', keys: 'Mod+Alt+2', checked: mode === 'preview', radio: true, run: () => setMode('preview') },
     { id: 'view.compare', group: '보기', label: '비교 모드', keys: 'Mod+Alt+3', checked: mode === 'compare', radio: true, disabledReason: '편집 묶음이 없어 견줄 것이 없습니다(5단계).', run: () => setMode('compare') },
     { id: 'view.toggle', group: '보기', label: '편집과 미리보기 바꾸기', keys: 'Mod+E', run: () => setMode(mode === 'edit' ? 'preview' : 'edit') },
-    { id: 'view.zoomIn', group: '보기', label: '확대', keys: 'Mod+=', keyScope: 'canvas', disabledReason: noRoadmap, run: () => zoomBy(1) },
-    { id: 'view.zoomOut', group: '보기', label: '축소', keys: 'Mod+-', keyScope: 'canvas', disabledReason: noRoadmap, run: () => zoomBy(-1) },
+    { id: 'view.zoomIn', group: '보기', label: '확대', keys: '=', keyScope: 'canvas', disabledReason: noRoadmap, run: () => zoomBy(1) },
+    { id: 'view.zoomOut', group: '보기', label: '축소', keys: '-', keyScope: 'canvas', disabledReason: noRoadmap, run: () => zoomBy(-1) },
     { id: 'view.zoom100', group: '보기', label: '100%로', keys: 'Shift+0', keyScope: 'canvas', disabledReason: noRoadmap, run: () => zoomTo(1) },
     { id: 'view.fit', group: '보기', label: '전체 보기', keys: 'Shift+1', keyScope: 'canvas', disabledReason: noRoadmap, run: fitAll },
     { id: 'view.fitSelection', group: '보기', label: '고른 것 보기', keys: 'Shift+2', keyScope: 'canvas', disabledReason: selectedNodes.length ? null : '고른 노드가 없습니다.', run: fitSelection },
     { id: 'view.grid', group: '보기', label: '격자 보기', keys: 'G', keyScope: 'canvas', checked: layout.grid, run: () => setLayout({ ...layout, grid: !layout.grid }) },
     { id: 'view.minimap', group: '보기', label: '미니맵', keys: 'M', keyScope: 'canvas', checked: layout.minimap, run: () => setLayout({ ...layout, minimap: !layout.minimap }) },
+    {
+      id: 'view.themeDark',
+      group: '보기',
+      label: '어두운 작업 공간',
+      description: '포토샵처럼 막대·패널·캔버스 바탕을 어둡게 둡니다(기본).',
+      checked: theme === 'dark',
+      radio: true,
+      run: () => setLayout({ ...layout, theme: 'dark' }),
+    },
+    {
+      id: 'view.themeLight',
+      group: '보기',
+      label: '밝은 작업 공간',
+      description: '막대·패널·캔버스 바탕을 밝게 둡니다. 단계 색과 카드 모양은 같습니다.',
+      checked: theme === 'light',
+      radio: true,
+      run: () => setLayout({ ...layout, theme: 'light' }),
+    },
+    {
+      id: 'view.themeSystem',
+      group: '보기',
+      label: '시스템 설정 따르기',
+      description: '운영체제의 밝은·어두운 모드를 따릅니다.',
+      checked: theme === 'system',
+      radio: true,
+      run: () => setLayout({ ...layout, theme: 'system' }),
+    },
     // 도구
     ...TOOLS.map(
       (definition): Command => ({
@@ -377,6 +446,11 @@ export function RoadmapEditor() {
         SEPARATOR,
         cmd('view.grid'),
         cmd('view.minimap'),
+        SEPARATOR,
+        menuLabel('작업 공간 색'),
+        cmd('view.themeDark'),
+        cmd('view.themeLight'),
+        cmd('view.themeSystem'),
       ],
     },
     {
@@ -476,10 +550,9 @@ export function RoadmapEditor() {
   })();
 
   const base = active ? `${active.ref ?? 'zip'}@${shortSha(active.commit)}` : null;
-  const storageText = appState.dbError ? '브라우저 저장소를 쓸 수 없음' : appState.storage?.persisted ? '영구 저장' : '브라우저 저장소';
 
   return (
-    <div className={`ps-root ${spaceHeld ? 'is-panning' : ''}`} data-testid="roadmap-editor">
+    <div className={`ps-root${light ? ' ps-light' : ''}${spaceHeld ? ' is-panning' : ''}`} data-testid="roadmap-editor" data-theme={light ? 'light' : 'dark'}>
       <h1 id="main-heading" tabIndex={-1} className="sr-only">
         로드맵 편집기
       </h1>
@@ -588,7 +661,10 @@ export function RoadmapEditor() {
         <span>{selectionText}</span>
         <span>문제 {problems.length}</span>
         <span className="ml-auto">기준 {base ?? '없음'}</span>
-        <span>저장: {storageText}</span>
+        <span title={saveStatus.detail} data-testid="roadmap-save-status">
+          <span aria-hidden="true">{saveStatus.icon} </span>저장: {saveStatus.label}
+          {saveStatus.reminder.due && saveStatus.label !== '작업 보관 파일을 내보낼 때' ? ' · ▲ 작업 보관 파일을 내보낼 때' : ''}
+        </span>
         <span>인터넷: {appState.online ? '연결됨' : '끊김'}</span>
       </footer>
       <p className="sr-only" aria-live="polite">
@@ -596,6 +672,7 @@ export function RoadmapEditor() {
       </p>
       <CommandPalette
         open={paletteOpen}
+        theme={light ? 'light' : 'dark'}
         title="명령 팔레트"
         placeholder="명령 이름이나 초성으로 찾기"
         items={commandItems(commands.filter((command) => command.id !== 'help.shortcutsCanvas'))}
@@ -604,6 +681,7 @@ export function RoadmapEditor() {
       />
       <ShortcutsDialog
         open={shortcutsOpen}
+        theme={light ? 'light' : 'dark'}
         title="로드맵 편집기 단축키"
         commands={commands}
         extra={[

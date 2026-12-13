@@ -1,7 +1,7 @@
 import { Lightbulb, Shuffle } from 'lucide-react';
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { getTips } from '../tips/index.ts';
-import type { RotationState } from '../tips/rotation.ts';
+import { roundProgress, type RotationState } from '../tips/rotation.ts';
 import { tipRotation } from '../tips/today.ts';
 import { ExternalLink } from './ui.tsx';
 
@@ -56,16 +56,42 @@ export function TipCard() {
         </>
       ) : null}
       {rotation && state && tips ? (
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button type="button" className="btn btn-secondary" onClick={() => rotation.next()}>
-            <Shuffle className="size-4" aria-hidden="true" />
-            다른 토막상식
-          </button>
-          <span className="muted text-xs" data-testid="tip-position">
-            {state.index + 1} / {state.order.length} · {state.round}바퀴째
-          </span>
-        </div>
+        <>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button type="button" className="btn btn-secondary" onClick={() => rotation.next()}>
+              <Shuffle className="size-4" aria-hidden="true" />
+              다른 토막상식
+            </button>
+            <span className="muted text-xs" data-testid="tip-position">
+              {state.index + 1} / {state.order.length} · {state.round}바퀴째
+            </span>
+          </div>
+          <RoundDetails state={state} headline={(tipId) => tips.tips.find((candidate) => candidate.id === tipId)?.headline ?? tipId} />
+        </>
       ) : null}
     </section>
+  );
+}
+
+/** 이번 바퀴에서 본 글 목록. 60개를 다 보면 겹친 글이 없는지 여기서 확인합니다. */
+function RoundDetails({ state, headline }: { state: RotationState; headline: (id: string) => string }) {
+  const progress = roundProgress(state);
+  return (
+    <details className="tip-round mt-3 text-sm" data-testid="tip-round">
+      <summary className="cursor-pointer select-none">
+        이번 바퀴에서 본 글 <span data-testid="tip-round-seen">{progress.seen.length}</span>개 · 남은 글 {progress.remaining}개 · 겹친 글{' '}
+        <span data-testid="tip-round-repeated">{progress.repeated.length}</span>개
+      </summary>
+      <p className="muted mt-2 text-xs">
+        {state.round}바퀴째의 차례입니다. 한 바퀴({state.order.length}개)를 다 보면 새로 섞고, 직전 글은 다음 바퀴의 첫 글로 오지 않습니다. 이 기록은 이 브라우저에만 있습니다.
+      </p>
+      <ol className="tip-round-list mt-2 list-decimal space-y-0.5 pl-6" data-testid="tip-round-list" tabIndex={0} aria-label="이번 바퀴에서 본 글 목록">
+        {progress.seen.map((id) => (
+          <li key={id} data-tip-id={id}>
+            {headline(id)}
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }
