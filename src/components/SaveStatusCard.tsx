@@ -75,8 +75,8 @@ export function SaveStatusCard() {
         ) : null}
         <dt>담긴 것</dt>
         <dd data-testid="store-contents">
-          원본 묶음 {state.sources.length}개(최근 {MAX_SOURCES}개까지 보관) · 초안 0개 · 편집 묶음 0개
-          <span className="muted"> — 초안과 편집 묶음은 3단계부터 생깁니다.</span>
+          원본 묶음 {state.sources.length}개(최근 {MAX_SOURCES}개까지, 편집 묶음이 쓰는 기준은 더 남김) · 편집 묶음 {state.bundles.filter((bundle) => bundle.status !== 'merged').length}개 · 초안{' '}
+          {state.drafts.length}개
         </dd>
         <dt>작업 보관 파일</dt>
         <dd data-testid="archive-last">

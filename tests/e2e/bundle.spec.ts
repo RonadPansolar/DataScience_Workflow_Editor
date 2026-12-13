@@ -6,13 +6,14 @@ import { writeZip } from '../../src/core/zip/write.ts';
 import { sampleBundleInput } from '../helpers/bundle-fixture.ts';
 import { expectNoAxeViolations, watchPage } from './helpers.ts';
 
-// 반영 zip 확인 화면(데이터베이스 편집기 정책 12.9 다시 가져오기의 검사, 12.11)
+// 편집 묶음 화면의 반영 zip 확인(데이터베이스 편집기 정책 12.9 다시 가져오기의 검사, 12.11)
 test('반영 zip을 열어 요약·파일·검사·차이를 보고, 변조된 zip은 거부한다', async ({ page }) => {
   const watcher = await watchPage(page);
   const { bytes, fileName } = await writeChangeBundle(sampleBundleInput());
   await page.goto('./#/bundle');
-  await expect(page.getByRole('heading', { level: 1, name: '반영 zip 확인' })).toBeVisible();
-  await expect(page.getByRole('link', { name: '반영 zip 확인' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { level: 1, name: '편집 묶음' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '편집 묶음', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { level: 2, name: '반영 zip 확인과 다시 가져오기' })).toBeVisible();
   const input = page.getByTestId('bundle-drop').locator('input[type=file]');
   await input.setInputFiles({ name: fileName, mimeType: 'application/zip', buffer: Buffer.from(bytes) });
 
@@ -27,6 +28,9 @@ test('반영 zip을 열어 요약·파일·검사·차이를 보고, 변조된 z
   await page.getByText('diff.patch 보기').click();
   await expect(page.getByRole('region', { name: 'diff.patch 내용' })).toContainText('+분포와 이상치를 봅니다.');
   await expectNoAxeViolations(page);
+  // 기준 커밋을 불러오지 않았으면 다시 가져오기는 그 커밋을 먼저 불러오라고 알립니다.
+  await page.getByTestId('bundle-restore').click();
+  await expect(page.getByText(/기준 커밋\([0-9a-f]{7}\)을 먼저 불러와야/)).toBeVisible();
 
   const files = unzipSync(bytes);
   files['content/kb/theory/missing-values.md'] = utf8('바뀐 내용');

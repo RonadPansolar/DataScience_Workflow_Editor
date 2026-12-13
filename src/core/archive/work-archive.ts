@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { base64ToBytes, bytesToBase64, decodeUtf8, utf8 } from '../bytes.ts';
 import { EditorError } from '../errors.ts';
 import { sha256Hex } from '../hash.ts';
+import { draftSchema, editBundleSchema, keptOriginalSchema, type Draft, type EditBundle, type KeptOriginal } from '../edit/types.ts';
 import { sourceBundleSchema, type SourceBundle } from '../source/types.ts';
 import type { EditorDB, SettingRecord } from '../store/db.ts';
 import { BROWSER_LOCAL_SETTINGS, isSettingKey, SETTING_SCHEMAS } from '../store/settings.ts';
@@ -11,17 +12,20 @@ import { readZipDirectory, readZipEntry } from '../zip/read.ts';
 import { writeZip } from '../zip/write.ts';
 
 // 작업 보관 파일: 원문 보관소 전체를 zip 하나로 내보내고 가져옵니다(데이터베이스 편집기 정책 12.2).
-// 다른 기기·브라우저로 옮길 때와 백업에 씁니다. 1단계의 원문 보관소는 설정, 원본 묶음, 파일 내용입니다.
-// 초안·보관 원문·편집 묶음 저장소가 생기면(3·4단계) schemaVersion을 올리고 이전 판 파일을 읽는 변환을 더합니다.
+// 다른 기기·브라우저로 옮길 때와 백업에 씁니다. 1판은 설정, 원본 묶음, 파일 내용이고,
+// 2판(3단계)은 편집 묶음, 초안, 보관 원문을 더합니다. 1판 파일도 그대로 가져옵니다.
 //
 // dsl-work-archive-<날짜>.zip
 // ├─ archive.json          kind, schemaVersion, 편집기 판, 만든 시각, 개수
 // ├─ stores/settings.json  [{ key, value }]
 // ├─ stores/sources.json   [원본 묶음]
-// └─ stores/blobs.json     [{ sha256, base64 }]   파일 내용. 가져올 때 SHA-256을 다시 계산해 확인합니다.
+// ├─ stores/blobs.json     [{ sha256, base64 }]   파일 내용. 가져올 때 SHA-256을 다시 계산해 확인합니다.
+// ├─ stores/bundles.json   [편집 묶음]            (2판)
+// ├─ stores/drafts.json    [초안]                 (2판)
+// └─ stores/originals.json [보관 원문]            (2판)
 
 export const WORK_ARCHIVE_KIND = 'dsl.work-archive';
-export const WORK_ARCHIVE_SCHEMA_VERSION = 1;
+export const WORK_ARCHIVE_SCHEMA_VERSION = 2;
 
 const FILES = {
   manifest: 'archive.json',
@@ -29,15 +33,27 @@ const FILES = {
   sources: 'stores/sources.json',
   blobs: 'stores/blobs.json',
 } as const;
-const ALLOWED = new Set<string>([...Object.values(FILES), 'stores/']);
+const EDIT_FILES = {
+  bundles: 'stores/bundles.json',
+  drafts: 'stores/drafts.json',
+  originals: 'stores/originals.json',
+} as const;
+const ALLOWED = new Set<string>([...Object.values(FILES), ...Object.values(EDIT_FILES), 'stores/']);
 
 const countSchema = z.number().int().nonnegative();
 export const workArchiveManifestSchema = z.strictObject({
   kind: z.literal(WORK_ARCHIVE_KIND),
-  schemaVersion: z.literal(WORK_ARCHIVE_SCHEMA_VERSION),
+  schemaVersion: z.union([z.literal(1), z.literal(2)]),
   editor: z.strictObject({ version: z.string().regex(VERSION_PATTERN) }),
   createdAt: z.iso.datetime(),
-  counts: z.strictObject({ settings: countSchema, sources: countSchema, blobs: countSchema }),
+  counts: z.strictObject({
+    settings: countSchema,
+    sources: countSchema,
+    blobs: countSchema,
+    bundles: countSchema.optional(),
+    drafts: countSchema.optional(),
+    originals: countSchema.optional(),
+  }),
 });
 export type WorkArchiveManifest = z.infer<typeof workArchiveManifestSchema>;
 
@@ -49,6 +65,9 @@ export interface WorkArchiveContent {
   readonly settings: readonly SettingRecord[];
   readonly sources: readonly SourceBundle[];
   readonly blobs: ReadonlyMap<string, Uint8Array>;
+  readonly bundles: readonly EditBundle[];
+  readonly drafts: readonly Draft[];
+  readonly originals: readonly KeptOriginal[];
   readonly warnings: readonly string[];
 }
 
@@ -74,13 +93,17 @@ export async function exportWorkArchive(
   editorVersion: string,
   now: Date = new Date(),
 ): Promise<{ bytes: Uint8Array<ArrayBuffer>; fileName: string; manifest: WorkArchiveManifest }> {
-  const tx = db.transaction(['settings', 'sources', 'blobs'], 'readonly');
-  const [settings, sources, blobs] = await Promise.all([
+  const tx = db.transaction(['settings', 'sources', 'blobs', 'bundles', 'drafts', 'originals'], 'readonly');
+  const [settings, sources, blobs, bundles, drafts, originals] = await Promise.all([
     tx.objectStore('settings').getAll(),
     tx.objectStore('sources').getAll(),
     tx.objectStore('blobs').getAll(),
+    tx.objectStore('bundles').getAll(),
+    tx.objectStore('drafts').getAll(),
+    tx.objectStore('originals').getAll(),
   ]);
   await tx.done;
+  const byKey = <T,>(key: (item: T) => string) => (a: T, b: T) => (key(a) < key(b) ? -1 : 1);
 
   const knownSettings = settings
     .filter((record) => isSettingKey(record.key) && !BROWSER_LOCAL_SETTINGS.has(record.key))
@@ -92,13 +115,23 @@ export async function exportWorkArchive(
     schemaVersion: WORK_ARCHIVE_SCHEMA_VERSION,
     editor: { version: editorVersion },
     createdAt: now.toISOString(),
-    counts: { settings: knownSettings.length, sources: orderedSources.length, blobs: orderedBlobs.length },
+    counts: {
+      settings: knownSettings.length,
+      sources: orderedSources.length,
+      blobs: orderedBlobs.length,
+      bundles: bundles.length,
+      drafts: drafts.length,
+      originals: originals.length,
+    },
   };
   const bytes = writeZip([
     { path: FILES.manifest, data: json(manifest) },
     { path: FILES.settings, data: json(knownSettings) },
     { path: FILES.sources, data: json(orderedSources) },
     { path: FILES.blobs, data: json(orderedBlobs.map((blob) => ({ sha256: blob.sha256, base64: bytesToBase64(blob.bytes) }))) },
+    { path: EDIT_FILES.bundles, data: json([...bundles].sort(byKey((item: EditBundle) => item.id))) },
+    { path: EDIT_FILES.drafts, data: json([...drafts].sort(byKey((item: Draft) => item.key))) },
+    { path: EDIT_FILES.originals, data: json([...originals].sort(byKey((item: KeptOriginal) => item.path))) },
   ]);
   return { bytes, fileName: workArchiveFileName(now), manifest };
 }
@@ -209,23 +242,54 @@ export async function parseWorkArchive(input: Uint8Array, editorVersion: string)
     }
   }
 
+  // 편집 묶음, 초안, 보관 원문(2판)
+  const readStore = <T,>(path: string, schema: z.ZodType<T>, label: string): T[] => {
+    const entry = byName.get(path);
+    if (!entry) {
+      if (manifest.schemaVersion >= 2) throw invalid('작업 보관 파일에 빠진 파일이 있습니다.', [path]);
+      return [];
+    }
+    const result = z.array(schema).safeParse(readJson(readZipEntry(input, entry), path));
+    if (!result.success) throw invalid(`${label} 목록의 모양이 틀립니다.`, zodDetails(result.error, path));
+    return result.data;
+  };
+  const bundles = readStore(EDIT_FILES.bundles, editBundleSchema, '편집 묶음');
+  const drafts = readStore(EDIT_FILES.drafts, draftSchema, '초안');
+  const originals = readStore(EDIT_FILES.originals, keptOriginalSchema, '보관 원문');
+  const bundleIds = new Set(bundles.map((bundle) => bundle.id));
+  const orphan = drafts.filter((draft) => !bundleIds.has(draft.bundleId));
+  if (orphan.length > 0) throw invalid('묶음이 없는 초안이 들어 있습니다.', orphan.slice(0, 10).map((draft) => draft.key));
+
   const counts = { settings: settings.length + skippedLocal, sources: sources.length, blobs: blobs.size };
   if (counts.settings !== manifest.counts.settings || counts.sources !== manifest.counts.sources || counts.blobs !== manifest.counts.blobs) {
     throw invalid('작업 보관 파일의 개수 기록이 내용과 다릅니다.', [JSON.stringify(manifest.counts), JSON.stringify(counts)]);
   }
+  if (
+    manifest.schemaVersion >= 2 &&
+    (manifest.counts.bundles !== bundles.length || manifest.counts.drafts !== drafts.length || manifest.counts.originals !== originals.length)
+  ) {
+    throw invalid('작업 보관 파일의 개수 기록이 내용과 다릅니다.', [JSON.stringify(manifest.counts)]);
+  }
 
   const warnings: string[] = [];
+  const missingSources = bundles.filter((bundle) => bundle.status !== 'merged' && !sourceIds.has(bundle.sourceId));
+  if (missingSources.length > 0) warnings.push(`기준 원본 묶음이 없는 편집 묶음이 ${missingSources.length}개 있습니다. 그 묶음은 내보내기 전에 기준을 다시 불러와야 합니다.`);
+  const activeBundle = settings.findIndex((record) => record.key === 'activeBundleId');
+  if (activeBundle >= 0 && !bundleIds.has(String(settings[activeBundle]!.value))) {
+    settings.splice(activeBundle, 1);
+    warnings.push('지금 편집 묶음 설정이 없는 묶음을 가리켜 뺐습니다.');
+  }
   const activeIndex = settings.findIndex((record) => record.key === 'activeSourceId');
   if (activeIndex >= 0 && !sourceIds.has(String(settings[activeIndex]!.value))) {
     settings.splice(activeIndex, 1);
     warnings.push('기준 원본 묶음 설정이 없는 묶음을 가리켜 뺐습니다.');
   }
-  return { manifest, settings, sources, blobs, warnings };
+  return { manifest, settings, sources, blobs, bundles, drafts, originals, warnings };
 }
 
 /** 검사를 마친 작업 보관 파일로 이 브라우저의 원문 보관소를 모두 바꿉니다(한 트랜잭션). 이 브라우저에만 뜻이 있는 설정은 지킵니다. */
 export async function replaceWithWorkArchive(db: EditorDB, content: WorkArchiveContent): Promise<void> {
-  const tx = db.transaction(['settings', 'sources', 'blobs'], 'readwrite');
+  const tx = db.transaction(['settings', 'sources', 'blobs', 'bundles', 'drafts', 'originals'], 'readwrite');
   const settings = tx.objectStore('settings');
   const sources = tx.objectStore('sources');
   const blobs = tx.objectStore('blobs');
@@ -234,9 +298,12 @@ export async function replaceWithWorkArchive(db: EditorDB, content: WorkArchiveC
     const record = await settings.get(key);
     if (record) local.push(record);
   }
-  await Promise.all([settings.clear(), sources.clear(), blobs.clear()]);
+  await Promise.all([settings.clear(), sources.clear(), blobs.clear(), tx.objectStore('bundles').clear(), tx.objectStore('drafts').clear(), tx.objectStore('originals').clear()]);
   for (const record of [...content.settings, ...local]) await settings.put(record);
   for (const bundle of content.sources) await sources.put(bundle);
   for (const [sha256, bytes] of content.blobs) await blobs.put({ sha256, bytes });
+  for (const bundle of content.bundles) await tx.objectStore('bundles').put(bundle);
+  for (const draft of content.drafts) await tx.objectStore('drafts').put(draft);
+  for (const original of content.originals) await tx.objectStore('originals').put(original);
   await tx.done;
 }

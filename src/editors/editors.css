@@ -1292,6 +1292,7 @@
   --obs-jsx: #be185d;
   --obs-math: #0f766e;
   --obs-error: #b91c1c;
+  --obs-warn: #92400e;
   display: flex;
   height: 100%;
   flex-direction: column;
@@ -1315,6 +1316,7 @@
     --obs-jsx: #f9a8d4;
     --obs-math: #5eead4;
     --obs-error: #fca5a5;
+    --obs-warn: #fcd34d;
   }
 }
 .obs-root :focus-visible {
@@ -1832,6 +1834,142 @@
 }
 .obs-error {
   color: var(--obs-error);
+}
+/* 편집(원문 모드), 데이터베이스 편집기 정책 2절·12.2 */
+.obs-hint {
+  margin: 2px 4px 0;
+  color: var(--obs-muted);
+  font-size: 12px;
+}
+.obs-button-primary {
+  border-color: var(--obs-accent-text);
+  background: var(--obs-accent-text);
+  color: #ffffff;
+}
+.obs-button-primary:hover {
+  background: var(--obs-accent);
+}
+@media (prefers-color-scheme: dark) {
+  .obs-button-primary,
+  .obs-button-primary:hover {
+    color: #1e1e1e;
+  }
+}
+.obs-mode-badge.is-editing {
+  border-color: var(--obs-accent);
+  color: var(--obs-accent-text);
+}
+.obs-gate {
+  display: grid;
+  max-width: 520px;
+  gap: 12px;
+  margin: 24px auto;
+  padding: 20px;
+  border: 1px solid var(--obs-border);
+  border-radius: 8px;
+  background: var(--obs-bg-2);
+}
+.obs-draft-note {
+  max-width: 780px;
+  margin: 12px auto 0;
+  padding: 6px 12px;
+  border: 1px solid var(--obs-border);
+  border-radius: 6px;
+  background: var(--obs-active);
+  font-size: 13px;
+}
+.obs-status-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.obs-editor {
+  display: flex;
+  max-width: 960px;
+  min-height: 100%;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 auto;
+  padding: 12px 20px 40px;
+}
+.obs-editor-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 13px;
+}
+.obs-editor-save {
+  color: var(--obs-muted);
+}
+.obs-editor-save.is-error {
+  color: var(--obs-error);
+}
+.obs-editor-text {
+  min-height: 55vh;
+  flex: 1;
+  padding: 12px 14px;
+  border: 1px solid var(--obs-border);
+  border-radius: 6px;
+  background: var(--obs-bg);
+  color: var(--obs-text);
+  font-family: var(--editor-mono);
+  font-size: 14px;
+  line-height: 1.6;
+  resize: vertical;
+  tab-size: 4;
+}
+.obs-diagnostics {
+  padding: 8px 10px;
+  border: 1px solid var(--obs-border);
+  border-radius: 6px;
+  background: var(--obs-bg-2);
+  font-size: 13px;
+}
+.obs-diagnostics-head {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+.obs-diagnostics-list {
+  display: grid;
+  max-height: 220px;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.obs-diag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+.obs-diag-level {
+  font-weight: 600;
+}
+.obs-diag.is-error .obs-diag-level {
+  color: var(--obs-error);
+}
+.obs-diag.is-warning .obs-diag-level {
+  color: var(--obs-warn);
+}
+.obs-diag.is-notice .obs-diag-level {
+  color: var(--obs-muted);
+}
+.obs-editor-output {
+  max-height: 50vh;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid var(--obs-border);
+  border-radius: 6px;
+  background: var(--obs-code-bg);
+  font-family: var(--editor-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .obs-field-label {
   display: block;

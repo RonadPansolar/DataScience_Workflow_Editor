@@ -117,6 +117,43 @@ export async function fetchCommitSha(repo: RepoRef, ref: string, options: GitHub
   return text;
 }
 
+const pullListSchema = z.array(
+  z.object({
+    number: z.number().int().positive(),
+    state: z.enum(['open', 'closed']),
+    merged_at: z.string().nullable().optional(),
+    html_url: z.string().startsWith('https://github.com/'),
+    title: z.string(),
+  }),
+);
+
+export interface PullRequestInfo {
+  readonly number: number;
+  readonly state: 'open' | 'closed' | 'merged';
+  readonly url: string;
+  readonly title: string;
+}
+
+/**
+ * 브랜치로 Pull Request를 찾습니다(데이터베이스 편집기 정책 12.10). 공개 저장소라 로그인 없이 API 1번.
+ * 같은 브랜치의 Pull Request가 여럿이면 가장 최근 것을 돌려줍니다.
+ */
+export async function fetchPullRequestForBranch(repo: RepoRef, branch: string, options: GitHubRequestOptions = {}): Promise<PullRequestInfo | null> {
+  const url = `${GITHUB_API}/repos/${repoPath(repo)}/pulls?state=all&per_page=10&head=${encodeURIComponent(`${repo.owner}:${branch}`)}`;
+  const response = await request(url, 'application/vnd.github+json', options, true);
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch (cause) {
+    throw new EditorError('source.bad-response', 'GitHub의 Pull Request 목록을 읽지 못했습니다.', { cause, details: [url] });
+  }
+  const parsed = pullListSchema.safeParse(body);
+  if (!parsed.success) throw new EditorError('source.bad-response', 'GitHub의 Pull Request 목록 모양이 예상과 다릅니다.', { details: [url] });
+  const latest = [...parsed.data].sort((a, b) => b.number - a.number)[0];
+  if (!latest) return null;
+  return { number: latest.number, state: latest.merged_at ? 'merged' : latest.state, url: latest.html_url, title: latest.title };
+}
+
 /** 커밋의 파일 목록(재귀 트리)을 읽습니다. API 1번. */
 export async function fetchTree(repo: RepoRef, commit: string, options: GitHubRequestOptions = {}): Promise<TreeEntry[]> {
   const url = `${GITHUB_API}/repos/${repoPath(repo)}/git/trees/${commit}?recursive=1`;

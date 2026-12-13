@@ -18,6 +18,7 @@ import {
   type FileChange,
 } from './manifest.ts';
 import { bundleReadme } from './readme.ts';
+import { SUMMARY_PATTERN } from './summary.ts';
 
 // 편집 묶음을 반영 zip으로 만듭니다(데이터베이스 편집기 정책 12.9, 로드맵 편집기 정책안 21.4).
 // 같은 입력이면 같은 바이트가 나옵니다(zip 시각 고정, 경로 순서).
@@ -67,7 +68,7 @@ function pad(n: number): string {
 }
 
 /** 묶음 이름의 영문 요약: 영문 소문자·숫자·하이픈(정책 12.1) */
-export const SUMMARY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export { SUMMARY_PATTERN };
 
 /** content/<YYYY-MM-DD>-<요약> 또는 roadmap/<YYYY-MM-DD>-<요약>. 날짜는 이 브라우저의 지역 날짜 */
 export function branchName(kind: 'content' | 'roadmap', date: Date, summary: string): string {
