@@ -8,3 +8,8 @@ declare module 'virtual:dsl-licenses' {
   const licenses: readonly { name: string; version: string; license: string }[];
   export default licenses;
 }
+
+declare module 'virtual:dsl-help' {
+  const docs: readonly import('./help/types.ts').HelpDoc[];
+  export default docs;
+}

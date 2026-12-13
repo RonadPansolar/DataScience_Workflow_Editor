@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import pkg from './package.json' with { type: 'json' };
 import { cspPlugin } from './vite/csp.ts';
+import { helpPlugin } from './vite/help-plugin.ts';
 import { licensesPlugin } from './vite/licenses-plugin.ts';
 import { tipsCheckPlugin } from './vite/tips-plugin.ts';
 
@@ -19,6 +20,7 @@ export default defineConfig({
     tailwindcss(),
     tipsCheckPlugin(),
     licensesPlugin(),
+    helpPlugin(),
     cspPlugin(),
     VitePWA({
       registerType: 'prompt',
