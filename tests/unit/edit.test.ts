@@ -136,7 +136,7 @@ describe('반영 zip 내보내기(정책 12.1, 12.9)', () => {
     expect(read.manifest.files[0]).toMatchObject({ action: 'modify', path: PAGE, baseSha256: fileSha });
     expect(decodeUtf8(read.files.get(PAGE)!)).toContain('편집기에서 더한 문단입니다.');
     expect(decodeUtf8(read.originals.get(PAGE)!)).toBe(source);
-    expect(read.manifest.pullRequest.body).toContain('편집 묶음 "데이터 유형 다듬기"');
+    expect(read.manifest.pullRequest.body).toContain('편집 묶음("데이터 유형 다듬기")');
     db.close();
   });
 

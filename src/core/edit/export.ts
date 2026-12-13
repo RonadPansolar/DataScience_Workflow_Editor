@@ -103,7 +103,7 @@ export async function exportBundle(input: {
   const branch = branchName('content', now, bundle.summary);
   const commit = contentCommitMessage(plan.files, bundle.summary, CONVERTER_VERSION);
   const title = commit.split('\n')[0]!;
-  const lines = [`편집기 웹앱의 편집 묶음 "${bundle.name}"을 반영합니다.`, '', `- 기준 커밋: \`${source.commit.slice(0, 7)}\`(${bundle.repo})`, `- 변환기: ${CONVERTER_VERSION}`, '', '바뀐 페이지', ''];
+  const lines = [`편집기 웹앱의 편집 묶음("${bundle.name}")을 반영합니다.`, '', `- 기준 커밋: \`${source.commit.slice(0, 7)}\`(${bundle.repo})`, `- 변환기: ${CONVERTER_VERSION}`, '', '바뀐 페이지', ''];
   for (const file of plan.files) {
     const page = plan.pages.find((item) => item.path === file.path);
     lines.push(`- ${file.action === 'add' ? '새 페이지' : '수정'} \`${file.path}\`${page?.normalizedOnly ? ' (정규화만)' : ''}`);

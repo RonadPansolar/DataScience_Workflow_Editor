@@ -484,7 +484,7 @@ function BundleDetail({ bundle, state }: { bundle: EditBundle; state: AppState }
       <ReviewCard key={bundle.id} bundle={bundle} state={state} />
       <ConfirmDialog
         open={confirmDiscard}
-        title={`편집 묶음 "${bundle.name}"을 버릴까요?`}
+        title={`편집 묶음("${bundle.name}")을 버릴까요?`}
         confirmLabel="묶음과 초안 버리기"
         onConfirm={() => {
           setConfirmDiscard(false);

@@ -105,14 +105,14 @@ test('페이지를 고쳐 반영 zip으로 내보내고, 합쳐진 main을 다�
   merged.set(PAGE, bundle.files.get(PAGE)!);
   await routeGitHub(page, { files: merged, commit: MERGED_COMMIT });
   await page.getByRole('button', { name: 'main 다시 불러와 합쳐짐 확인' }).click();
-  await expect(page.getByText('편집 묶음 "데이터 유형 다듬기"이 main에 합쳐져 닫았습니다')).toBeVisible();
+  await expect(page.getByText('main에 합쳐진 편집 묶음("데이터 유형 다듬기")을 닫았습니다')).toBeVisible();
   await expect(detail).toContainText('합쳐짐');
   await expect(page.getByTestId('export-reason')).toHaveText('이미 main에 합쳐진 묶음입니다.');
 
   // 합친 뒤 다시 열면 보관 원문(내가 쓴 편집 원문)에서 엶
   await page.goto('./#/db?open=data-types');
   await page.getByTestId('db-mode').click();
-  await expect(page.getByTestId('edit-gate')).toContainText('이미 main에 합쳐졌습니다');
+  await expect(page.getByTestId('edit-gate')).toContainText('이미 main에 합쳐진 편집 묶음입니다');
   await page.getByTestId('edit-gate').getByLabel('편집 묶음 이름').fill('다음 손질');
   await page.getByTestId('edit-gate').getByLabel('영문 요약').fill('next-touch');
   await page.getByTestId('edit-gate').getByRole('button', { name: '편집 묶음 만들기' }).click();

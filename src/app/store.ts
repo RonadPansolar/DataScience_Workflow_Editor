@@ -298,7 +298,7 @@ class AppStore {
     const merged = await closeMergedBundles(db, loaded.bundle);
     await this.reload();
     for (const item of merged) {
-      this.toast('success', `편집 묶음 "${item.name}"이 main에 합쳐져 닫았습니다. 보관 원문을 "반영됨"으로 확정했습니다.`);
+      this.toast('success', `main에 합쳐진 편집 묶음("${item.name}")을 닫았습니다. 보관 원문을 "반영됨"으로 확정했습니다.`);
     }
     const { bundle } = loaded;
     const verified = bundle.verification.method === 'git-tree';
@@ -369,7 +369,7 @@ class AppStore {
       if (!source) throw new EditorError('edit.blocked', '먼저 라이브러리를 불러오세요. 편집 묶음은 불러온 기준 위에 만듭니다.');
       const bundle = await createBundle(this.requireDb(), { name, summary, source });
       await this.reload();
-      this.toast('success', `편집 묶음 "${bundle.name}"을 만들었습니다. 이제 고친 페이지는 이 묶음의 초안으로 저장됩니다.`);
+      this.toast('success', `편집 묶음("${bundle.name}")을 만들었습니다. 이제 고친 페이지는 이 묶음의 초안으로 저장됩니다.`);
       return bundle;
     } catch (error) {
       this.fail(error, '편집 묶음을 만들지 못했습니다.');
@@ -403,7 +403,7 @@ class AppStore {
     try {
       await deleteBundle(this.requireDb(), id);
       await this.reload();
-      this.toast('info', `편집 묶음 "${bundle?.name ?? id}"과 그 초안을 지웠습니다.`);
+      this.toast('info', `편집 묶음("${bundle?.name ?? id}")과 그 초안을 지웠습니다.`);
     } catch (error) {
       this.fail(error);
     }
@@ -492,9 +492,9 @@ class AppStore {
       const { bundle, drafts, skipped } = bundleFromChangeZip(read, source.id);
       const result = await putRestoredBundle(this.requireDb(), bundle, drafts);
       await this.reload();
-      if (result.existed) this.toast('info', `편집 묶음 "${result.bundle.name}"이 이미 있어 그 묶음을 지금 묶음으로 골랐습니다.`);
+      if (result.existed) this.toast('info', `같은 편집 묶음("${result.bundle.name}")이 이미 있어 그 묶음을 지금 묶음으로 골랐습니다.`);
       else
-        this.toast('success', `편집 묶음 "${bundle.name}"을 가져왔습니다(초안 ${drafts.length}개).`, {
+        this.toast('success', `편집 묶음("${bundle.name}")을 가져왔습니다(초안 ${drafts.length}개).`, {
           details: skipped.map((path) => `편집 원문이 없거나 지우기·옮기기라 초안으로 만들지 않음: ${path}`),
         });
       return result.bundle;

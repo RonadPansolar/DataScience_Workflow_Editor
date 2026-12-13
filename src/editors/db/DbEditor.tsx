@@ -71,7 +71,7 @@ function EditPane({ page, active, state, onOpen }: { page: KbPage; active: Sourc
     .find((item) => item && item.status !== 'merged');
   if (!bundle || bundle.status === 'merged') {
     return (
-      <EditGate title={bundle ? `편집 묶음 "${bundle.name}"은 이미 main에 합쳐졌습니다` : '편집 묶음을 먼저 만드세요'}>
+      <EditGate title={bundle ? `이미 main에 합쳐진 편집 묶음입니다("${bundle.name}")` : '편집 묶음을 먼저 만드세요'}>
         <p className="obs-hint">고친 페이지는 편집 묶음의 초안으로 저장되고, 묶음 하나가 반영 zip 하나가 됩니다(Pull Request 하나).</p>
         <BundleCreateForm variant="obs" />
         {open.length > 0 ? (
@@ -94,7 +94,7 @@ function EditPane({ page, active, state, onOpen }: { page: KbPage; active: Sourc
   if (bundle.sourceId !== active.id) {
     const base = state.sources.find((item) => item.id === bundle.sourceId);
     return (
-      <EditGate title={`편집 묶음 "${bundle.name}"은 다른 기준에서 만들었습니다`}>
+      <EditGate title={`지금 편집 묶음("${bundle.name}")은 다른 기준에서 만들었습니다`}>
         <p className="obs-hint">
           이 묶음의 기준은 <code>{shortSha(bundle.baseCommit)}</code>이고 지금 보는 기준은 <code>{shortSha(active.commit)}</code>입니다. 기준이 같아야 고칠 수 있습니다.
         </p>
