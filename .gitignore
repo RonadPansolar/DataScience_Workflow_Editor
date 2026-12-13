@@ -1,0 +1,24 @@
+# 부품과 빌드 결과
+node_modules/
+dist/
+dev-dist/
+*.tsbuildinfo
+
+# 시험 결과
+coverage/
+test-results/
+playwright-report/
+blob-report/
+.cache/
+
+# 운영체제와 편집기
+.DS_Store
+Thumbs.db
+*.log
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# 환경 파일(이 저장소는 비밀값을 쓰지 않습니다)
+.env
+.env.*

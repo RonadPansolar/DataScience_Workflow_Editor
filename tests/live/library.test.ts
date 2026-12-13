@@ -1,0 +1,81 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { loadLibraryData } from '../../src/core/library/load.ts';
+import { fetchCommitSha, fetchTree, loadFromGitHub } from '../../src/core/source/github.ts';
+import { loadFromRepoZip } from '../../src/core/source/repo-zip.ts';
+import baseline from './library-baseline.json' with { type: 'json' };
+
+// 매일 라이브러리 main을 추적하는 시험입니다(계획 8.3, 데이터베이스 편집기 정책 13.2의 불러오기·라이브러리 추적).
+// LIBRARY_COMMIT: 시험할 커밋(없으면 main). LIBRARY_ZIP: 같은 커밋의 GitHub 저장소 zip 경로(없으면 zip 비교를 건너뜀).
+
+const repo = { owner: 'RonadPansolar', name: 'DataScience_Workflow_Library' };
+const token = process.env.GITHUB_TOKEN;
+
+// 시험에서만 Actions가 자동으로 주는 토큰을 API 요청에 붙여 호출 한도를 넉넉히 씁니다. 편집기 코드에는 토큰이 없습니다.
+const testFetch: typeof fetch = (input, init = {}) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  if (!token || !url.startsWith('https://api.github.com/')) return fetch(input, init);
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', `Bearer ${token}`);
+  return fetch(input, { ...init, headers });
+};
+
+let commitPromise: Promise<string> | undefined;
+function targetCommit(): Promise<string> {
+  commitPromise ??= process.env.LIBRARY_COMMIT
+    ? Promise.resolve(process.env.LIBRARY_COMMIT)
+    : fetchCommitSha(repo, 'main', { fetch: testFetch });
+  return commitPromise;
+}
+
+describe('라이브러리 main 추적', () => {
+  it('GitHub 불러오기와 저장소 zip이 같은 원본 묶음(파일과 해시)을 만듭니다', async () => {
+    const commit = await targetCommit();
+    const fromGitHub = await loadFromGitHub({ repo, ref: commit, fetch: testFetch });
+    expect(fromGitHub.bundle.commit).toBe(commit);
+    expect(fromGitHub.bundle.files.length).toBeGreaterThan(0);
+    expect(fromGitHub.bundle.verification.matched).toBe(fromGitHub.bundle.files.length);
+
+    const zipPath = process.env.LIBRARY_ZIP;
+    if (!zipPath) return;
+    const fromZip = await loadFromRepoZip(new Uint8Array(readFileSync(zipPath)), { fileName: 'library.zip', expectedRepo: repo });
+    expect(fromZip.bundle.commit).toBe(commit);
+    expect(fromZip.bundle.files).toEqual(fromGitHub.bundle.files);
+    expect(fromZip.bundle.fingerprint).toBe(fromGitHub.bundle.fingerprint);
+  });
+
+  it(`편집기가 따르는 라이브러리 파일이 기준 커밋 ${baseline.commit.slice(0, 7)}과 같습니다`, async () => {
+    const commit = await targetCommit();
+    const tree = await fetchTree(repo, commit, { fetch: testFetch });
+    const watched = (path: string): boolean =>
+      baseline.watch.some((item) => (item.endsWith('/') ? path.startsWith(item) : path === item));
+    const current = new Map(tree.filter((entry) => entry.type === 'blob' && watched(entry.path)).map((entry) => [entry.path, entry.sha]));
+    const expected = new Map(Object.entries(baseline.files));
+    const changed = [...current].filter(([path, sha]) => expected.has(path) && expected.get(path) !== sha).map(([path]) => path);
+    const added = [...current.keys()].filter((path) => !expected.has(path));
+    const removed = [...expected.keys()].filter((path) => !current.has(path));
+    const message = [
+      `라이브러리 ${commit.slice(0, 7)}에서 편집기가 따르는 파일이 기준 커밋 ${baseline.commit.slice(0, 7)}과 다릅니다.`,
+      '바뀐 내용을 편집기(검사 규칙, 스키마, 불러오기)에 반영한 뒤 tests/live/library-baseline.json을 새 커밋으로 고칩니다.',
+    ].join(' ');
+    expect({ changed, added, removed }, message).toEqual({ changed: [], added: [], removed: [] });
+  });
+
+  it('두 편집기가 실제 로드맵과 페이지를 읽습니다(로드맵 미리보기, 파일 탐색기, 연결)', async () => {
+    const commit = await targetCommit();
+    const loaded = await loadFromGitHub({ repo, ref: commit, fetch: testFetch });
+    const data = await loadLibraryData(loaded.bundle, async (sha256) => loaded.contents.get(sha256));
+    expect(data.missing).toEqual([]);
+    expect(data.roadmapError).toBeNull();
+    const view = data.roadmap!.view;
+    expect(view.nodes.filter((node) => node.type === 'phase')).toHaveLength(6);
+    // 작업 노드는 모두 같은 id의 작업 단계 페이지에서 제목을 가져옵니다.
+    for (const node of view.nodes.filter((candidate) => candidate.type === 'task')) expect(node.page, node.id).not.toBeNull();
+    expect(view.edges).toHaveLength(data.roadmap!.file.edges.length);
+    // 라이브러리 저장소 검사를 통과한 main이면 화면 검사에도 오류가 없습니다.
+    expect(data.roadmap!.problems.filter((problem) => problem.level === 'error')).toEqual([]);
+    const kbPages = data.kb.pages.filter((page) => page.root === 'content/kb');
+    expect(kbPages.length).toBeGreaterThan(0);
+    expect(kbPages.filter((page) => page.frontMatterError)).toEqual([]);
+  });
+});

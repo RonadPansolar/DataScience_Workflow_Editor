@@ -1,0 +1,112 @@
+# 편집기 시험: Pull Request와 main에 들어온 커밋마다 돕니다(계획 5.2, 데이터베이스 편집기 정책 13.2).
+#
+# - 코드 검사와 단위 시험: lint, 타입, 토막상식 스키마, zip 검사·불러오기·원문 보관소·작업 보관 파일 시험, 빌드
+# - 브라우저 시험: 빌드 결과를 GitHub Pages와 같은 하위 주소에 띄워 Chromium·Firefox·WebKit에서 확인합니다.
+#   CSP 위반, 접근성(axe), GitHub 불러오기와 저장소 zip의 지문, 위험한 zip 거부, 작업 보관 파일 왕복,
+#   인터넷을 끊어도 열림(Chromium, 서비스 워커)을 봅니다.
+#
+# main 보호의 필수 검사에는 "코드 검사와 단위 시험"과 "브라우저 시험"을 고릅니다.
+name: 시험
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 24
+
+jobs:
+  check:
+    name: 코드 검사와 단위 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 저장소 받기
+        uses: actions/checkout@v6
+
+      - name: pnpm 준비
+        uses: pnpm/action-setup@v6
+
+      - name: Node.js 준비
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: 부품 설치
+        run: pnpm install --frozen-lockfile
+
+      - name: 코드 검사(lint)
+        run: pnpm lint
+
+      - name: 타입 검사
+        run: pnpm typecheck
+
+      - name: 토막상식 스키마 검사
+        run: pnpm tips:check
+
+      - name: 단위 시험
+        run: pnpm test
+
+      - name: 빌드
+        run: pnpm build
+
+      - name: 빌드 결과 올리기
+        uses: actions/upload-artifact@v7
+        with:
+          name: editor-dist
+          path: dist/
+          retention-days: 7
+
+  e2e:
+    name: 브라우저 시험
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 저장소 받기
+        uses: actions/checkout@v6
+
+      - name: pnpm 준비
+        uses: pnpm/action-setup@v6
+
+      - name: Node.js 준비
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: 부품 설치
+        run: pnpm install --frozen-lockfile
+
+      - name: 빌드 결과 받기
+        uses: actions/download-artifact@v8
+        with:
+          name: editor-dist
+          path: dist/
+
+      - name: 브라우저 설치
+        run: pnpm exec playwright install --with-deps chromium firefox webkit
+
+      - name: 브라우저 시험
+        run: pnpm test:e2e
+
+      - name: 시험 보고서 올리기
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

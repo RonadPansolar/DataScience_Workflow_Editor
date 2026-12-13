@@ -1,0 +1,59 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, type Page } from '@playwright/test';
+import { FIXTURE_COMMIT, fixtureFiles, mockGitHub, type MockGitHubOptions } from '../helpers/fixture-library.ts';
+import { buildGitHubZip } from '../helpers/zip-builder.ts';
+
+/** 페이지가 열리기 전부터 CSP 위반과 스크립트 오류를 모읍니다. */
+export async function watchPage(page: Page): Promise<{ problems: () => Promise<string[]> }> {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  await page.addInitScript(() => {
+    const store: string[] = [];
+    Object.defineProperty(window, '__cspViolations', { value: store });
+    document.addEventListener('securitypolicyviolation', (event) => {
+      store.push(`CSP ${event.violatedDirective} ${event.blockedURI}`);
+    });
+  });
+  return {
+    problems: async () => [
+      ...errors,
+      ...(await page.evaluate(() => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [])),
+    ],
+  };
+}
+
+/** GitHub API와 raw 주소의 요청을 시험용 라이브러리로 답합니다. */
+export async function routeGitHub(page: Page, options: MockGitHubOptions = {}): Promise<{ calls: string[] }> {
+  const { fetchFn, calls } = mockGitHub(fixtureFiles(), options);
+  await page.route(/^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//, async (route) => {
+    const response = await fetchFn(route.request().url());
+    const headers: Record<string, string> = {
+      'access-control-allow-origin': '*',
+      'access-control-expose-headers': 'X-RateLimit-Remaining, X-RateLimit-Reset',
+    };
+    response.headers.forEach((value, key) => {
+      headers[key] = value;
+    });
+    await route.fulfill({ status: response.status, headers, body: Buffer.from(await response.arrayBuffer()) });
+  });
+  return { calls };
+}
+
+export function fixtureZip(commit: string | null = FIXTURE_COMMIT): { name: string; mimeType: string; buffer: Buffer } {
+  return {
+    name: 'DataScience_Workflow_Library-main.zip',
+    mimeType: 'application/zip',
+    buffer: Buffer.from(buildGitHubZip(fixtureFiles(), { commit })),
+  };
+}
+
+export async function expectNoAxeViolations(page: Page): Promise<void> {
+  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  const summary = result.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(' ')).join(', ')})`);
+  expect(summary).toEqual([]);
+}
+
+export async function openRepoZip(page: Page, file = fixtureZip()): Promise<void> {
+  await page.goto('./#/load');
+  await page.getByTestId('repo-zip-drop').locator('input[type=file]').setInputFiles(file);
+}

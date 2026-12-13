@@ -1,0 +1,98 @@
+# 태그(v1.2.3)를 올리면 빌드 결과 zip과 SHA-256 값을 릴리스에 올립니다(계획 3절).
+# 태그는 package.json의 version 앞에 v를 붙인 것과 같아야 합니다.
+name: 릴리스
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+env:
+  NODE_VERSION: 24
+
+jobs:
+  release:
+    name: 빌드 zip과 SHA-256 올리기
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 저장소 받기
+        uses: actions/checkout@v6
+
+      - name: pnpm 준비
+        uses: pnpm/action-setup@v6
+
+      - name: Node.js 준비
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: 판 확인
+        run: |
+          VERSION="v$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$VERSION" ]; then
+            echo "::error::태그($GITHUB_REF_NAME)가 package.json의 판($VERSION)과 다릅니다."
+            exit 1
+          fi
+
+      - name: 부품 설치
+        run: pnpm install --frozen-lockfile
+
+      - name: 검사와 시험
+        run: |
+          pnpm lint
+          pnpm typecheck
+          pnpm tips:check
+          pnpm test
+
+      - name: 빌드
+        run: pnpm build
+
+      - name: zip과 SHA-256 만들기
+        run: |
+          NAME="DataScience_Workflow_Editor-${GITHUB_REF_NAME}"
+          mkdir -p release
+          cp -r dist "release/${NAME}"
+          cd release
+          find "${NAME}" -exec touch -d '2026-01-01T00:00:00Z' {} +
+          find "${NAME}" -type f | LC_ALL=C sort | zip -X -q "${NAME}.zip" -@
+          sha256sum "${NAME}.zip" > "${NAME}.zip.sha256"
+          cat "${NAME}.zip.sha256" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 릴리스 만들기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NAME="DataScience_Workflow_Editor-${GITHUB_REF_NAME}"
+          HASH="$(cut -d' ' -f1 "release/${NAME}.zip.sha256")"
+          {
+            echo "## 받아서 쓰는 법"
+            echo
+            echo "1. \`${NAME}.zip\`과 \`${NAME}.zip.sha256\`을 받습니다."
+            echo "2. 받은 zip의 SHA-256이 아래 값과 같은지 확인합니다."
+            echo "   - Windows PowerShell: \`Get-FileHash .\\${NAME}.zip -Algorithm SHA256\`"
+            echo "   - macOS·Linux: \`shasum -a 256 ${NAME}.zip\`"
+            echo "   - 값: \`${HASH}\`"
+            echo "3. 풀어서 나온 \`${NAME}\` 폴더를 정적 웹 호스팅이나 정적 웹 서버에 올려 엽니다."
+            echo "   파일을 두 번 눌러 여는 방식(file://)은 지원하지 않습니다."
+            echo
+            echo "바뀐 점은 저장소의 CHANGELOG.md를 보세요. 바로 쓰려면 GitHub Pages 주소를 여세요."
+          } > release/notes.md
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            # GitHub 웹의 "Draft a new release"로 태그와 릴리스를 함께 만든 경우: 파일만 붙이고 받는 법을 덧붙입니다.
+            gh release upload "$GITHUB_REF_NAME" "release/${NAME}.zip" "release/${NAME}.zip.sha256" --clobber
+            gh release view "$GITHUB_REF_NAME" --json body --jq .body > release/current.md
+            if ! grep -q "${HASH}" release/current.md; then
+              { cat release/current.md; echo; echo; cat release/notes.md; } > release/merged.md
+              gh release edit "$GITHUB_REF_NAME" --notes-file release/merged.md
+            fi
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              "release/${NAME}.zip" "release/${NAME}.zip.sha256" \
+              --title "편집기 ${GITHUB_REF_NAME}" \
+              --notes-file release/notes.md \
+              --verify-tag
+          fi
