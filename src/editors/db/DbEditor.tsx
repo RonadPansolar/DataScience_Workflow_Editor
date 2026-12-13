@@ -21,6 +21,7 @@ import { shortSha } from '../../app/format.ts';
 import { useLibraryData } from '../../app/library-data.ts';
 import { href, navigate } from '../../app/router.ts';
 import { appStore, useActiveSource, useAppState } from '../../app/store.ts';
+import { useSaveStatus } from '../../app/use-save-status.ts';
 import type { KbPage } from '../../core/kb/kb-index.ts';
 import { helpDocs } from '../../help/index.ts';
 import { isEnabled, type Command } from '../shared/commands.ts';
@@ -66,6 +67,7 @@ function RibbonButton({ label, keys, description, reason, onClick, children }: {
 }
 
 export function DbEditor({ open }: { open: string | null }) {
+  const saveStatus = useSaveStatus();
   const appState = useAppState();
   const active = useActiveSource();
   const data = useLibraryData(active);
@@ -484,6 +486,10 @@ export function DbEditor({ open }: { open: string | null }) {
           </>
         ) : null}
         <span>기준 {base ?? '없음'}</span>
+        <span title={saveStatus.detail} data-testid="db-save-status">
+          <span aria-hidden="true">{saveStatus.icon} </span>저장: {saveStatus.label}
+          {saveStatus.reminder.due && saveStatus.label !== '작업 보관 파일을 내보낼 때' ? ' · ▲ 작업 보관 파일을 내보낼 때' : ''}
+        </span>
       </footer>
       <p className="sr-only" aria-live="polite">
         {announcement}
@@ -495,7 +501,7 @@ export function DbEditor({ open }: { open: string | null }) {
         items={switcherItems}
         emptyText="맞는 페이지가 없습니다."
         onClose={() => setSwitcherOpen(false)}
-        theme="light"
+        theme="auto"
         limit={60}
       />
       <CommandPalette
@@ -505,7 +511,7 @@ export function DbEditor({ open }: { open: string | null }) {
         items={commandItems(commands)}
         emptyText="맞는 명령이 없습니다."
         onClose={() => setPaletteOpen(false)}
-        theme="light"
+        theme="auto"
       />
       <HelpDialog open={helpOpen} topic={helpTopic} onTopic={setHelpTopic} onClose={() => setHelpOpen(false)} />
     </div>

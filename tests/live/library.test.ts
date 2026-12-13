@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { summarizeKb } from '../../src/core/kb/summary.ts';
 import { loadLibraryData } from '../../src/core/library/load.ts';
+import { roadmapOverview } from '../../src/core/roadmap/overview.ts';
 import { fetchCommitSha, fetchTree, loadFromGitHub } from '../../src/core/source/github.ts';
 import { loadFromRepoZip } from '../../src/core/source/repo-zip.ts';
 import baseline from './library-baseline.json' with { type: 'json' };
@@ -77,5 +79,19 @@ describe('라이브러리 main 추적', () => {
     const kbPages = data.kb.pages.filter((page) => page.root === 'content/kb');
     expect(kbPages.length).toBeGreaterThan(0);
     expect(kbPages.filter((page) => page.frontMatterError)).toEqual([]);
+
+    // 첫 화면 요약(2단계): 숫자끼리 맞고, 저장소 검사를 통과한 main이면 찾지 못한 대상이 없습니다.
+    const summary = summarizeKb(data.kb);
+    const overview = roadmapOverview(view, data.roadmap!.problems);
+    expect(summary.total).toBe(summary.hubs + summary.body);
+    const boardTotal = summary.board.draft + summary.board.review + summary.board.published;
+    expect(boardTotal + summary.deprecated.length + summary.unknownStatus.length).toBe(summary.body);
+    expect(summary.unknownStatus.map((page) => page.path)).toEqual([]);
+    expect(summary.links).toMatchObject({ relationsMissing: 0, unresolved: 0, frontMatterErrors: 0, untyped: 0 });
+    // 작업 노드와 작업 단계 페이지는 1:1이므로(로드맵 정책 N-5) 단계마다 작업 수가 같습니다.
+    const stepPages = summary.collections.find((collection) => collection.type === 'step')!.pages;
+    for (const phase of overview.phases) {
+      expect(stepPages.filter((page) => page.data?.phase === phase.phase).length, phase.phase).toBe(phase.tasks);
+    }
   });
 });

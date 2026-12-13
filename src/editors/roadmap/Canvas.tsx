@@ -390,7 +390,7 @@ export function RoadmapCanvas(props: CanvasProps) {
       )}
       {view ? (
         <div className="ps-zoom" role="group" aria-label="확대·축소">
-          <Tooltip label="축소" keys="Mod+-" side="top">
+          <Tooltip label="축소" keys="-" side="top">
             {(trigger) => (
               <button type="button" className="ps-zoom-button" aria-label="축소" onClick={() => props.onZoomStep(-1)} {...trigger}>
                 <Minus className="size-3.5" aria-hidden="true" />
@@ -404,7 +404,7 @@ export function RoadmapCanvas(props: CanvasProps) {
               </button>
             )}
           </Tooltip>
-          <Tooltip label="확대" keys="Mod+=" side="top">
+          <Tooltip label="확대" keys="=" side="top">
             {(trigger) => (
               <button type="button" className="ps-zoom-button" aria-label="확대" onClick={() => props.onZoomStep(1)} {...trigger}>
                 <Plus className="size-3.5" aria-hidden="true" />

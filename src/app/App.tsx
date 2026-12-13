@@ -93,7 +93,7 @@ export function App() {
         <UpdatePrompt />
         <div id="main" className="min-h-0 flex-1">
           <Suspense fallback={<p className="p-6 text-sm">편집기를 여는 중…</p>}>
-            {route.name === 'db' ? <DbEditor open={route.open} /> : <RoadmapEditor />}
+            {route.name === 'db' ? <DbEditor open={route.open} /> : <RoadmapEditor focus={route.name === 'roadmap' ? route.focus : null} />}
           </Suspense>
         </div>
         <Toasts />

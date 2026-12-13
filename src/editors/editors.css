@@ -82,7 +82,17 @@
   --pal-active: #3f3f46;
   --pal-accent: #5eead4;
 }
+/* 로드맵 편집기의 밝은 작업 공간 */
 .palette-light {
+  --pal-bg: #ffffff;
+  --pal-text: #1f2023;
+  --pal-muted: #52525b;
+  --pal-border: #c9c9d1;
+  --pal-active: #ccfbf1;
+  --pal-accent: #0f766e;
+}
+/* 데이터베이스 편집기: 시스템 설정을 따름 */
+.palette-auto {
   --pal-bg: #ffffff;
   --pal-text: #1f1f23;
   --pal-muted: #5c5c66;
@@ -91,7 +101,7 @@
   --pal-accent: #6d28d9;
 }
 @media (prefers-color-scheme: dark) {
-  .palette-light {
+  .palette-auto {
     --pal-bg: #262626;
     --pal-text: #dcddde;
     --pal-muted: #a8a8b0;
@@ -1150,6 +1160,117 @@
 }
 .rm-edge-label.is-dimmed {
   opacity: 0.2;
+}
+
+/* 밝은 작업 공간(정책안 14.3, 19.1). 보기 메뉴의 "작업 공간 색"에서 고릅니다.
+   단계 색과 카드 모양은 어두운 작업 공간과 같고, 캔버스 안은 미리보기와 같은 밝은 그림입니다. */
+.ps-root.ps-light {
+  --ps-bg: #e6e8ec;
+  --ps-bar: #f3f4f6;
+  --ps-panel: #fafafb;
+  --ps-panel-2: #eceef2;
+  --ps-border: #c2c6ce;
+  --ps-text: #1c1d21;
+  --ps-muted: #43464e;
+  --ps-dim: #5f636d;
+  --ps-accent: #0f766e;
+  --ps-accent-strong: #115e59;
+  --ps-hover: #e0e3e8;
+  --ps-canvas: #f1f3f6;
+  --ps-grid: #c3c7cf;
+  color-scheme: light;
+}
+.ps-root.ps-light :focus-visible {
+  outline-color: #1d4ed8;
+}
+.ps-light .ps-segment-item[aria-pressed='true'],
+.ps-light .ps-tool.is-active {
+  color: #ffffff;
+}
+.ps-light .ps-tool.is-active kbd {
+  border-color: #ffffff;
+  color: #ffffff;
+}
+.ps-light .ps-chip-button.has-problems {
+  border-color: #dc2626;
+  color: #b91c1c;
+}
+.ps-light .ps-input {
+  background: #ffffff;
+}
+.ps-light .ps-readonly {
+  border-color: rgb(202 138 4 / 0.55);
+  background: #fefce8;
+  color: #713f12;
+}
+.ps-light .ps-error-text {
+  color: #b91c1c;
+}
+.ps-light .ps-minimap {
+  background: rgb(255 255 255 / 0.94);
+}
+.ps-light .rm-node:focus-visible,
+.ps-light .rm-phase-head:focus-visible {
+  outline-color: #1d4ed8;
+}
+.ps-light .rm-node.is-selected,
+.ps-light .rm-phase-head.is-selected {
+  outline-color: #0369a1;
+}
+.ps-light .rm-node {
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.25);
+}
+.ps-light .rm-phase {
+  background: color-mix(in srgb, var(--phase) 9%, #ffffff);
+}
+.ps-light .rm-phase-head {
+  color: #0f172a;
+}
+.ps-light .rm-phase-head:hover {
+  background: rgb(15 23 42 / 0.05);
+}
+.ps-light .rm-phase-title {
+  color: color-mix(in srgb, var(--phase) 55%, #000000);
+}
+.ps-light .rm-phase-en,
+.ps-light .rm-phase-count {
+  color: #475569;
+}
+.ps-light .rm-edge-sequence .rm-edge-line {
+  stroke: #64748b;
+}
+.ps-light .rm-arrow-sequence {
+  fill: #64748b;
+}
+.ps-light .rm-edge-branch .rm-edge-line {
+  stroke: #b45309;
+}
+.ps-light .rm-arrow-branch {
+  fill: #b45309;
+}
+.ps-light .rm-edge-feedback .rm-edge-line {
+  stroke: #e11d48;
+}
+.ps-light .rm-arrow-feedback {
+  fill: #e11d48;
+}
+.ps-light .rm-edge.is-selected .rm-edge-line {
+  stroke: #0369a1;
+}
+.ps-light .rm-edge-label {
+  border-color: #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+}
+.ps-light .rm-edge-label-branch {
+  border-color: #d97706;
+  background: #fffbeb;
+  color: #78350f;
+}
+.ps-light .rm-edge-label-feedback {
+  border-color: #e11d48;
+  background: #fff1f2;
+  color: #9f1239;
 }
 
 /* ------------------------------------------------------------------ */
