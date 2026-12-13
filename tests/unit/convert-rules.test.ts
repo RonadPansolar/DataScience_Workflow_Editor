@@ -87,6 +87,8 @@ describe('4.2 속성(P)', () => {
   it('P-2 템플릿 순서로', () => {
     const r = fm('created: 2026-12-10\nstatus: draft\ndomain: statistics\ntype: theory\ndescription: 설명\ntitle: 자료형과 척도\nid: data-types');
     expect(r.output).toBe(`${THEORY_FM}\n본문\n`);
+    expect(r.normalized).toContain('P-2');
+    expect(fm(THEORY_FM.slice(4, -5)).normalized).not.toContain('P-2');
   });
   it('P-3 따옴표가 필요한 값', () => {
     const r = fm("id: data-types\ntitle: 'true'\ntype: theory\ndescription: 'a: b #c'\nstatus: draft\ndomain: statistics\naliases:\n  - \"it's\"\n  - '2024'\ncreated: 2026-12-10");

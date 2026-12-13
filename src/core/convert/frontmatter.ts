@@ -280,6 +280,8 @@ export function convertFrontMatter(raw: string | null, ctx: ConvertContext, repo
     }
     keys.splice(at, 0, key);
   }
+  // 순서만 바뀐 것도 정규화로 적습니다(편집 묶음 화면의 "정규화만" 표시).
+  if (Object.keys(out).join('\n') !== keys.join('\n')) report.norm('P-2');
   const lines: string[] = [];
   for (const key of keys) lines.push(...renderField(key, out[key], specs[key]!));
   return { yaml: lines.length > 0 ? `${lines.join('\n')}\n` : '', data: out };
