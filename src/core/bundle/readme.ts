@@ -33,7 +33,9 @@ export function bundleReadme(manifest: ChangeManifest): string {
   );
   if (!manifest.applicable) {
     lines.push(
-      `> **이 zip은 적용할 수 없습니다.** 오류 ${manifest.checks.errors}개가 남은 검토용 zip입니다(\`applicable: false\`). 편집기에서 오류를 고친 뒤 반영 zip을 다시 내보내세요.`,
+      `> **이 zip은 적용할 수 없습니다.** ${
+        manifest.checks.errors > 0 ? `오류 ${manifest.checks.errors}개가 남은 검토용 zip입니다` : '검토·보관용으로 내려받은 zip입니다'
+      }(\`applicable: false\`). 적용하려면 편집기의 내보내기 화면에서 반영 zip을 다시 내보내세요.`,
       '',
     );
   }

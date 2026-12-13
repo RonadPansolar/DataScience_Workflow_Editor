@@ -164,7 +164,7 @@ export async function applyBundle(options: ApplyOptions): Promise<ApplyResult> {
   if (!manifest.applicable) {
     throw new ApplyError(
       'not-applicable',
-      `적용할 수 없는 검토용 zip입니다(applicable: false, 오류 ${manifest.checks.errors}개). 편집기에서 오류를 고친 뒤 다시 내보내세요.`,
+      `적용할 수 없는 검토용 zip입니다(applicable: false, 오류 ${manifest.checks.errors}개). 편집기의 내보내기 화면에서 반영 zip을 다시 내보내세요.`,
       manifest.checks.items
         .filter((item) => item.level === 'error')
         .map((item) => `${item.rule ? `[${item.rule}] ` : ''}${item.path ? `${item.path} ` : ''}${item.message}`),
