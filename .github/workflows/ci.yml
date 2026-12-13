@@ -1,16 +1,16 @@
 # 편집기 시험: Pull Request와 main에 들어온 커밋마다 돕니다(계획 5.2, 데이터베이스 편집기 정책 13.2).
 #
-# - 코드 검사와 단위 시험: lint, 타입, 토막상식 스키마, zip 검사·불러오기·원문 보관소·작업 보관 파일 시험, 빌드
+# - 코드 검사와 단위 시험: lint, 타입, 토막상식 스키마, zip 검사·불러오기·원문 보관소·작업 보관 파일·반영 zip·적용 도구(임시 Git 저장소) 시험, 빌드
 # - 브라우저 시험: 빌드 결과를 GitHub Pages와 같은 하위 주소에 띄워 Chromium·Firefox·WebKit에서 확인합니다.
-#   CSP 위반, 접근성(axe), GitHub 불러오기와 저장소 zip의 지문, 위험한 zip 거부, 작업 보관 파일 왕복,
+#   CSP 위반, 접근성(axe), GitHub 불러오기와 저장소 zip의 지문, 위험한 zip 거부, 작업 보관 파일 왕복, 반영 zip 확인,
 #   인터넷을 끊어도 열림(Chromium, 서비스 워커)을 봅니다.
 #
 # main 보호의 필수 검사에는 "코드 검사와 단위 시험"과 "브라우저 시험"을 고릅니다.
 name: 시험
 
 on:
+  # 쌓아 올린 Pull Request(main이 아닌 브랜치를 기준으로 한 것)에서도 돕니다.
   pull_request:
-    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
