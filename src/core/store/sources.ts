@@ -6,7 +6,7 @@ import type { IDBPTransaction } from 'idb';
 /** 원본 묶음은 최근 것부터 이만큼 남깁니다. 오래된 묶음과 아무도 쓰지 않는 파일 내용은 지웁니다. */
 export const MAX_SOURCES = 5;
 
-type WriteTx = IDBPTransaction<EditorDBSchema, ('sources' | 'blobs' | 'settings')[], 'readwrite'>;
+type WriteTx = IDBPTransaction<EditorDBSchema, ('sources' | 'blobs' | 'settings' | 'bundles')[], 'readwrite'>;
 
 function newestFirst(a: SourceBundle, b: SourceBundle): number {
   return a.loadedAt < b.loadedAt ? 1 : a.loadedAt > b.loadedAt ? -1 : 0;
@@ -34,7 +34,7 @@ export async function saveLoadedSource(db: EditorDB, loaded: LoadedSource): Prom
       throw new EditorError('store.missing', '저장할 파일 내용이 빠져 있습니다.', { details: [file.path] });
     }
   }
-  const tx = db.transaction(['sources', 'blobs', 'settings'], 'readwrite');
+  const tx = db.transaction(['sources', 'blobs', 'settings', 'bundles'], 'readwrite');
   const blobs = tx.objectStore('blobs');
   for (const [sha256, bytes] of loaded.contents) {
     if ((await blobs.getKey(sha256)) === undefined) await blobs.put({ sha256, bytes });
@@ -43,10 +43,12 @@ export async function saveLoadedSource(db: EditorDB, loaded: LoadedSource): Prom
   await sources.put(bundle);
   await tx.objectStore('settings').put({ key: 'activeSourceId', value: bundle.id });
 
+  // 최근 5개를 남기되, 합쳐지지 않은 편집 묶음이 기준으로 쓰는 원본 묶음은 지우지 않습니다(정책 12.2).
+  const inUse = new Set((await tx.objectStore('bundles').getAll()).filter((item) => item.status !== 'merged').map((item) => item.sourceId));
   const all = (await sources.getAll()).sort(newestFirst);
-  const dropped = all.slice(MAX_SOURCES);
+  const dropped = all.slice(MAX_SOURCES).filter((old) => !inUse.has(old.id));
   for (const old of dropped) await sources.delete(old.id);
-  if (dropped.length > 0) await removeUnreferencedBlobs(tx, all.slice(0, MAX_SOURCES));
+  if (dropped.length > 0) await removeUnreferencedBlobs(tx, all.filter((item) => !dropped.includes(item)));
   await tx.done;
   return { removedSources: dropped.map((old) => old.id) };
 }

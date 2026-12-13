@@ -55,8 +55,9 @@ describe('단축키', () => {
 
 describe('주소', () => {
   it('편집기 주소와 열 페이지를 읽습니다', () => {
-    expect(parseRoute('/db')).toEqual({ name: 'db', open: null });
-    expect(parseRoute('/db?open=du-explore-data')).toEqual({ name: 'db', open: 'du-explore-data' });
+    expect(parseRoute('/db')).toEqual({ name: 'db', open: null, edit: false });
+    expect(parseRoute('/db?open=du-explore-data')).toEqual({ name: 'db', open: 'du-explore-data', edit: false });
+    expect(parseRoute('/db?open=data-types&edit=1')).toEqual({ name: 'db', open: 'data-types', edit: true });
     expect(parseRoute('/roadmap/')).toEqual({ name: 'roadmap', focus: null });
     expect(parseRoute('/roadmap?focus=phase-du')).toEqual({ name: 'roadmap', focus: 'phase-du' });
     expect(parseRoute('/bundle')).toEqual({ name: 'bundle' });

@@ -90,7 +90,7 @@ test('저장 상태와 작업 보관: 원문 보관소의 내용과 마지막 �
   await loadFixture(page);
   await page.goto('./');
   await expect(page.getByTestId('save-status')).toBeVisible();
-  await expect(page.getByTestId('store-contents')).toContainText('원본 묶음 1개(최근 5개까지 보관)');
+  await expect(page.getByTestId('store-contents')).toContainText('원본 묶음 1개(최근 5개까지, 편집 묶음이 쓰는 기준은 더 남김) · 편집 묶음 0개 · 초안 0개');
   await expect(page.getByTestId('archive-last')).toContainText('아직 내보낸 적 없음');
   await expect(page.getByTestId('archive-reminder')).toHaveCount(0);
   const label = (await page.getByTestId('save-status').locator('.chip').innerText()).replace(/^[✓▲⊗]\s*/, '');

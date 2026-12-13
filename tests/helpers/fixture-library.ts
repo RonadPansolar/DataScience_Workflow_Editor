@@ -1,4 +1,5 @@
 // 시험용 작은 라이브러리: 불러올 폴더(content/, notebooks/, templates/)의 파일과 불러오지 않을 파일이 섞여 있습니다.
+// 지식 베이스 페이지는 변환기의 정규형(속성 순서, 필수 속성)으로 써 두어, 고치지 않으면 출력이 파일과 같습니다.
 import { utf8 } from '../../src/core/bytes.ts';
 import { gitBlobSha1Hex } from '../../src/core/hash.ts';
 
@@ -31,9 +32,14 @@ export function fixtureFiles(): Map<string, Uint8Array> {
   return new Map<string, Uint8Array>([
     [
       'content/kb/theory/statistics/data-types.mdx',
-      utf8('---\nid: data-types\ntype: theory\ntitle: 데이터 유형\nstatus: published\n---\n\n## 명목형\n\n범주에 **이름**만 붙인 변수입니다.\n'),
+      utf8('---\nid: data-types\ntitle: 데이터 유형\ntype: theory\ndescription: 변수를 측정 수준으로 나눕니다.\nstatus: published\ncreated: 2026-12-01\ndomain: statistics\n---\n\n## 명목형\n\n범주에 **이름**만 붙인 변수입니다.\n'),
     ],
-    ['content/kb/steps/du/du-explore-data.mdx', utf8('---\nid: du-explore-data\ntype: step\ntitle: 데이터 탐색\nstatus: draft\nphase: du\norder: 3\ntheories:\n  - data-types\n---\n\n<Prerequisites />\n\n[[data-types]]를 먼저 읽습니다.\n')],
+    [
+      'content/kb/steps/du/du-explore-data.mdx',
+      utf8(
+        '---\nid: du-explore-data\ntitle: 데이터 탐색\ntype: step\ndescription: 분포와 이상치를 봅니다.\nstatus: draft\nphase: du\norder: 3\ncrisp_task: Explore Data\noutputs:\n  - 탐색 보고서\ntheories:\n  - data-types\ncreated: 2026-12-01\n---\n\n<Prerequisites />\n\n[[data-types]]를 먼저 읽습니다.\n',
+      ),
+    ],
     ['content/kb/theory/statistics/_assets/data-types/data-types--diagram.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3])],
     ['content/tags.json', utf8('{\n  "groups": []\n}\n')],
     ['content/roadmap/crisp-dm.json', utf8(`${JSON.stringify(FIXTURE_ROADMAP, null, 2)}\n`)],
@@ -55,6 +61,8 @@ export interface MockGitHubOptions {
   readonly rateLimited?: boolean;
   readonly truncated?: boolean;
   readonly extraTree?: readonly { path: string; mode: string; type: string; sha: string }[];
+  /** 브랜치로 찾는 Pull Request(GET /pulls?head=) */
+  readonly pulls?: readonly { branch: string; number: number; state: 'open' | 'closed'; merged_at: string | null; html_url: string; title: string }[];
 }
 
 /** GitHub API와 raw 주소를 흉내 내는 fetch. 부른 주소를 calls에 모읍니다. */
@@ -88,6 +96,10 @@ export function mockGitHub(files: ReadonlyMap<string, Uint8Array>, options: Mock
         ...(options.extraTree ?? []),
       ];
       return Response.json({ sha: commit, tree, truncated: options.truncated ?? false });
+    }
+    if (url.startsWith(`https://api.github.com/repos/${base}/pulls?`)) {
+      const head = new URL(url).searchParams.get('head') ?? '';
+      return Response.json((options.pulls ?? []).filter((pull) => `${FIXTURE_REPO.owner}:${pull.branch}` === head).map(({ branch: _branch, ...pull }) => pull));
     }
     const rawPrefix = `https://raw.githubusercontent.com/${base}/${commit}/`;
     if (url.startsWith(rawPrefix)) {

@@ -15,7 +15,7 @@ import { appStore, useAppState } from './store.ts';
 // 두 편집기는 처음 열 때 내려받습니다(첫 화면을 가볍게). 오프라인 캐시에는 함께 들어갑니다.
 const DbEditor = lazy(() => import('../editors/db/DbEditor.tsx').then((module) => ({ default: module.DbEditor })));
 const RoadmapEditor = lazy(() => import('../editors/roadmap/RoadmapEditor.tsx').then((module) => ({ default: module.RoadmapEditor })));
-// 반영 zip 확인 화면도 처음 열 때 내려받습니다.
+// 편집 묶음 화면(변환기가 들어 있음)도 처음 열 때 내려받습니다.
 const BundleScreen = lazy(() => import('../screens/BundleScreen.tsx').then((module) => ({ default: module.BundleScreen })));
 
 function Screen({ route }: { route: Route }) {
@@ -101,7 +101,7 @@ export function App() {
         <UpdatePrompt />
         <div id="main" className="min-h-0 flex-1">
           <Suspense fallback={<p className="p-6 text-sm">편집기를 여는 중…</p>}>
-            {route.name === 'db' ? <DbEditor open={route.open} /> : <RoadmapEditor focus={route.name === 'roadmap' ? route.focus : null} />}
+            {route.name === 'db' ? <DbEditor open={route.open} edit={route.edit} /> : <RoadmapEditor focus={route.name === 'roadmap' ? route.focus : null} />}
           </Suspense>
         </div>
         <Toasts />

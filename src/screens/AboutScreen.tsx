@@ -35,7 +35,7 @@ export function AboutScreen() {
               작업은 이 브라우저의 원문 보관소(IndexedDB <code>dsl-editor</code>)에만 저장하고 어디에도 보내지 않습니다. 같은 주소(github.io)를 쓰는 다른 사이트와 저장 이름이 겹치지 않게 했습니다.
             </li>
             <li>
-              네트워크로 나가는 곳은 <code>{GITHUB_API}</code>(커밋·파일 목록 읽기)와 <code>{GITHUB_RAW}</code>(파일 받기)뿐이고, 콘텐츠 보안 정책(CSP)으로 그 밖의 연결과 인라인 스크립트를 막습니다. 분석·광고 스크립트가 없습니다.
+              네트워크로 나가는 곳은 <code>{GITHUB_API}</code>(커밋·파일 목록 읽기, 반영 zip을 내보내기 직전의 main 확인, 브랜치로 Pull Request 찾기)와 <code>{GITHUB_RAW}</code>(파일 받기)뿐이고, 콘텐츠 보안 정책(CSP)으로 그 밖의 연결과 인라인 스크립트를 막습니다. 분석·광고 스크립트가 없습니다.
             </li>
             <li>들어오는 zip과 파일은 믿지 않고 검사합니다: 풀기 전에 500개·200MB 상한, 안전하지 않은 경로, 같은 이름, 링크, 암호화, 겹친 자료를 확인하고, 풀 때 CRC와 해시를 맞춥니다.</li>
           </ul>
@@ -44,7 +44,7 @@ export function AboutScreen() {
         <Card title="함께 넣은 자료">
           <p className="text-sm">
             {tips
-              ? `오늘의 토막상식 ${tips.tips.length}개(${Object.keys(tips.categories).length}분야), 최근 확인 ${latestChecked}. 첫 화면 카드는 2단계에서 만듭니다.`
+              ? `오늘의 토막상식 ${tips.tips.length}개(${Object.keys(tips.categories).length}분야), 최근 확인 ${latestChecked}. 첫 화면 카드에 열 때마다 하나씩 보입니다.`
               : '토막상식 자료를 읽지 못했습니다.'}
           </p>
         </Card>

@@ -43,6 +43,11 @@
     @apply disabled:cursor-not-allowed disabled:opacity-60;
   }
 
+  /* 흐린 단추도 누르면 까닭을 알려 주므로 disabled 대신 aria-disabled를 씁니다. */
+  .btn[aria-disabled='true'] {
+    @apply cursor-not-allowed opacity-60;
+  }
+
   .btn-primary {
     @apply border-teal-700 bg-teal-700 text-white hover:bg-teal-800;
     @apply dark:border-teal-400 dark:bg-teal-300 dark:text-slate-950 dark:hover:bg-teal-200;
@@ -120,7 +125,7 @@
     @apply text-slate-600 dark:text-slate-300;
   }
 
-  /* 반영 zip 확인 화면의 커밋 메시지·본문·차이 */
+  /* 편집 묶음 화면의 커밋 메시지·본문·차이 */
   .bundle-pre {
     @apply mt-2 max-h-96 overflow-auto rounded-md border border-slate-200 bg-slate-50 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all;
     @apply dark:border-slate-700 dark:bg-slate-950;

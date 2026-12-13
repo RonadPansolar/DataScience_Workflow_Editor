@@ -22,10 +22,13 @@ export async function watchPage(page: Page): Promise<{ problems: () => Promise<s
   };
 }
 
-/** GitHub API와 raw 주소의 요청을 시험용 라이브러리로 답합니다. */
-export async function routeGitHub(page: Page, options: MockGitHubOptions = {}): Promise<{ calls: string[] }> {
-  const { fetchFn, calls } = mockGitHub(fixtureFiles(), options);
-  await page.route(/^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//, async (route) => {
+const GITHUB_URL = /^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//;
+
+/** GitHub API와 raw 주소의 요청을 시험용 라이브러리로 답합니다. 다시 부르면 앞의 답을 바꿉니다. */
+export async function routeGitHub(page: Page, options: MockGitHubOptions & { files?: ReadonlyMap<string, Uint8Array> } = {}): Promise<{ calls: string[] }> {
+  const { fetchFn, calls } = mockGitHub(options.files ?? fixtureFiles(), options);
+  await page.unroute(GITHUB_URL);
+  await page.route(GITHUB_URL, async (route) => {
     const response = await fetchFn(route.request().url());
     const headers: Record<string, string> = {
       'access-control-allow-origin': '*',
