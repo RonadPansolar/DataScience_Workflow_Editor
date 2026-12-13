@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { loadLibraryData } from '../../src/core/library/load.ts';
 import { fetchCommitSha, fetchTree, loadFromGitHub } from '../../src/core/source/github.ts';
 import { loadFromRepoZip } from '../../src/core/source/repo-zip.ts';
 import baseline from './library-baseline.json' with { type: 'json' };
@@ -58,5 +59,23 @@ describe('라이브러리 main 추적', () => {
       '바뀐 내용을 편집기(검사 규칙, 스키마, 불러오기)에 반영한 뒤 tests/live/library-baseline.json을 새 커밋으로 고칩니다.',
     ].join(' ');
     expect({ changed, added, removed }, message).toEqual({ changed: [], added: [], removed: [] });
+  });
+
+  it('두 편집기가 실제 로드맵과 페이지를 읽습니다(로드맵 미리보기, 파일 탐색기, 연결)', async () => {
+    const commit = await targetCommit();
+    const loaded = await loadFromGitHub({ repo, ref: commit, fetch: testFetch });
+    const data = await loadLibraryData(loaded.bundle, async (sha256) => loaded.contents.get(sha256));
+    expect(data.missing).toEqual([]);
+    expect(data.roadmapError).toBeNull();
+    const view = data.roadmap!.view;
+    expect(view.nodes.filter((node) => node.type === 'phase')).toHaveLength(6);
+    // 작업 노드는 모두 같은 id의 작업 단계 페이지에서 제목을 가져옵니다.
+    for (const node of view.nodes.filter((candidate) => candidate.type === 'task')) expect(node.page, node.id).not.toBeNull();
+    expect(view.edges).toHaveLength(data.roadmap!.file.edges.length);
+    // 라이브러리 저장소 검사를 통과한 main이면 화면 검사에도 오류가 없습니다.
+    expect(data.roadmap!.problems.filter((problem) => problem.level === 'error')).toEqual([]);
+    const kbPages = data.kb.pages.filter((page) => page.root === 'content/kb');
+    expect(kbPages.length).toBeGreaterThan(0);
+    expect(kbPages.filter((page) => page.frontMatterError)).toEqual([]);
   });
 });

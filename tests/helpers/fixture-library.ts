@@ -5,6 +5,28 @@ import { gitBlobSha1Hex } from '../../src/core/hash.ts';
 export const FIXTURE_REPO = { owner: 'RonadPansolar', name: 'DataScience_Workflow_Library' } as const;
 export const FIXTURE_COMMIT = 'c0ffee00c0ffee00c0ffee00c0ffee00c0ffee01';
 
+/** 작은 로드맵: 단계 둘, 작업 둘(하나는 페이지가 없어 문제 1개), 판단 하나와 갈래 둘 */
+export const FIXTURE_ROADMAP = {
+  version: 1,
+  id: 'crisp-dm',
+  title: '시험 로드맵',
+  grid: 20,
+  nodes: [
+    { id: 'phase-bu', type: 'phase', phase: 'bu', title: '비즈니스 이해' },
+    { id: 'phase-du', type: 'phase', phase: 'du', title: '데이터 이해' },
+    { id: 'bu-goal', type: 'task', parent: 'phase-bu' },
+    { id: 'du-explore-data', type: 'task', parent: 'phase-du' },
+    { id: 'dec-ok', type: 'decision', parent: 'phase-du', title: '데이터가 충분한가?', description: '품질 보고서를 보고 판단합니다.' },
+  ],
+  edges: [
+    { id: 'p-bu-du', type: 'sequence', from: 'phase-bu', to: 'phase-du' },
+    { id: 's-du-1', type: 'sequence', from: 'du-explore-data', to: 'dec-ok' },
+    { id: 'b-yes', type: 'branch', from: 'dec-ok', to: 'phase-bu', label: '예' },
+    { id: 'b-no', type: 'branch', from: 'dec-ok', to: 'du-explore-data', label: '아니오' },
+    { id: 'f-du-bu', type: 'feedback', from: 'phase-du', to: 'phase-bu', label: '목표 조정' },
+  ],
+} as const;
+
 export function fixtureFiles(): Map<string, Uint8Array> {
   return new Map<string, Uint8Array>([
     [
@@ -14,7 +36,7 @@ export function fixtureFiles(): Map<string, Uint8Array> {
     ['content/kb/steps/du/du-explore-data.mdx', utf8('---\nid: du-explore-data\ntype: step\ntitle: 데이터 탐색\norder: 3\n---\n\n<Prerequisites />\n')],
     ['content/kb/theory/statistics/_assets/data-types/data-types--diagram.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3])],
     ['content/tags.json', utf8('{\n  "groups": []\n}\n')],
-    ['content/roadmap/crisp-dm.json', utf8('{\n  "version": 1,\n  "id": "crisp-dm"\n}\n')],
+    ['content/roadmap/crisp-dm.json', utf8(`${JSON.stringify(FIXTURE_ROADMAP, null, 2)}\n`)],
     ['notebooks/pandas/pandas-fillna.ipynb', utf8('{"cells": [], "nbformat": 4}\n')],
     ['templates/theory.mdx', utf8('---\nid:\ntype: theory\n---\n')],
     ['README.md', utf8('# 라이브러리\n')],
