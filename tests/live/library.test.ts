@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { buildConvertLibrary, contextFor } from '../../src/core/convert/context.ts';
+import { convertPage } from '../../src/core/convert/convert.ts';
+import { reversePage } from '../../src/core/convert/reverse.ts';
 import { summarizeKb } from '../../src/core/kb/summary.ts';
 import { loadLibraryData } from '../../src/core/library/load.ts';
 import { roadmapOverview } from '../../src/core/roadmap/overview.ts';
@@ -93,5 +96,26 @@ describe('라이브러리 main 추적', () => {
     for (const phase of overview.phases) {
       expect(stepPages.filter((page) => page.data?.phase === phase.phase).length, phase.phase).toBe(phase.tasks);
     }
+  });
+
+  it('변환기 왕복: 모든 페이지를 역변환해 다시 변환하면 차단 오류가 없고, 한 번 더 돌려도 같습니다(정책 9.3, 13.2)', async () => {
+    const commit = await targetCommit();
+    const loaded = await loadFromGitHub({ repo, ref: commit, fetch: testFetch });
+    const data = await loadLibraryData(loaded.bundle, async (sha256) => loaded.contents.get(sha256));
+    const byPath = new Map(loaded.bundle.files.map((file) => [file.path, loaded.contents.get(file.sha256)]));
+    const library = buildConvertLibrary({ kb: data.kb, read: (path) => byPath.get(path), paths: [...byPath.keys()] });
+    const pages = data.kb.pages.filter((page) => page.root === 'content/kb');
+    let unchanged = 0;
+    for (const page of pages) {
+      const ctx = contextFor(library, page.path, { today: '2026-12-13' });
+      const source = reversePage(page.text, { fileId: ctx.fileId, index: library.index }).source;
+      const output = convertPage(source, ctx);
+      expect(output.diagnostics.filter((d) => d.level === 'error'), page.path).toEqual([]);
+      const again = convertPage(reversePage(output.output, { fileId: ctx.fileId, index: library.index }).source, ctx);
+      expect(again.output, page.path).toBe(output.output);
+      if (output.output === page.text) unchanged++;
+    }
+    // f1d89ff 기준 64쪽 가운데 59쪽이 바이트까지 같고, 나머지는 정규화(P-3 따옴표, C-1 콜아웃, I-20 물결표)입니다.
+    expect(unchanged / pages.length).toBeGreaterThan(0.8);
   });
 });
