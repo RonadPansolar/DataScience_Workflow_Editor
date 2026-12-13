@@ -21,6 +21,7 @@
     "test:live": "vitest run --config vitest.live.config.ts",
     "tips:check": "node scripts/check-tips.ts",
     "tips:links": "node scripts/check-tip-links.ts",
+    "apply-bundle": "node tools/apply-bundle/apply.ts",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm tips:check"
   },
   "dependencies": {

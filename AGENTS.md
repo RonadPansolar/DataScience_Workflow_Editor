@@ -32,6 +32,12 @@
 - 첫 화면의 요약 숫자(`src/core/kb/summary.ts`, `src/core/roadmap/overview.ts`)는 라이브러리 사이트가 보여 주는 기준과 같게 셉니다. 사이트의 목록 규칙(`components/kb/collection-view.tsx`)이 바뀌면 함께 고칩니다.
 - 도움말 글은 `help/<편집기>/*.md`(머리말: id, title, order, summary, sources)에 씁니다. ```` ```example ````은 입력과 결과, ```` ```source ````는 입력만, ```` ```bad ````는 쓰지 않는 표기입니다. 수식은 KaTeX가 읽지 못하면 빌드가 멈춥니다. 링크는 `https://` 주소나 `#help-<글 id>`만 씁니다.
 
+## 반영 zip과 적용 도구
+
+- 반영 zip의 형식은 `src/core/bundle/manifest.ts`의 스키마 하나로 정합니다. 편집기(쓰기·다시 읽기)와 적용 도구(`tools/apply-bundle/apply.ts`)가 같은 코드를 쓰므로, 형식을 바꾸면 `CHANGE_BUNDLE_SCHEMA_VERSION`과 정책(데이터베이스 편집기 정책 12.9)을 함께 고치고 관리자의 결정을 받습니다.
+- 적용 도구는 라이브러리 복제본에 브랜치와 커밋만 만듭니다. 올리기, Pull Request 열기, 합치기를 도구에 넣지 않습니다. `git`은 `execFileSync`에 인자 배열로만 부릅니다(셸 문자열 금지).
+- 반영 zip을 적용해 달라는 부탁을 받으면 claude.ai 프로젝트 문서 `plan/새-세션-시작-프롬프트.md`의 "반영 zip 적용 프롬프트"를 따릅니다.
+
 ## 올리기 전에
 
 ```sh

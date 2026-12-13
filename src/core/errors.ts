@@ -28,6 +28,10 @@ export type EditorErrorCode =
   | 'archive.invalid'
   | 'archive.newer-editor'
   | 'archive.integrity'
+  | 'bundle.not-bundle'
+  | 'bundle.invalid'
+  | 'bundle.newer-editor'
+  | 'bundle.integrity'
   | 'store.unavailable'
   | 'store.quota'
   | 'store.missing';

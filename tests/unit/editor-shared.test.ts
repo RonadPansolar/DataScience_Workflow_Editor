@@ -59,6 +59,7 @@ describe('주소', () => {
     expect(parseRoute('/db?open=du-explore-data')).toEqual({ name: 'db', open: 'du-explore-data' });
     expect(parseRoute('/roadmap/')).toEqual({ name: 'roadmap', focus: null });
     expect(parseRoute('/roadmap?focus=phase-du')).toEqual({ name: 'roadmap', focus: 'phase-du' });
+    expect(parseRoute('/bundle')).toEqual({ name: 'bundle' });
     expect(parseRoute('/nope')).toEqual({ name: 'not-found', path: '/nope' });
   });
 });

@@ -15,6 +15,8 @@ import { appStore, useAppState } from './store.ts';
 // 두 편집기는 처음 열 때 내려받습니다(첫 화면을 가볍게). 오프라인 캐시에는 함께 들어갑니다.
 const DbEditor = lazy(() => import('../editors/db/DbEditor.tsx').then((module) => ({ default: module.DbEditor })));
 const RoadmapEditor = lazy(() => import('../editors/roadmap/RoadmapEditor.tsx').then((module) => ({ default: module.RoadmapEditor })));
+// 반영 zip 확인 화면도 처음 열 때 내려받습니다.
+const BundleScreen = lazy(() => import('../screens/BundleScreen.tsx').then((module) => ({ default: module.BundleScreen })));
 
 function Screen({ route }: { route: Route }) {
   switch (route.name) {
@@ -26,6 +28,12 @@ function Screen({ route }: { route: Route }) {
       return <SourceScreen key={route.id ?? 'active'} id={route.id} />;
     case 'archive':
       return <ArchiveScreen />;
+    case 'bundle':
+      return (
+        <Suspense fallback={<p className="text-sm">화면을 여는 중…</p>}>
+          <BundleScreen />
+        </Suspense>
+      );
     case 'about':
       return <AboutScreen />;
     case 'db':
