@@ -119,6 +119,48 @@
   .kv dt {
     @apply text-slate-600 dark:text-slate-300;
   }
+
+  /* 첫 화면의 큰 편집기 단추 */
+  .launch {
+    @apply flex min-h-36 items-center gap-5 rounded-2xl border-2 px-6 py-5 no-underline shadow-sm transition;
+    @apply hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-4;
+  }
+
+  .launch-db {
+    @apply border-violet-300 bg-violet-50 text-violet-950 dark:border-violet-700 dark:bg-violet-950 dark:text-violet-50;
+  }
+
+  .launch-roadmap {
+    @apply border-teal-300 bg-teal-50 text-teal-950 dark:border-teal-700 dark:bg-teal-950 dark:text-teal-50;
+  }
+
+  .launch-icon {
+    @apply grid size-16 shrink-0 place-items-center rounded-2xl text-white;
+  }
+
+  .launch-db .launch-icon {
+    @apply bg-violet-700;
+  }
+
+  .launch-roadmap .launch-icon {
+    @apply bg-teal-700;
+  }
+
+  .launch-text {
+    @apply flex min-w-0 flex-col gap-1;
+  }
+
+  .launch-title {
+    @apply text-2xl font-extrabold tracking-tight;
+  }
+
+  .launch-desc {
+    @apply text-sm leading-relaxed;
+  }
+
+  .launch-meta {
+    @apply text-xs font-semibold text-slate-700 dark:text-slate-200;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

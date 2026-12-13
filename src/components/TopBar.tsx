@@ -4,6 +4,8 @@ import { shortSha } from '../app/format.ts';
 
 const NAV: { path: string; label: string; match: Route['name'] }[] = [
   { path: '/', label: '첫 화면', match: 'home' },
+  { path: '/db', label: '데이터베이스 편집기', match: 'db' },
+  { path: '/roadmap', label: '로드맵 편집기', match: 'roadmap' },
   { path: '/load', label: '불러오기', match: 'load' },
   { path: '/source', label: '원본 묶음', match: 'source' },
   { path: '/archive', label: '작업 보관', match: 'archive' },
