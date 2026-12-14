@@ -40,11 +40,20 @@
 
 ## 변환기와 편집 묶음
 
-- 변환 규칙의 기준은 데이터베이스 편집기 정책 4~9절입니다. 규칙을 바꾸면 `CONVERTER_VERSION`(`src/core/convert/types.ts`)을 올리고 규칙 표본(`tests/unit/convert-rules.test.ts`), 역변환·왕복 시험, `samples/all-syntax*.md`를 함께 고칩니다. 실제 라이브러리 왕복은 `pnpm test:live`가 봅니다.
+- 변환 규칙의 기준은 데이터베이스 편집기 정책 4~9절입니다. 규칙을 바꾸면 `CONVERTER_VERSION`(`src/core/convert/types.ts`)을 올리고 규칙 표본(`tests/unit/convert-rules.test.ts`), 역변환·왕복 시험, `samples/all-syntax*.md`를 함께 고칩니다. 실제 라이브러리 왕복은 `pnpm test:live`가, 표본을 넣은 라이브러리 빌드는 `library-build.yml`(`tests/library/build-samples.ts`)이 봅니다.
+- 코드 언어 목록(`src/core/convert/shiki-languages.ts`)은 `pnpm languages`로 만듭니다. 라이브러리의 Shiki 판이 바뀌면 devDependencies의 `shiki`를 같은 판으로 맞추고 다시 만듭니다(`pnpm languages --check`로 확인).
 - 편집 묶음·초안·보관 원문은 `src/core/edit/`에 있습니다. 반영 zip은 편집기 화면이 아니라 `planBundle`·`exportBundle`이 만들고, 내려받기 전에 `readChangeBundle`로 다시 읽어 검사합니다.
 - 원문 보관소 판(`DB_VERSION`)을 올릴 때는 upgrade에서 앞 판의 저장소를 지우지 않고, 작업 보관 파일의 `schemaVersion`과 앞 판 파일 읽기를 함께 고칩니다.
 - 브라우저가 GitHub API를 부르는 곳은 불러오기, 최신 main 확인, 내보내기 직전 main 확인, 브랜치로 Pull Request 찾기입니다. 새 호출을 더하면 README의 횟수 안내와 정책을 함께 고치고 관리자의 결정을 받습니다.
 - 시험용 라이브러리(`tests/helpers/fixture-library.ts`)의 지식 베이스 페이지는 변환기의 정규형으로 써 둡니다. 고치지 않은 페이지의 출력이 파일과 같아야 "바꾼 것 없음" 시험이 맞습니다.
+
+## 편집 화면(4단계)
+
+- 편집기는 CodeMirror 6이고 `src/editors/db/cm/`에 있습니다. CSP가 `<style>` 요소를 막으므로 편집기를 섀도 DOM 안에 두고(스타일은 `adoptedStyleSheets`), 모양은 `cm/theme.ts`의 `EditorView.theme`으로만 줍니다. 브라우저 시험의 locator는 섀도 DOM을 뚫으므로 그대로 씁니다.
+- 빠른 미리보기는 `src/core/preview/`의 `srcdoc` 틀입니다. `sandbox`에 `allow-same-origin`을 넣지 않고, 틀의 스크립트·스타일(`FRAME_SCRIPT`·`FRAME_STYLE`)은 CSP 해시로 허용합니다(`vite/csp.ts`). 둘을 고치면 해시가 저절로 바뀌고, 단위 시험이 CSP와 맞는지 봅니다. 틀과는 `postMessage`로만 주고받습니다.
+- 원문 보관소는 3판(`assets`·`snapshots`), 작업 보관 파일은 3판입니다. 이미지 해시는 IndexedDB 트랜잭션을 열기 전에 계산합니다(트랜잭션 안에서 기다리면 트랜잭션이 닫힘). 여러 초안·이미지를 바꾸는 일은 `applyDraftChanges` 하나로 묶고, 실패하면 아무것도 쓰지 않습니다.
+- Mermaid는 문법 검사에만 쓰고 처음 쓸 때 내려받습니다. `vite/lazy-chunks.ts`가 Mermaid 묶음을 PWA 미리 저장에서 빼므로, 새로 늦게 불러오는 큰 부품도 같은 방식으로 뺍니다.
+- 같은 페이지는 한 탭에서만 고칩니다(`src/app/edit-lock.ts`, Web Locks). 초안을 쓰는 코드는 잠금을 잡은 탭에서만 돌게 합니다.
 
 ## 올리기 전에
 

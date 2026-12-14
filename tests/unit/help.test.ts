@@ -4,13 +4,14 @@ import { HelpMathError, loadHelpDocs, renderHelpMarkdown, slugify } from '../../
 describe('도움말 글', () => {
   const { docs } = loadHelpDocs(process.cwd());
 
-  it('데이터베이스 편집기 도움말은 글·표·코드·수식 네 편이 순서대로 있습니다', () => {
+  it('데이터베이스 편집기 도움말은 글·표·코드·수식·편집 화면 다섯 편이 순서대로 있습니다', () => {
     const db = docs.filter((doc) => doc.editor === 'db-editor');
     expect(db.map((doc) => [doc.id, doc.title])).toEqual([
       ['writing', '글 작성'],
       ['tables', '표 작성'],
       ['code', '코드 작성'],
       ['math', '수식 작성'],
+      ['editing', '편집 화면 쓰기'],
     ]);
     for (const doc of db) {
       expect(doc.sources.length).toBeGreaterThan(0);

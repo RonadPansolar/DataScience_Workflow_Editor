@@ -5,7 +5,7 @@ import { decodeUtf8, utf8 } from '../../src/core/bytes.ts';
 import { readChangeBundle } from '../../src/core/bundle/read.ts';
 import { writeZip } from '../../src/core/zip/write.ts';
 import { FIXTURE_SOURCE_COUNT, fixtureFiles } from '../helpers/fixture-library.ts';
-import { expectNoAxeViolations, openRepoZip, routeGitHub, watchPage } from './helpers.ts';
+import { editorText, expectNoAxeViolations, openRepoZip, routeGitHub, setEditorText, sourceMode, watchPage } from './helpers.ts';
 
 // 3단계의 넘어가는 기준을 브라우저에서: 페이지 편집 → 초안 → 반영 zip → (적용·합치기 흉내) → "합쳐짐"
 // (구축 계획 7절, 데이터베이스 편집기 정책 2절·12.1·12.2·12.9·12.10)
@@ -34,14 +34,16 @@ test('페이지를 고쳐 반영 zip으로 내보내고, 합쳐진 main을 다�
   await expect(gate.getByLabel('영문 요약')).toHaveValue('data-types');
   await gate.getByRole('button', { name: '편집 묶음 만들기' }).click();
 
-  // 편집 원문(역변환)으로 열림 → 고치면 1초 뒤 초안 저장
+  // 편집 원문(역변환)으로 열림: 실시간 미리보기와 속성 칸 → 원문 모드 → 고치면 1초 뒤 초안 저장
   const text = page.getByTestId('page-editor-text');
-  await expect(text).toHaveValue(/^---\nid: data-types\n/);
+  await expect(page.getByTestId('property-editor')).toContainText('data-types');
   await expect(page.getByTestId('draft-save-state')).toHaveText('바꾼 것 없음');
   await expect(page.getByTestId('page-diagnostics')).toContainText('차단 0');
   await expectNoAxeViolations(page);
-  const before = await text.inputValue();
-  await text.fill(`${before.replace(/\n*$/, '')}\n\n${ADDED}\n`);
+  await sourceMode(page);
+  await expect.poll(() => editorText(page)).toMatch(/^---\nid: data-types\n/);
+  const before = await editorText(page);
+  await setEditorText(page, `${before.replace(/\n*$/, '')}\n\n${ADDED}\n`);
   await expect(page.getByTestId('draft-save-state')).toContainText('초안 저장됨');
   await page.getByRole('button', { name: '출력(MDX) 보기' }).click();
   await expect(page.getByTestId('page-output')).toContainText(ADDED);
@@ -52,7 +54,7 @@ test('페이지를 고쳐 반영 zip으로 내보내고, 합쳐진 main을 다�
   await expect(page.getByTestId('draft-note')).toContainText('데이터 유형 다듬기');
   await page.reload();
   await page.getByTestId('db-mode').click();
-  await expect(text).toHaveValue(new RegExp(ADDED));
+  await expect(text).toContainText(ADDED);
   await expect(page.getByText('이 편집 묶음의 초안에서 열었습니다.')).toBeVisible();
 
   // 편집 묶음 화면: 바뀐 페이지와 검사 → 반영 zip 내려받기
@@ -117,7 +119,7 @@ test('페이지를 고쳐 반영 zip으로 내보내고, 합쳐진 main을 다�
   await page.getByTestId('edit-gate').getByLabel('영문 요약').fill('next-touch');
   await page.getByTestId('edit-gate').getByRole('button', { name: '편집 묶음 만들기' }).click();
   await expect(page.getByText('마지막으로 내보낸 편집 원문(보관 원문)에서 열었습니다.')).toBeVisible();
-  await expect(text).toHaveValue(new RegExp(ADDED));
+  await expect(text).toContainText(ADDED);
   expect(await watcher.problems()).toEqual([]);
 });
 
@@ -135,9 +137,9 @@ test('차단이 있으면 반영 zip은 막히고 검토용 zip만 받는다', a
   await expect(page.getByTestId('export-reason')).toHaveText('바뀐 파일이 없습니다. 페이지를 고친 뒤 내보내세요.');
 
   await page.goto('./#/db?open=du-explore-data&edit=1');
-  const text = page.getByTestId('page-editor-text');
-  await expect(text).toHaveValue(/id: du-explore-data/);
-  await text.fill((await text.inputValue()).replace('[[data-types]]', '[[없는-페이지]]'));
+  await sourceMode(page);
+  await expect.poll(() => editorText(page)).toContain('id: du-explore-data');
+  await setEditorText(page, (await editorText(page)).replace('[[data-types]]', '[[없는-페이지]]'));
   await expect(page.getByTestId('page-diagnostics')).toContainText('차단 1');
   await expect(page.getByTestId('draft-save-state')).toContainText('초안 저장됨');
 

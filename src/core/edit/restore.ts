@@ -3,12 +3,28 @@ import type { ReadChangeBundle } from '../bundle/read.ts';
 import { EditorError } from '../errors.ts';
 import { DEFAULT_ZIP_LIMITS } from '../zip/limits.ts';
 import { readZipDirectory, readZipEntry } from '../zip/read.ts';
-import { checkReportSchema, draftKey, editBundleSchema, type CheckReport, type Draft, type EditBundle } from './types.ts';
+import { exportedFiles } from './exported.ts';
+import { checkReportSchema, draftKey, editBundleSchema, EMPTY_SHA256, type CheckReport, type Draft, type DraftAsset, type EditBundle } from './types.ts';
 
 // 반영 zip → 편집 묶음(정책 12.9 "다시 가져오기"), 저장소 검사 보고서 넣기(11절, 12.10).
 
-/** 검사를 마친 반영 zip에서 편집 묶음과 초안을 만듭니다. 편집 원문(_changes/originals/)이 있는 페이지만 초안이 됩니다. */
-export function bundleFromChangeZip(read: ReadChangeBundle, sourceId: string, now: Date = new Date()): { bundle: EditBundle; drafts: Draft[]; skipped: string[] } {
+const ASSET_PATH = /^content\/kb\/(?:.+\/)?_assets\/[a-z0-9-]+\/[^/]+$/;
+const MIME: Record<string, string> = { webp: 'image/webp', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml' };
+
+function mimeOf(path: string): string {
+  return MIME[path.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
+}
+
+/**
+ * 검사를 마친 반영 zip에서 편집 묶음과 초안을 만듭니다(정책 12.9 "다시 가져오기").
+ * 페이지는 편집 원문(_changes/originals/)이 있을 때만 초안이 되고, 글 파일(meta.json)은 내용 그대로,
+ * 이미지는 이미지 초안, 지우기·옮기기는 지우기 초안과 옮긴 경로의 초안이 됩니다.
+ */
+export function bundleFromChangeZip(
+  read: ReadChangeBundle,
+  sourceId: string,
+  now: Date = new Date(),
+): { bundle: EditBundle; drafts: Draft[]; assets: DraftAsset[]; skipped: string[] } {
   const { manifest } = read;
   if (manifest.roadmap) throw new EditorError('edit.blocked', '로드맵 편집 묶음은 로드맵 편집기(5단계)에서 가져옵니다.');
   const summary = /^content\/\d{4}-\d{2}-\d{2}-(.+)$/.exec(manifest.branch)?.[1] ?? 'restored';
@@ -26,34 +42,72 @@ export function bundleFromChangeZip(read: ReadChangeBundle, sourceId: string, no
     updatedAt: time,
     status: manifest.applicable ? 'exported' : 'editing',
     exportedAt: manifest.applicable ? manifest.createdAt : null,
-    exported: manifest.applicable ? manifest.files.filter((file) => file.action !== 'delete').map((file) => ({ path: file.path, sha256: (file as { sha256: string }).sha256 })) : null,
+    exported: manifest.applicable ? exportedFiles(manifest.files) : null,
     branch: manifest.branch,
     prNumber: null,
     report: null,
   });
   const drafts: Draft[] = [];
+  const assets: DraftAsset[] = [];
   const skipped: string[] = [];
+  const base = { bundleId: bundle.id, updatedAt: time };
+  const removal = (path: string, baseSha256: string): Draft => ({ ...base, key: draftKey(bundle.id, path), path, source: '', baseSha256, isNew: false, kind: 'delete' });
   for (const file of manifest.files) {
-    if (file.action === 'delete' || file.action === 'rename') {
+    if (ASSET_PATH.test(file.path)) {
+      if (file.action === 'delete') {
+        assets.push({ ...base, key: draftKey(bundle.id, file.path), path: file.path, data: new Uint8Array(0), sha256: EMPTY_SHA256, size: 0, type: mimeOf(file.path), baseSha256: file.baseSha256, deleted: true });
+        continue;
+      }
+      const data = read.files.get(file.path);
+      if (!data) {
+        skipped.push(file.path);
+        continue;
+      }
+      assets.push({
+        ...base,
+        key: draftKey(bundle.id, file.path),
+        path: file.path,
+        data,
+        sha256: file.sha256,
+        size: data.byteLength,
+        type: mimeOf(file.path),
+        baseSha256: file.action === 'add' ? null : file.baseSha256,
+        deleted: false,
+        ...(file.action === 'rename' ? { renamedFrom: file.from } : {}),
+      });
+      if (file.action === 'rename') {
+        assets.push({ ...base, key: draftKey(bundle.id, file.from), path: file.from, data: new Uint8Array(0), sha256: EMPTY_SHA256, size: 0, type: mimeOf(file.from), baseSha256: file.baseSha256, deleted: true });
+      }
+      continue;
+    }
+    if (file.action === 'delete') {
+      drafts.push(removal(file.path, file.baseSha256));
+      continue;
+    }
+    const isPage = /\.mdx?$/.test(file.path);
+    const original = read.originals.get(file.path);
+    const content = read.files.get(file.path);
+    if (isPage && !original) {
       skipped.push(file.path);
       continue;
     }
-    const original = read.originals.get(file.path);
-    if (!original) {
+    if (!isPage && !content) {
       skipped.push(file.path);
       continue;
     }
     drafts.push({
+      ...base,
       key: draftKey(bundle.id, file.path),
-      bundleId: bundle.id,
       path: file.path,
-      source: decodeUtf8(original, false),
-      baseSha256: file.action === 'modify' ? file.baseSha256 : null,
+      source: decodeUtf8(isPage ? original! : content!, false),
+      baseSha256: file.action === 'add' ? null : file.baseSha256,
       isNew: file.action === 'add',
-      updatedAt: time,
+      ...(isPage ? {} : { kind: 'text' as const }),
+      ...(file.action === 'rename' ? { renamedFrom: file.from } : {}),
     });
+    if (file.action === 'rename') drafts.push(removal(file.from, file.baseSha256));
   }
-  return { bundle, drafts, skipped };
+  return { bundle, drafts, assets, skipped };
 }
 
 /** check-report.json(또는 그것이 든 산출물 zip)을 읽습니다. */

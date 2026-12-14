@@ -31,7 +31,7 @@ function EditorLaunchers() {
         </span>
         <span className="launch-text">
           <span className="launch-title">데이터베이스 편집기</span>
-          <span className="launch-desc">지식 베이스 페이지를 Obsidian처럼 탐색하고 고칩니다. 글·표·코드·수식 도움말이 들어 있습니다.</span>
+          <span className="launch-desc">지식 베이스 페이지를 Obsidian처럼 탐색하고 고칩니다. 글·표·코드·수식과 편집 화면 도움말이 들어 있습니다.</span>
           <span className="launch-meta">{dbMeta}</span>
         </span>
       </a>

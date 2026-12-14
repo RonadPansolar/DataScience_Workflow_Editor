@@ -1,0 +1,81 @@
+import { EditorView } from '@codemirror/view';
+
+// 편집기 모양. CodeMirror는 섀도 DOM 안에 두어 스타일이 CSSStyleSheet(adoptedStyleSheets)로 들어갑니다.
+// 그래서 CSP의 style-src가 막는 <style> 요소를 쓰지 않고, 바깥 CSS 대신 이 테마가 모양을 정합니다.
+// 색은 바깥 .obs-root의 CSS 변수(--obs-*)를 그대로 물려받습니다(밝게·어둡게 설정을 따름).
+
+const mono = 'var(--editor-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)';
+const squiggle = (color: string) => ({
+  backgroundImage: 'none',
+  textDecoration: `underline wavy ${color}`,
+  textDecorationSkipInk: 'none',
+  textUnderlineOffset: '3px',
+});
+
+export const editorTheme = EditorView.theme({
+  '&': {
+    height: '100%',
+    minHeight: '50vh',
+    backgroundColor: 'var(--obs-bg)',
+    color: 'var(--obs-text)',
+    fontSize: '15px',
+    borderRadius: '6px',
+  },
+  '&.cm-focused': { outline: '2px solid var(--obs-accent)', outlineOffset: '-1px' },
+  '.cm-scroller': {
+    fontFamily: 'system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif',
+    lineHeight: '1.7',
+  },
+  '&.is-source .cm-scroller': { fontFamily: mono, fontSize: '14px' },
+  '.cm-content': { maxWidth: '780px', padding: '14px 18px 40vh', caretColor: 'var(--obs-text)' },
+  '.cm-gutters': { borderRight: '1px solid var(--obs-border)', backgroundColor: 'var(--obs-bg-2)', color: 'var(--obs-muted)' },
+  '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--obs-accent) 6%, transparent)' },
+  '.cm-activeLineGutter': { backgroundColor: 'color-mix(in srgb, var(--obs-accent) 10%, transparent)' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'color-mix(in srgb, var(--obs-accent) 28%, transparent)' },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--obs-text)' },
+  '.cm-heading': { fontWeight: '700' },
+  '.cm-h1': { fontSize: '1.6em' },
+  '.cm-h2': { fontSize: '1.35em' },
+  '.cm-h3': { fontSize: '1.15em' },
+  '&.is-source .cm-heading': { fontSize: '1em' },
+  '.cm-strong, .cm-tok-strong, .cm-tok-h1, .cm-tok-h2, .cm-tok-h3': { fontWeight: '700' },
+  '.cm-em, .cm-tok-em': { fontStyle: 'italic' },
+  '.cm-strike, .cm-tok-strike': { textDecoration: 'line-through' },
+  '.cm-obs-highlight': { borderRadius: '3px', backgroundColor: '#fde68a', color: '#1f1f1f' },
+  '.cm-inline-code, .cm-tok-code': { borderRadius: '4px', backgroundColor: 'var(--obs-code-bg)', fontFamily: mono, fontSize: '0.9em' },
+  '.cm-codeblock': { backgroundColor: 'var(--obs-code-bg)', fontFamily: mono, fontSize: '13.5px' },
+  '.cm-fence': { color: 'var(--obs-muted)' },
+  '.cm-mathblock, .cm-obs-math': { color: 'var(--obs-math)', fontFamily: mono },
+  '.cm-math-block': { padding: '6px 0', overflowX: 'auto', textAlign: 'center' },
+  '.cm-quote': { borderLeft: '3px solid var(--obs-border)', color: 'var(--obs-muted)', paddingLeft: '10px' },
+  '.cm-callout-head': { borderLeftColor: 'var(--obs-accent)', color: 'var(--obs-text)', fontWeight: '600' },
+  '.cm-callout-warning, .cm-callout-caution': { borderLeftColor: '#d97706' },
+  '.cm-callout-danger, .cm-callout-failure, .cm-callout-bug': { borderLeftColor: '#dc2626' },
+  '.cm-callout-tip, .cm-callout-success': { borderLeftColor: '#16a34a' },
+  '.cm-hr': { color: 'var(--obs-muted)' },
+  '.cm-link, .cm-tok-link, .cm-wikilink': { color: 'var(--obs-accent-text)', textDecoration: 'underline', textUnderlineOffset: '2px' },
+  '.cm-wikilink.is-missing': { color: 'var(--obs-error)', textDecorationStyle: 'dashed' },
+  '.cm-wikilink.is-embed': { display: 'inline-block', padding: '0 6px', borderLeft: '3px solid var(--obs-accent)', backgroundColor: 'var(--obs-bg-2)', textDecoration: 'none' },
+  '.cm-embed': { color: 'var(--obs-accent-text)' },
+  '.cm-embed-missing': { color: 'var(--obs-error)' },
+  '.cm-embed-image': { display: 'inline-block', maxWidth: '100%', maxHeight: '420px', borderRadius: '6px', verticalAlign: 'middle' },
+  '.cm-obs-tag': { borderRadius: '999px', backgroundColor: 'var(--obs-active)', color: 'var(--obs-accent-text)', padding: '0 4px' },
+  '.cm-obs-comment, .cm-obs-blockid, .cm-tok-comment, .cm-tok-meta': { color: 'var(--obs-muted)' },
+  '.cm-frontmatter': { backgroundColor: 'var(--obs-bg-2)', fontFamily: mono, fontSize: '13px' },
+  '.cm-properties-note': { margin: '2px 0 8px', color: 'var(--obs-muted)', fontSize: '12px' },
+  '.cm-tok-keyword': { color: 'var(--obs-jsx)' },
+  '.cm-tok-string': { color: 'var(--obs-math)' },
+  '.cm-tok-number, .cm-tok-property': { color: 'var(--obs-accent-text)' },
+  // 검사 밑줄(정책 3.5): 차단 빨강, 경고 주황, 근사 노랑
+  '.cm-lintRange-error': squiggle('#dc2626'),
+  '.cm-lintRange-warning': squiggle('#ea580c'),
+  '.cm-lintRange-info': squiggle('#ca8a04'),
+  '.cm-tooltip': { border: '1px solid var(--obs-border)', borderRadius: '6px', backgroundColor: 'var(--obs-bg)', color: 'var(--obs-text)', fontSize: '13px' },
+  '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--obs-accent)', color: '#ffffff' },
+  '.cm-completionDetail': { marginLeft: '8px', color: 'var(--obs-muted)', fontStyle: 'normal' },
+  '.cm-diagnostic': { padding: '4px 8px' },
+  '.cm-diagnosticAction': { marginLeft: '6px', padding: '1px 6px', borderRadius: '4px', backgroundColor: 'var(--obs-accent)', color: '#ffffff' },
+  '.cm-panels': { borderColor: 'var(--obs-border)', backgroundColor: 'var(--obs-bg-2)', color: 'var(--obs-text)' },
+  '.cm-panel input, .cm-panel button': { border: '1px solid var(--obs-border)', borderRadius: '4px', backgroundColor: 'var(--obs-bg)', color: 'var(--obs-text)' },
+  '.cm-searchMatch': { backgroundColor: 'color-mix(in srgb, #facc15 40%, transparent)' },
+});

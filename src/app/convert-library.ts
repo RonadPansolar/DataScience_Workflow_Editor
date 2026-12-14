@@ -85,6 +85,45 @@ export function loadMathCheck(): Promise<NonNullable<ConvertContext['checkMath']
   return mathCheck;
 }
 
+let mathRender: Promise<(tex: string, display: boolean) => string | null> | null = null;
+
+/** 미리보기 수식(MathML). 사이트와 같은 KaTeX로 그리고, 읽지 못하면 null(원문을 보임) */
+export function loadMathRender(): Promise<(tex: string, display: boolean) => string | null> {
+  mathRender ??= import('katex').then((module) => {
+    const katex = module.default;
+    const cache = new Map<string, string | null>();
+    return (tex: string, display: boolean) => {
+      const key = `${display ? 'D' : 'I'}${tex}`;
+      if (cache.has(key)) return cache.get(key)!;
+      let html: string | null;
+      try {
+        html = katex.renderToString(tex, { displayMode: display, throwOnError: true, strict: 'ignore', output: 'mathml', trust: false });
+      } catch {
+        html = null;
+      }
+      if (cache.size > 2000) cache.clear();
+      cache.set(key, html);
+      return html;
+    };
+  });
+  return mathRender;
+}
+
+/** 미리보기 수식 함수. 처음 부를 때 KaTeX를 내려받습니다. */
+export function useMathRender(): ((tex: string, display: boolean) => string | null) | null {
+  const [render, setRender] = useState<((tex: string, display: boolean) => string | null) | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void loadMathRender().then((fn) => {
+      if (!cancelled) setRender(() => fn);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return render;
+}
+
 /** enabled일 때 KaTeX를 내려받아 수식 검사 함수를 돌려줍니다. */
 export function useMathCheck(enabled: boolean): ConvertContext['checkMath'] | undefined {
   const [check, setCheck] = useState<ConvertContext['checkMath'] | undefined>(undefined);

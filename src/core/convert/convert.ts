@@ -2,18 +2,12 @@ import { parse as parseYamlValue } from 'yaml';
 import { isBlank, parseBlocks, type Block, type Line, type ListItem } from './blocks.ts';
 import { convertFrontMatter, normalizeTag } from './frontmatter.ts';
 import { convertInline, type FootnoteState, type InlineEnv } from './inline.ts';
+import { SHIKI_LANGUAGES } from './shiki-languages.ts';
 import { BLOCK_ID, fenceFor, jsString, jsxAttr, normalizeNewlines, plainText, Slugger, slugOf } from './text.ts';
 import type { ConvertContext, ConvertResult } from './types.ts';
 import { Reporter } from './types.ts';
 
 // 변환(C): 편집 원문 → 출력(정책 4~8절). 결정적이고 멱등입니다(9.3).
-
-/** 사이트의 Shiki가 아는 언어 이름(B-26). 모르는 이름은 언어 없이 출력합니다. */
-const SHIKI_LANGS = new Set(
-  (
-    'text txt plaintext plain python py javascript js typescript ts jsx tsx json jsonc json5 yaml yml toml ini bash sh shell zsh shellscript console powershell ps1 bat cmd sql mysql postgres plsql html xml svg css scss sass less markdown md mdx latex tex r julia scala java kotlin kt swift go golang rust rs c cpp c++ h hpp csharp cs fsharp php ruby rb perl lua dart haskell hs elixir erlang clojure lisp scheme ocaml nim zig vb vue svelte astro graphql gql dockerfile docker makefile make cmake nginx apache diff git-commit git-rebase regex log csv tsv http jinja liquid handlebars hbs pug proto protobuf terraform hcl prisma solidity wasm asm nix matlab sas stata fortran cobol vhdl verilog groovy gradle properties env dotenv ipython jupyter mermaid'
-  ).split(' '),
-);
 
 const CALLOUT_TYPE: Record<string, string> = {
   note: 'info', info: 'info', todo: 'info', abstract: 'info', summary: 'info', tldr: 'info', question: 'info', help: 'info', faq: 'info', example: 'info', quote: 'info', cite: 'info',
@@ -35,6 +29,8 @@ interface DocState {
   readonly self: { blocks: Set<string>; headings: { text: string; slug: string }[] };
   title: string | null;
   first: boolean;
+  /** 맨 위 블록마다 (본문 출력 줄 위치, 편집 원문 줄) — V-5 소스 맵 */
+  readonly anchors: { out: number; src: number }[];
 }
 
 function env(state: DocState, line: number, extra: Partial<InlineEnv> = {}): InlineEnv {
@@ -87,6 +83,7 @@ export function convertPage(source: string, ctx: ConvertContext): ConvertResult 
     self: { blocks: new Set(), headings: [] },
     title,
     first: true,
+    anchors: [],
   };
   const blocks = parseBlocks(body);
   const slugger = new Slugger();
@@ -107,8 +104,18 @@ export function convertPage(source: string, ctx: ConvertContext): ConvertResult 
   }
   const fm = convertFrontMatter(frontMatter, ctx, report, [...new Set(state.tags)]);
   const bodyText = out.join('\n');
-  const output = `${fm.yaml || frontMatter !== null ? `---\n${fm.yaml}---\n` : ''}${bodyText ? `${fm.yaml || frontMatter !== null ? '\n' : ''}${bodyText}\n` : ''}`;
-  return { output, diagnostics: report.sorted(), ok: !report.hasErrors, normalized: [...report.normalized].sort() };
+  const hasFront = Boolean(fm.yaml) || frontMatter !== null;
+  const output = `${hasFront ? `---\n${fm.yaml}---\n` : ''}${bodyText ? `${hasFront ? '\n' : ''}${bodyText}\n` : ''}`;
+  // 소스 맵: 머리말은 1줄에서, 본문 블록은 출력 위치에서 시작
+  const frontLines = hasFront ? fm.yaml.split('\n').length + 1 : 0;
+  const bodyStart = frontLines + (hasFront ? 2 : 1);
+  const map: { out: number; src: number }[] = hasFront ? [{ out: 1, src: 1 }] : [];
+  for (const anchor of state.anchors) {
+    const line = bodyStart + anchor.out;
+    if (map.length > 0 && map[map.length - 1]!.out >= line) continue;
+    map.push({ out: line, src: anchor.src });
+  }
+  return { output, diagnostics: report.sorted(), ok: !report.hasErrors, normalized: [...report.normalized].sort(), map };
 }
 
 /** 블록 목록을 줄로 그립니다. 블록 사이에는 빈 줄 하나(B-0d). */
@@ -137,6 +144,7 @@ function renderBlocks(blocks: readonly Block[], state: DocState, top = false, ti
     if (top && state.first && lines.length === 0) continue;
     if (lines.length === 0) continue;
     if (out.length > 0 && !tight) out.push('');
+    if (top) state.anchors.push({ out: out.length, src: item.line });
     out.push(...lines);
     state.first = false;
   }
@@ -335,23 +343,65 @@ function renderParagraph(block: Extract<Block, { k: 'para' }>, state: DocState):
     report.norm('T-5');
     return [];
   }
-  // L-15: 문단 중간의 삽입은 문단을 나눔
-  const embeds = [...joined.matchAll(/!\[\[([^\]]+)\]\]/g)].filter((match) => !/\.(webp|png|jpe?g|gif|svg|avif|bmp|tiff?|heic|heif)(\||$)/i.test(match[1]!.split('#')[0]!));
-  if (embeds.length > 0 && !(embeds.length === 1 && embeds[0]![0] === joined)) {
+  // L-15: 문단 중간의 삽입은 문단을 나눔. 인라인 코드 안의 ![[…]]는 글자입니다.
+  const embeds = embedsOutsideCode(joined).filter((match) => !/\.(webp|png|jpe?g|gif|svg|avif|bmp|tiff?|heic|heif)(\||$)/i.test(match.inner.split('#')[0]!));
+  if (embeds.length > 0 && !(embeds.length === 1 && embeds[0]!.text === joined)) {
     report.notice('L-15', '문단 중간의 삽입은 문단을 나눠 따로 둡니다.', block.line);
     const parts: string[][] = [];
-    let rest = joined;
+    let from = 0;
     for (const match of embeds) {
-      const at = rest.indexOf(match[0]);
-      const before = rest.slice(0, at).trim();
+      const before = joined.slice(from, match.index).trim();
       if (before) parts.push(convertLines(before.split('\n'), state, block.line));
-      parts.push([convertInline(match[0], env(state, block.line))]);
-      rest = rest.slice(at + match[0].length);
+      parts.push([convertInline(match.text, env(state, block.line))]);
+      from = match.index + match.text.length;
     }
-    if (rest.trim()) parts.push(convertLines(rest.trim().split('\n'), state, block.line));
+    const rest = joined.slice(from).trim();
+    if (rest) parts.push(convertLines(rest.split('\n'), state, block.line));
     return parts.flatMap((lines, index) => (index > 0 ? ['', ...lines] : lines));
   }
   return convertLines(texts, state, block.line);
+}
+
+/** 인라인 코드와 이스케이프 밖에 있는 삽입(![[…]])의 자리 */
+function embedsOutsideCode(text: string): { index: number; text: string; inner: string }[] {
+  const found: { index: number; text: string; inner: string }[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i]!;
+    if (c === '\\') {
+      i += 2;
+      continue;
+    }
+    if (c === '`') {
+      const run = /^`+/.exec(text.slice(i))![0].length;
+      let close = -1;
+      for (let j = i + run; j < text.length; ) {
+        if (text[j] !== '`') {
+          j++;
+          continue;
+        }
+        const other = /^`+/.exec(text.slice(j))![0].length;
+        if (other === run) {
+          close = j;
+          break;
+        }
+        j += other;
+      }
+      i = close >= 0 ? close + run : i + run;
+      continue;
+    }
+    if (text.startsWith('![[', i)) {
+      const end = text.indexOf(']]', i + 3);
+      const inner = end > 0 ? text.slice(i + 3, end) : '';
+      if (inner && !inner.includes(']')) {
+        found.push({ index: i, text: text.slice(i, end + 2), inner });
+        i = end + 2;
+        continue;
+      }
+    }
+    i++;
+  }
+  return found;
 }
 
 /** 문단 줄: 앞 공백(B-10), 줄 끝 공백(B-0c), 하드 브레이크(B-9) */
@@ -445,9 +495,13 @@ function renderCode(block: Extract<Block, { k: 'code' }>, state: DocState): stri
   if (lang === 'math') {
     outLang = 'text';
     report.notice('B-27', 'math 코드 블록은 사이트와 Obsidian이 다르게 보여 언어 이름을 text로 바꿉니다.', block.line);
-  } else if (lang && !SHIKI_LANGS.has(lang)) {
+  } else if (lang && !SHIKI_LANGUAGES.has(lang)) {
     outLang = '';
     report.notice('B-26', `사이트가 모르는 언어 이름(${lang})이라 언어 없이 출력합니다.`, block.line);
+  }
+  if (lang === 'mermaid' && ctx.checkMermaid) {
+    const problem = ctx.checkMermaid(block.body.join('\n'));
+    if (problem) report.error('B-33', `사이트의 Mermaid가 이 그림을 읽지 못합니다: ${problem}`, block.line);
   }
   const tab = restInfo.join(' ').match(/tab="[^"]*"/)?.[0] ?? null;
   if (restInfo.length > 0 && restInfo.join(' ').replace(/tab="[^"]*"/, '').trim()) report.notice('B-28', '코드 블록 언어 뒤의 정보 글자는 tab="…"만 남깁니다.', block.line);
