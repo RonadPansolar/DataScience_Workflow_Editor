@@ -8,22 +8,31 @@ import {
 import type { ReadChangeBundle } from '../core/bundle/read.ts';
 import { bundleFromChangeZip } from '../core/edit/restore.ts';
 import {
+  applyDraftChanges,
   closeMergedBundles,
   createBundle,
   deleteBundle,
   getDraft,
   getOriginal,
+  listAssets,
   listBundles,
   listDrafts,
+  listSnapshots,
+  pruneSnapshots,
   putRestoredBundle,
   rebaseBundle,
+  removeAsset,
   removeDraft,
   saveDraft,
+  saveSnapshot,
   setActiveBundle,
   setReport,
   updateBundle,
+  type DraftChanges,
+  type DraftInput,
+  type RebaseMerge,
 } from '../core/edit/store.ts';
-import type { CheckReport, Draft, EditBundle, KeptOriginal } from '../core/edit/types.ts';
+import { draftKey, type CheckReport, type Draft, type DraftAsset, type EditBundle, type KeptOriginal, type Snapshot } from '../core/edit/types.ts';
 import { describeError, EditorError } from '../core/errors.ts';
 import { compareWithGitHubTree, fetchCommitSha, isFullMatch, loadFromGitHub } from '../core/source/github.ts';
 import { loadFromRepoZip } from '../core/source/repo-zip.ts';
@@ -56,7 +65,10 @@ import { saveBytes } from './format.ts';
 export type TaskKind = 'github' | 'zip' | 'verify' | 'check-main' | 'archive-export' | 'archive-import' | 'bundle-export' | 'bundle-import';
 
 /** 화면이 들고 있는 초안 정보(본문은 편집 화면이 따로 읽음) */
-export type DraftInfo = Pick<Draft, 'key' | 'bundleId' | 'path' | 'updatedAt' | 'isNew' | 'baseSha256'>;
+export type DraftInfo = Pick<Draft, 'key' | 'bundleId' | 'path' | 'updatedAt' | 'isNew' | 'baseSha256' | 'kind' | 'renamedFrom'>;
+
+/** 화면이 들고 있는 이미지 초안 정보(바이트는 따로 읽음) */
+export type AssetInfo = Pick<DraftAsset, 'key' | 'bundleId' | 'path' | 'updatedAt' | 'deleted' | 'size' | 'type' | 'baseSha256' | 'renamedFrom'>;
 
 export interface Task {
   readonly kind: TaskKind;
@@ -101,6 +113,7 @@ export interface AppState {
   readonly bundles: readonly EditBundle[];
   readonly activeBundleId: string | null;
   readonly drafts: readonly DraftInfo[];
+  readonly assets: readonly AssetInfo[];
 }
 
 const MAX_TOASTS = 3;
@@ -122,10 +135,34 @@ const initialState: AppState = {
   bundles: [],
   activeBundleId: null,
   drafts: [],
+  assets: [],
 };
 
 function draftInfo(draft: Draft): DraftInfo {
-  return { key: draft.key, bundleId: draft.bundleId, path: draft.path, updatedAt: draft.updatedAt, isNew: draft.isNew, baseSha256: draft.baseSha256 };
+  return {
+    key: draft.key,
+    bundleId: draft.bundleId,
+    path: draft.path,
+    updatedAt: draft.updatedAt,
+    isNew: draft.isNew,
+    baseSha256: draft.baseSha256,
+    ...(draft.kind ? { kind: draft.kind } : {}),
+    ...(draft.renamedFrom ? { renamedFrom: draft.renamedFrom } : {}),
+  };
+}
+
+function assetInfo(asset: DraftAsset): AssetInfo {
+  return {
+    key: asset.key,
+    bundleId: asset.bundleId,
+    path: asset.path,
+    updatedAt: asset.updatedAt,
+    deleted: asset.deleted,
+    size: asset.size,
+    type: asset.type,
+    baseSha256: asset.baseSha256,
+    ...(asset.renamedFrom ? { renamedFrom: asset.renamedFrom } : {}),
+  };
 }
 
 class AppStore {
@@ -155,6 +192,17 @@ class AppStore {
     return this.db;
   }
 
+  private markOpened: () => void = () => undefined;
+  /** 원문 보관소를 연 뒤(실패해도) 풀립니다. 열리기 전에 누른 불러오기가 실패하지 않게 기다립니다. */
+  private readonly opened = new Promise<void>((resolve) => {
+    this.markOpened = resolve;
+  });
+
+  /** 원문 보관소가 열릴 때까지 기다립니다(앱 시작 직후 바로 불러올 때). */
+  async whenOpened(): Promise<void> {
+    await this.opened;
+  }
+
   // ---------- 시작 ----------
 
   async init(): Promise<void> {
@@ -166,15 +214,17 @@ class AppStore {
       this.db = await openEditorDB({ onVersionChange: () => this.set({ versionChanged: true }) });
       await this.reload();
       this.set({ ready: true });
+      void pruneSnapshots(this.db).catch(() => undefined);
     } catch (error) {
       this.set({ ready: true, dbError: describeError(error).title });
     }
+    this.markOpened();
     await this.refreshStorage();
   }
 
   async reload(): Promise<void> {
     const db = this.requireDb();
-    const [sources, activeId, target, lastArchiveExportAt, bundles, activeBundleId, drafts] = await Promise.all([
+    const [sources, activeId, target, lastArchiveExportAt, bundles, activeBundleId, drafts, assets] = await Promise.all([
       listSources(db),
       getActiveSourceId(db),
       getSetting(db, 'sourceTarget'),
@@ -182,6 +232,7 @@ class AppStore {
       listBundles(db),
       getSetting(db, 'activeBundleId'),
       db.getAll('drafts'),
+      db.getAll('assets'),
     ]);
     const validActive = activeId && sources.some((source) => source.id === activeId) ? activeId : (sources[0]?.id ?? null);
     this.set({
@@ -192,6 +243,7 @@ class AppStore {
       bundles,
       activeBundleId: activeBundleId && bundles.some((bundle) => bundle.id === activeBundleId) ? activeBundleId : null,
       drafts: drafts.map(draftInfo),
+      assets: assets.map(assetInfo),
     });
   }
 
@@ -243,6 +295,7 @@ class AppStore {
 
   async loadFromGitHub(target: SourceTarget = this.state.target): Promise<void> {
     const controller = new AbortController();
+    await this.whenOpened();
     if (!this.beginTask('github', 'GitHub에서 불러오기', () => controller.abort())) return;
     try {
       const loaded = await loadFromGitHub({
@@ -271,6 +324,7 @@ class AppStore {
   }
 
   async loadFromZip(file: File): Promise<void> {
+    await this.whenOpened();
     if (!this.beginTask('zip', '저장소 zip 열기')) return;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
@@ -409,20 +463,29 @@ class AppStore {
     }
   }
 
-  /** 기준을 새로 불러온 원본 묶음으로 옮깁니다(정책 12.3). */
-  async rebaseEditBundle(id: string, targetId: string, acceptConflicts = false): Promise<boolean> {
+  /**
+   * 기준을 새로 불러온 원본 묶음으로 옮깁니다(정책 12.3). merged는 main에서 바뀐 페이지의 3-way 합치기 결과입니다
+   * (src/app/edit-actions.ts의 rebaseWithMerge가 구함).
+   */
+  async rebaseEditBundle(id: string, targetId: string, options: { acceptConflicts?: boolean; merged?: ReadonlyMap<string, RebaseMerge> } = {}): Promise<boolean> {
     const target = this.state.sources.find((item) => item.id === targetId);
     try {
       if (!target) throw new EditorError('store.missing', '옮겨 갈 원본 묶음을 찾지 못했습니다.');
-      const { conflicts } = await rebaseBundle(this.requireDb(), id, target, { acceptConflicts });
+      const { conflicts, merged, unresolved } = await rebaseBundle(this.requireDb(), id, target, options);
       await this.reload();
-      this.toast(
-        conflicts.length ? 'warning' : 'success',
-        conflicts.length
-          ? `기준을 옮겼습니다. main에서 바뀐 파일 ${conflicts.length}개는 새 main의 글을 보며 초안을 맞추세요.`
-          : `기준을 ${target.commit ? target.commit.slice(0, 7) : '새 묶음'}으로 옮겼습니다.`,
-        { details: conflicts },
-      );
+      const clashing = conflicts.filter((path) => !merged.includes(path) && !unresolved.includes(path));
+      const details = [
+        ...merged.map((path) => `저절로 합침: ${path}`),
+        ...clashing.map((path) => `겹치는 곳에 충돌 표시를 넣음: ${path}`),
+        ...unresolved.map((path) => `손으로 맞출 것: ${path}`),
+      ];
+      const commit = target.commit ? target.commit.slice(0, 7) : '새 묶음';
+      if (conflicts.length === 0) this.toast('success', `기준을 ${commit}으로 옮겼습니다. main에서 바뀐 이 묶음의 파일은 없습니다.`);
+      else if (clashing.length === 0 && unresolved.length === 0) this.toast('success', `기준을 ${commit}으로 옮기고 main에서 바뀐 파일 ${merged.length}개를 저절로 합쳤습니다.`, { details });
+      else
+        this.toast('warning', `기준을 ${commit}으로 옮겼습니다. 파일 ${clashing.length + unresolved.length}개는 겹치는 곳이 있어 편집에서 고쳐야 내보낼 수 있습니다.`, {
+          details,
+        });
       return true;
     } catch (error) {
       this.fail(error, '기준을 옮기지 못했습니다.');
@@ -431,7 +494,7 @@ class AppStore {
   }
 
   /** 초안 저장(자동 저장이 부름). 실패하면 알림을 띄우고 예외를 다시 던집니다. */
-  async saveDraft(input: { bundleId: string; path: string; source: string; baseSha256: string | null; isNew: boolean }): Promise<Draft> {
+  async saveDraft(input: DraftInput): Promise<Draft> {
     try {
       const draft = await saveDraft(this.requireDb(), input);
       const drafts = [...this.state.drafts.filter((item) => item.key !== draft.key), draftInfo(draft)];
@@ -463,6 +526,51 @@ class AppStore {
     return listDrafts(this.requireDb(), bundleId);
   }
 
+  async bundleAssets(bundleId: string): Promise<DraftAsset[]> {
+    return listAssets(this.requireDb(), bundleId);
+  }
+
+  async readDraftAsset(bundleId: string, path: string): Promise<DraftAsset | undefined> {
+    return this.requireDb().get('assets', draftKey(bundleId, path));
+  }
+
+  /**
+   * 여러 파일을 한 번에 바꿉니다(새 페이지, id 바꾸기, 폴더 옮기기, 지우기, 이미지 넣기). 실패하면 알리고 false.
+   * 바뀐 초안 목록을 다시 읽습니다.
+   */
+  async applyChanges(bundleId: string, changes: DraftChanges, failTitle = '바꾸지 못했습니다.'): Promise<boolean> {
+    try {
+      await applyDraftChanges(this.requireDb(), bundleId, changes);
+      await this.reload();
+      return true;
+    } catch (error) {
+      this.fail(error, failTitle);
+      return false;
+    }
+  }
+
+  async discardAsset(bundleId: string, path: string): Promise<void> {
+    try {
+      await removeAsset(this.requireDb(), bundleId, path);
+      this.set({ assets: this.state.assets.filter((item) => !(item.bundleId === bundleId && item.path === path)) });
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  /** 스냅숏(정책 12.2 "5분마다"). 실패해도 편집을 막지 않습니다. */
+  async snapshot(bundleId: string, path: string, source: string): Promise<Snapshot | null> {
+    try {
+      return await saveSnapshot(this.requireDb(), { bundleId, path, source });
+    } catch {
+      return null;
+    }
+  }
+
+  async snapshots(bundleId: string, path: string): Promise<Snapshot[]> {
+    return listSnapshots(this.requireDb(), bundleId, path);
+  }
+
   async readOriginal(path: string): Promise<KeptOriginal | undefined> {
     return getOriginal(this.requireDb(), path);
   }
@@ -489,13 +597,13 @@ class AppStore {
       return null;
     }
     try {
-      const { bundle, drafts, skipped } = bundleFromChangeZip(read, source.id);
-      const result = await putRestoredBundle(this.requireDb(), bundle, drafts);
+      const { bundle, drafts, assets, skipped } = bundleFromChangeZip(read, source.id);
+      const result = await putRestoredBundle(this.requireDb(), bundle, drafts, assets);
       await this.reload();
       if (result.existed) this.toast('info', `같은 편집 묶음("${result.bundle.name}")이 이미 있어 그 묶음을 지금 묶음으로 골랐습니다.`);
       else
-        this.toast('success', `편집 묶음("${bundle.name}")을 가져왔습니다(초안 ${drafts.length}개).`, {
-          details: skipped.map((path) => `편집 원문이 없거나 지우기·옮기기라 초안으로 만들지 않음: ${path}`),
+        this.toast('success', `편집 묶음("${bundle.name}")을 가져왔습니다(초안 ${drafts.length}개, 이미지 ${assets.length}개).`, {
+          details: skipped.map((path) => `편집 원문이 없어 초안으로 만들지 않음: ${path}`),
         });
       return result.bundle;
     } catch (error) {
@@ -613,6 +721,7 @@ class AppStore {
 
   /** 가져올 파일을 검사만 합니다. 바꾸기 전에 화면에서 확인을 받습니다. */
   async inspectArchive(file: File): Promise<WorkArchiveContent | null> {
+    await this.whenOpened();
     if (!this.beginTask('archive-import', '작업 보관 파일 검사')) return null;
     try {
       return await parseWorkArchive(new Uint8Array(await file.arrayBuffer()), EDITOR_VERSION);
@@ -629,7 +738,7 @@ class AppStore {
     try {
       await replaceWithWorkArchive(this.requireDb(), content);
       await this.reload();
-      this.toast('success', `작업 보관 파일을 가져왔습니다(원본 묶음 ${content.sources.length}개, 편집 묶음 ${content.bundles.length}개, 초안 ${content.drafts.length}개).`, {
+      this.toast('success', `작업 보관 파일을 가져왔습니다(원본 묶음 ${content.sources.length}개, 편집 묶음 ${content.bundles.length}개, 초안 ${content.drafts.length}개, 이미지 ${content.assets.length}개).`, {
         details: content.warnings,
       });
       return true;

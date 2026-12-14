@@ -28,11 +28,48 @@ export const FIXTURE_ROADMAP = {
   ],
 } as const;
 
+/** 라이브러리 f1d89ff의 templates/theory.mdx와 같은 모양(새 페이지 시험) */
+export const THEORY_TEMPLATE = `---
+id: {{id}}
+title: 개념 이름(한국어)
+type: theory
+description: 이 개념을 한 줄로, 80자 이내
+status: draft
+level: beginner
+domain: statistics
+prerequisites: []
+sources: []
+tags: []
+aliases: []
+created: {{date}}
+---
+
+{/* 다른 페이지 링크는 [[id]], 블록으로 가려면 [[id#^블록]]. */}
+
+## 핵심 요약
+
+<Block id="summary">
+
+다른 페이지에 삽입될 핵심 요약입니다.
+
+</Block>
+
+## 원리
+
+<Block id="formula">
+
+$$
+\\text{수식}
+$$
+
+</Block>
+`;
+
 export function fixtureFiles(): Map<string, Uint8Array> {
   return new Map<string, Uint8Array>([
     [
       'content/kb/theory/statistics/data-types.mdx',
-      utf8('---\nid: data-types\ntitle: 데이터 유형\ntype: theory\ndescription: 변수를 측정 수준으로 나눕니다.\nstatus: published\ncreated: 2026-12-01\ndomain: statistics\n---\n\n## 명목형\n\n범주에 **이름**만 붙인 변수입니다.\n'),
+      utf8('---\nid: data-types\ntitle: 데이터 유형\ntype: theory\ndescription: 변수를 측정 수준으로 나눕니다.\nstatus: published\ndomain: statistics\ncreated: 2026-12-01\n---\n\n## 명목형\n\n범주에 **이름**만 붙인 변수입니다.\n'),
     ],
     [
       'content/kb/steps/du/du-explore-data.mdx',
@@ -44,7 +81,7 @@ export function fixtureFiles(): Map<string, Uint8Array> {
     ['content/tags.json', utf8('{\n  "groups": []\n}\n')],
     ['content/roadmap/crisp-dm.json', utf8(`${JSON.stringify(FIXTURE_ROADMAP, null, 2)}\n`)],
     ['notebooks/pandas/pandas-fillna.ipynb', utf8('{"cells": [], "nbformat": 4}\n')],
-    ['templates/theory.mdx', utf8('---\nid:\ntype: theory\n---\n')],
+    ['templates/theory.mdx', utf8(THEORY_TEMPLATE)],
     ['README.md', utf8('# 라이브러리\n')],
     ['scripts/build-index.ts', utf8('export {};\n')],
     ['.github/workflows/ci.yml', utf8('name: ci\n')],

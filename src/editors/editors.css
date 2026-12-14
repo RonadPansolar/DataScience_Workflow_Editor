@@ -1301,7 +1301,7 @@
   font-size: 14px;
 }
 @media (prefers-color-scheme: dark) {
-  .obs-root {
+  .obs-root:not(.theme-light) {
     --obs-bg: #1e1e1e;
     --obs-bg-2: #262626;
     --obs-bg-3: #333333;
@@ -1317,7 +1317,29 @@
     --obs-math: #5eead4;
     --obs-error: #fca5a5;
     --obs-warn: #fcd34d;
+    color-scheme: dark;
   }
+}
+.obs-root.theme-dark {
+  --obs-bg: #1e1e1e;
+  --obs-bg-2: #262626;
+  --obs-bg-3: #333333;
+  --obs-border: #383838;
+  --obs-text: #dcddde;
+  --obs-muted: #a8a8b0;
+  --obs-accent: #a78bfa;
+  --obs-accent-text: #c4b5fd;
+  --obs-hover: #303030;
+  --obs-active: #3b3355;
+  --obs-code-bg: #2a2a2a;
+  --obs-jsx: #f9a8d4;
+  --obs-math: #5eead4;
+  --obs-error: #fca5a5;
+  --obs-warn: #fcd34d;
+  color-scheme: dark;
+}
+.obs-root.theme-light {
+  color-scheme: light;
 }
 .obs-root :focus-visible {
   outline: 2px solid var(--obs-accent);
@@ -1850,10 +1872,14 @@
   background: var(--obs-accent);
 }
 @media (prefers-color-scheme: dark) {
-  .obs-button-primary,
-  .obs-button-primary:hover {
+  .obs-root:not(.theme-light) .obs-button-primary,
+  .obs-root:not(.theme-light) .obs-button-primary:hover {
     color: #1e1e1e;
   }
+}
+.obs-root.theme-dark .obs-button-primary,
+.obs-root.theme-dark .obs-button-primary:hover {
+  color: #1e1e1e;
 }
 .obs-mode-badge.is-editing {
   border-color: var(--obs-accent);
@@ -1885,7 +1911,7 @@
 }
 .obs-editor {
   display: flex;
-  max-width: 960px;
+  max-width: 980px;
   min-height: 100%;
   flex-direction: column;
   gap: 8px;
@@ -1947,6 +1973,12 @@
 }
 .obs-diag-level {
   font-weight: 600;
+}
+.obs-diag-fixes {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
 }
 .obs-diag.is-error .obs-diag-level {
   color: var(--obs-error);
@@ -2548,4 +2580,196 @@ button.obs-link-row:hover {
   .obs-note {
     padding: 20px 16px 80px;
   }
+}
+
+
+/* ------------------------------------------------------------------ */
+/* 4단계: CodeMirror 편집기, 실시간 미리보기, 속성 화면, 빠른 미리보기    */
+/* ------------------------------------------------------------------ */
+
+.obs-editor.is-split {
+  max-width: none;
+}
+.obs-editor-body {
+  display: flex;
+  min-height: 55vh;
+  gap: 12px;
+}
+.obs-editor-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+}
+.obs-editor-preview {
+  display: flex;
+  width: min(48%, 760px);
+  min-width: 320px;
+  flex-direction: column;
+  gap: 6px;
+}
+@media (max-width: 900px) {
+  .obs-editor-body {
+    flex-direction: column;
+  }
+  .obs-editor-preview {
+    width: 100%;
+    min-width: 0;
+  }
+}
+.obs-segment {
+  display: inline-flex;
+  gap: 2px;
+}
+.obs-button[aria-pressed='true'] {
+  border-color: var(--obs-accent);
+  background: var(--obs-active);
+  color: var(--obs-accent-text);
+}
+/* CodeMirror는 이 상자의 섀도 DOM 안에 있습니다. 안쪽 모양은 cm/theme.ts가 정합니다. */
+.obs-cm {
+  display: block;
+  min-height: 50vh;
+  flex: 1;
+  border: 1px solid var(--obs-border);
+  border-radius: 6px;
+  background: var(--obs-bg);
+}
+/* 속성 화면 */
+.obs-props-edit {
+  padding: 8px 10px;
+  border: 1px solid var(--obs-border);
+  border-radius: 6px;
+}
+.obs-props-edit .obs-props-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+  gap: 4px 16px;
+}
+.obs-prop-row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(7rem, 10rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.obs-prop-row dt,
+.obs-prop-row dd {
+  margin: 0;
+}
+.obs-prop-name {
+  margin-left: 6px;
+  color: var(--obs-muted);
+  font-family: var(--editor-mono);
+  font-size: 11px;
+}
+.obs-prop-input {
+  max-width: 34rem;
+}
+.obs-prop-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--obs-muted);
+}
+.obs-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.obs-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.obs-chip-remove {
+  display: inline-flex;
+  padding: 1px;
+  border-radius: 999px;
+  color: var(--obs-muted);
+}
+.obs-chip-remove:hover {
+  background: var(--obs-hover);
+  color: var(--obs-text);
+}
+.obs-chip-input {
+  width: 12rem;
+  min-width: 8rem;
+  flex: 1;
+}
+.obs-sources {
+  display: grid;
+  gap: 4px;
+}
+.obs-source-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 4px;
+}
+.obs-checkbox {
+  width: 16px;
+  height: 16px;
+}
+.obs-warn {
+  color: var(--obs-warn);
+}
+
+/* 빠른 미리보기(V-3~V-10) */
+.obs-preview-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.obs-preview-label {
+  padding: 1px 8px;
+  border: 1px dashed var(--obs-border);
+  border-radius: 999px;
+  color: var(--obs-muted);
+}
+.obs-preview-stale {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--obs-error);
+  border-radius: 6px;
+  color: var(--obs-error);
+  font-size: 12.5px;
+}
+.obs-preview-frame {
+  display: flex;
+  min-height: 50vh;
+  flex: 1;
+  justify-content: center;
+  border: 1px solid var(--obs-border);
+  border-radius: 6px;
+  background: var(--obs-bg-2);
+}
+.obs-preview-frame iframe {
+  width: 100%;
+  min-height: 50vh;
+  border: 0;
+  border-radius: 6px;
+  background: #ffffff;
+}
+.obs-preview-frame.is-mobile iframe {
+  width: 390px;
+  max-width: 100%;
+}
+.obs-read-preview .obs-preview-frame.is-auto {
+  min-height: 0;
+  border: 0;
+  background: transparent;
+}
+.obs-read-preview .obs-preview-frame.is-auto iframe {
+  min-height: 200px;
+}
+.obs-preview-frame.is-auto.is-mobile {
+  background: var(--obs-bg-2);
+}
+.obs-button-small {
+  padding: 1px 8px;
+  font-size: 12px;
+  white-space: nowrap;
 }

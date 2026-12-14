@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { EDITOR_VERSION } from '../app/build-info.ts';
-import { exportEditBundle, findPullRequest, importCheckReport, useBundlePlan } from '../app/edit-actions.ts';
+import { deleteUnusedImage, exportEditBundle, findPullRequest, importCheckReport, rebaseWithMerge, useBundlePlan, usePullRequestStatus } from '../app/edit-actions.ts';
 import { formatDateTime, shortSha } from '../app/format.ts';
 import { href } from '../app/router.ts';
 import { appStore, useActiveSource, useAppState, type AppState } from '../app/store.ts';
 import { BundleCreateForm } from '../components/BundleCreateForm.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
+import { FormDialog } from '../components/FormDialog.tsx';
 import { FileDrop } from '../components/FileDrop.tsx';
 import { Card, CopyButton, DetailList, ExternalLink, ScreenHeader, StatusChip, type Tone } from '../components/ui.tsx';
 import type { FileChange } from '../core/bundle/manifest.ts';
@@ -74,8 +75,20 @@ function BundleList({ state, selectedId, onSelect }: { state: AppState; selected
   );
 }
 
+/** 표의 상태 글자(정책 12.1 "정규화만 있는 변경 표시", 12.4 페이지 작업, 7.3 이미지) */
+function rowState(page: BundlePlan['pages'][number]): string {
+  if (page.conflict) return '기준과 충돌';
+  if (page.unchanged) return '저장소와 같음(담지 않음)';
+  if (page.kind === 'asset') return page.action === 'add' ? '새 이미지' : page.action === 'delete' ? '이미지 지우기' : page.action === 'rename' ? '이미지 옮기기' : '이미지 바꿈';
+  if (page.kind === 'delete') return '지우기';
+  if (page.action === 'rename') return 'id 바꾸기·옮기기';
+  if (page.kind === 'text') return page.action === 'add' ? '새 파일' : '파일 수정';
+  if (page.normalizedOnly) return '정규화만';
+  return page.action === 'add' ? '새 페이지' : '수정';
+}
+
 function PageTable({ bundle, plan, editable }: { bundle: EditBundle; plan: BundlePlan; editable: boolean }) {
-  const [discard, setDiscard] = useState<string | null>(null);
+  const [discard, setDiscard] = useState<BundlePlan['pages'][number] | null>(null);
   if (plan.pages.length === 0) {
     return (
       <p className="muted text-sm">
@@ -104,23 +117,30 @@ function PageTable({ bundle, plan, editable }: { bundle: EditBundle; plan: Bundl
             {plan.pages.map((page) => {
               const count = { error: 0, warning: 0, notice: 0 };
               for (const item of page.diagnostics) count[item.level]++;
-              const state = page.conflict ? '기준과 충돌' : page.unchanged ? '저장소와 같음(담지 않음)' : page.normalizedOnly ? '정규화만' : plan.files.some((file) => file.path === page.path && file.action === 'add') ? '새 페이지' : '수정';
+              const openable = page.kind === 'page' && /\.mdx?$/.test(page.path);
               return (
                 <tr key={page.path}>
                   <td className="break-all">
                     <code>{page.path}</code>
+                    {page.from ? (
+                      <span className="muted block text-xs">
+                        ← <code>{page.from}</code>
+                      </span>
+                    ) : null}
                   </td>
-                  <td>{state}</td>
+                  <td>{rowState(page)}</td>
                   <td>
                     차단 {count.error} · 경고 {count.warning} · 알림 {count.notice}
                   </td>
                   <td className="whitespace-nowrap">
-                    <a className="btn-link mr-3" href={href(`/db?open=${encodeURIComponent(fileIdOf(page.path))}${editable ? '&edit=1' : ''}`)}>
-                      {editable ? '편집기에서 고치기' : '편집기에서 보기'}
-                    </a>
+                    {openable ? (
+                      <a className="btn-link mr-3" href={href(`/db?open=${encodeURIComponent(fileIdOf(page.path))}${editable ? '&edit=1' : ''}`)}>
+                        {editable ? '편집기에서 고치기' : '편집기에서 보기'}
+                      </a>
+                    ) : null}
                     {editable ? (
-                      <button type="button" className="btn-link" onClick={() => setDiscard(page.path)}>
-                        초안 버리기
+                      <button type="button" className="btn-link" onClick={() => setDiscard(page)}>
+                        {page.kind === 'asset' ? '이미지 초안 버리기' : '초안 버리기'}
                       </button>
                     ) : null}
                   </td>
@@ -145,6 +165,11 @@ function PageTable({ bundle, plan, editable }: { bundle: EditBundle; plan: Bundl
                   {item.line ? `:${item.line}` : ''}
                 </code>
                 <span>{item.message}</span>
+                {item.rule === 'A-16' && item.path && editable ? (
+                  <button type="button" className="btn-link" data-testid="delete-unused-image" onClick={() => void deleteUnusedImage(bundle, item.path!)}>
+                    같은 묶음에서 지우기
+                  </button>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -152,17 +177,32 @@ function PageTable({ bundle, plan, editable }: { bundle: EditBundle; plan: Bundl
       ) : null}
       <ConfirmDialog
         open={discard !== null}
-        title="이 페이지의 초안을 버릴까요?"
+        title={discard?.kind === 'asset' ? '이 이미지 초안을 버릴까요?' : '이 초안을 버릴까요?'}
         confirmLabel="초안 버리기"
         onConfirm={() => {
-          const path = discard;
+          const target = discard;
           setDiscard(null);
-          if (path) void appStore.discardDraft(bundle.id, path).then(() => appStore.toast('info', `초안을 버렸습니다: ${path}`));
+          if (!target) return;
+          // 옮기기는 옛 경로의 지우기와 짝이라 함께 버립니다.
+          const paths = [target.path, ...(target.from ? [target.from] : [])];
+          void (async () => {
+            for (const path of paths) {
+              if (target.kind === 'asset') await appStore.discardAsset(bundle.id, path);
+              else await appStore.discardDraft(bundle.id, path);
+            }
+            appStore.toast('info', `초안을 버렸습니다: ${paths.join(', ')}`);
+          })();
         }}
         onCancel={() => setDiscard(null)}
       >
         <p>
-          <code>{discard}</code>에 고친 내용이 사라집니다. 되돌릴 수 없습니다.
+          <code>{discard?.path}</code>
+          {discard?.from ? (
+            <>
+              와 옛 경로 <code>{discard.from}</code>의 지우기
+            </>
+          ) : null}
+          를 이 묶음에서 뺍니다. 되돌릴 수 없습니다.{discard?.action === 'rename' ? ' 다른 페이지의 링크를 함께 고친 초안은 따로 버리세요.' : ''}
         </p>
       </ConfirmDialog>
     </>
@@ -177,17 +217,15 @@ function RebaseCard({ bundle, state }: { bundle: EditBundle; state: AppState }) 
   );
   if (!newer || bundle.status === 'merged') return null;
   const drafts = state.drafts.filter((draft) => draft.bundleId === bundle.id);
-  const conflicts = rebaseConflicts(
-    drafts.map((draft) => ({ ...draft, source: '' })),
-    newer,
-  );
+  const assets = state.assets.filter((asset) => asset.bundleId === bundle.id);
+  const conflicts = rebaseConflicts(drafts, newer, assets);
   return (
     <Card title="기준 옮기기">
       <p className="text-sm" data-testid="bundle-rebase">
         이 묶음은 <code>{shortSha(bundle.baseCommit)}</code>를 기준으로 합니다. 더 새로 불러온 기준 <code>{shortSha(newer.commit)}</code>({formatDateTime(newer.loadedAt)})이 있습니다.{' '}
         {conflicts.length === 0
           ? '이 묶음의 파일은 그사이 바뀌지 않아 그대로 옮길 수 있습니다.'
-          : `그사이 이 묶음의 파일 ${conflicts.length}개가 main에서 바뀌었습니다. 3-way 합치기는 아직 없으므로, 옮긴 뒤 새 main의 글을 보며 초안을 손으로 맞춥니다(정책 12.3).`}
+          : `그사이 이 묶음의 파일 ${conflicts.length}개가 main에서 바뀌었습니다. 옮길 때 3-way로 합칩니다(정책 12.3): 겹치지 않으면 저절로 합치고, 겹치는 곳에는 충돌 표시를 넣습니다.`}
       </p>
       <DetailList items={conflicts} />
       <div className="mt-3 flex flex-wrap gap-2">
@@ -197,17 +235,17 @@ function RebaseCard({ bundle, state }: { bundle: EditBundle; state: AppState }) 
       </div>
       <ConfirmDialog
         open={confirm}
-        title="바뀐 파일이 있는데 기준을 옮길까요?"
-        confirmLabel="옮기고 손으로 맞추기"
+        title="바뀐 파일을 합치며 기준을 옮길까요?"
+        confirmLabel="합치며 옮기기"
         tone="primary"
         onConfirm={() => {
           setConfirm(false);
-          void appStore.rebaseEditBundle(bundle.id, newer.id, true);
+          void rebaseWithMerge(bundle.id, newer.id);
         }}
         onCancel={() => setConfirm(false)}
       >
         <p>
-          main에서 바뀐 파일 {conflicts.length}개의 초안은 내 글 그대로 남습니다. 옮긴 뒤 데이터베이스 편집기의 읽기 보기(새 main)와 편집 보기(내 초안)를 견주어 main의 바뀐 곳을 초안에 다시 넣으세요. 그러지 않으면 내보낼 때 main의 바뀐 곳을 덮어씁니다.
+          main에서 바뀐 파일 {conflicts.length}개를 내 초안과 합칩니다. 기준은 초안을 시작할 때의 글, 상대는 새 main의 글입니다. 같은 곳을 서로 다르게 고쳤으면 그 자리에 충돌 표시(<code>&lt;&lt;&lt;&lt;&lt;&lt;&lt; 내 초안</code> … <code>&gt;&gt;&gt;&gt;&gt;&gt;&gt; 새 main</code>)를 넣고, 편집에서 남길 글을 골라 표시를 지울 때까지 반영 zip을 만들 수 없습니다.
         </p>
       </ConfirmDialog>
     </Card>
@@ -277,7 +315,9 @@ function ExportCard({ bundle, state, plan }: { bundle: EditBundle; state: AppSta
 }
 
 function ReviewCard({ bundle, state }: { bundle: EditBundle; state: AppState }) {
-  const [pr, setPr] = useState<PullRequestInfo | null>(null);
+  const [asked, setPr] = useState<PullRequestInfo | null>(null);
+  const auto = usePullRequestStatus(bundle);
+  const pr = asked ?? auto;
   const [prInput, setPrInput] = useState('');
   const report = bundle.report?.data ?? null;
   const busy = state.task !== null;
@@ -482,10 +522,27 @@ function BundleDetail({ bundle, state }: { bundle: EditBundle; state: AppState }
       <RebaseCard bundle={bundle} state={state} />
       <ExportCard bundle={bundle} state={state} plan={plan} />
       <ReviewCard key={bundle.id} bundle={bundle} state={state} />
-      <ConfirmDialog
+      <FormDialog
         open={confirmDiscard}
         title={`편집 묶음("${bundle.name}")을 버릴까요?`}
         confirmLabel="묶음과 초안 버리기"
+        tone="danger"
+        testId="discard-bundle"
+        extra={
+          editable && state.drafts.some((draft) => draft.bundleId === bundle.id) ? (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                setConfirmDiscard(false);
+                // 초안 남기기(로드맵 편집기 정책안 16.5): 검토용 zip에 편집 원문이 들어 있어 나중에 다시 가져올 수 있습니다.
+                void exportEditBundle(bundle.id, false).then((ok) => (ok ? appStore.discardBundle(bundle.id) : undefined));
+              }}
+            >
+              초안 남기기(검토용 zip 받고 버리기)
+            </button>
+          ) : undefined
+        }
         onConfirm={() => {
           setConfirmDiscard(false);
           void appStore.discardBundle(bundle.id);
@@ -493,9 +550,11 @@ function BundleDetail({ bundle, state }: { bundle: EditBundle; state: AppState }
         onCancel={() => setConfirmDiscard(false)}
       >
         <p>
-          이 묶음과 초안 {state.drafts.filter((draft) => draft.bundleId === bundle.id).length}개를 지웁니다. 이미 내보낸 반영 zip과 열린 Pull Request는 그대로 남습니다. 초안을 남기려면 먼저 작업 보관 파일을 내보내거나 검토용 zip을 받아 두세요.
+          이 묶음의 초안 {state.drafts.filter((draft) => draft.bundleId === bundle.id).length}개와 이미지 초안 {state.assets.filter((asset) => asset.bundleId === bundle.id).length}개를 지웁니다. 이미 내보낸 반영 zip과
+          열린 Pull Request는 그대로 남습니다.
         </p>
-      </ConfirmDialog>
+        <p className="muted text-xs">"초안 남기기"는 검토용 zip(편집 원문 포함)을 내려받은 뒤 버립니다. 그 zip은 "편집 묶음으로 다시 가져오기"로 되살릴 수 있습니다.</p>
+      </FormDialog>
     </>
   );
 }

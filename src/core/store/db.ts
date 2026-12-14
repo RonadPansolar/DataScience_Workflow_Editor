@@ -1,14 +1,15 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { EditorError } from '../errors.ts';
-import type { Draft, EditBundle, KeptOriginal } from '../edit/types.ts';
+import type { Draft, DraftAsset, EditBundle, KeptOriginal, Snapshot } from '../edit/types.ts';
 import type { SourceBundle } from '../source/types.ts';
 
 // 원문 보관소(브라우저 IndexedDB)입니다(데이터베이스 편집기 정책 2절, 12.2).
 // 이름을 dsl-editor로 두어, 같은 출처(github.io)를 쓰는 라이브러리 사이트의 저장 키(dsl:roadmap:*)와 겹치지 않게 합니다.
 // 1판(1단계): 원본 묶음, 파일 내용, 설정. 2판(3단계): 편집 묶음, 초안, 보관 원문(정책 2절 "원문 보관 규칙", 12.1, 12.2).
+// 3판(4단계): 이미지 초안(7.3), 스냅숏(12.2 "5분마다").
 
 export const DB_NAME = 'dsl-editor';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 export interface SettingRecord {
   readonly key: string;
@@ -28,11 +29,13 @@ export interface EditorDBSchema extends DBSchema {
   bundles: { key: string; value: EditBundle };
   drafts: { key: string; value: Draft; indexes: { bundleId: string; path: string } };
   originals: { key: string; value: KeptOriginal };
+  assets: { key: string; value: DraftAsset; indexes: { bundleId: string; path: string } };
+  snapshots: { key: string; value: Snapshot; indexes: { key: string; at: string } };
 }
 
 export type EditorDB = IDBPDatabase<EditorDBSchema>;
-export type StoreName = 'sources' | 'blobs' | 'settings' | 'bundles' | 'drafts' | 'originals';
-export const STORE_NAMES: readonly StoreName[] = ['sources', 'blobs', 'settings', 'bundles', 'drafts', 'originals'];
+export type StoreName = 'sources' | 'blobs' | 'settings' | 'bundles' | 'drafts' | 'originals' | 'assets' | 'snapshots';
+export const STORE_NAMES: readonly StoreName[] = ['sources', 'blobs', 'settings', 'bundles', 'drafts', 'originals', 'assets', 'snapshots'];
 
 export interface OpenOptions {
   readonly name?: string;
@@ -59,6 +62,14 @@ export async function openEditorDB(options: OpenOptions = {}): Promise<EditorDB>
           drafts.createIndex('bundleId', 'bundleId');
           drafts.createIndex('path', 'path');
           database.createObjectStore('originals', { keyPath: 'path' });
+        }
+        if (oldVersion < 3) {
+          const assets = database.createObjectStore('assets', { keyPath: 'key' });
+          assets.createIndex('bundleId', 'bundleId');
+          assets.createIndex('path', 'path');
+          const snapshots = database.createObjectStore('snapshots', { keyPath: 'id' });
+          snapshots.createIndex('key', 'key');
+          snapshots.createIndex('at', 'at');
         }
       },
       blocking() {

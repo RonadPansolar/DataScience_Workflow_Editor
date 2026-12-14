@@ -2,7 +2,7 @@
 // 변환(C): 편집 원문(Obsidian 표기) → 출력(라이브러리 입력 형식, 명세 1.1). 역변환(R): 출력 → 편집 원문.
 
 /** 변환기와 역변환기의 판(정책 13.1). 커밋 마지막 줄 `Converter: <판>`과 반영 zip의 manifest에 적힙니다. */
-export const CONVERTER_VERSION = '1.0.0';
+export const CONVERTER_VERSION = '1.1.0';
 
 /** 정책 3.5의 등급 가운데 화면에 알리는 것. 차단 → error, 근사 → notice, 11절 경고 → warning */
 export type DiagnosticLevel = 'error' | 'warning' | 'notice';
@@ -66,6 +66,11 @@ export interface ConvertContext {
   readonly today: string;
   /** 수식 검사(B-32). 읽지 못하면 까닭을, 읽으면 null. 없으면 검사하지 않음 */
   readonly checkMath?: (tex: string, display: boolean) => string | null;
+  /**
+   * Mermaid 검사(B-33). 사이트와 같은 판의 Mermaid가 읽지 못하면 까닭을, 읽거나 아직 모르면 null.
+   * Mermaid는 비동기로 읽으므로 앱이 미리 검사해 둔 결과를 돌려줍니다(src/app/mermaid-check.ts).
+   */
+  readonly checkMermaid?: (code: string) => string | null;
 }
 
 export interface ConvertResult {
@@ -75,6 +80,37 @@ export interface ConvertResult {
   readonly ok: boolean;
   /** 출력에서 정규화된 자리의 규칙 번호(출력 보기, V-6) */
   readonly normalized: readonly string[];
+  /** 소스 맵(V-5): 출력 줄(1부터)마다 편집 원문 줄의 기준점. out이 커지는 순서 */
+  readonly map: readonly SourceAnchor[];
+}
+
+export interface SourceAnchor {
+  /** 출력 줄(1부터) */
+  readonly out: number;
+  /** 편집 원문 줄(1부터) */
+  readonly src: number;
+}
+
+/** 출력 줄 → 편집 원문 줄. 기준점 안에서는 줄 차이만큼 옮기되 다음 기준점을 넘지 않습니다. */
+export function sourceLineOf(map: readonly SourceAnchor[], out: number): number {
+  let at = 0;
+  for (let i = 0; i < map.length; i++) if (map[i]!.out <= out) at = i;
+  const anchor = map[at];
+  if (!anchor) return out;
+  const next = map[at + 1];
+  const limit = next ? Math.max(anchor.src, next.src - 1) : Number.POSITIVE_INFINITY;
+  return Math.min(anchor.src + Math.max(0, out - anchor.out), limit);
+}
+
+/** 편집 원문 줄 → 출력 줄(미리보기 따라 스크롤) */
+export function outputLineOf(map: readonly SourceAnchor[], src: number): number {
+  let at = 0;
+  for (let i = 0; i < map.length; i++) if (map[i]!.src <= src) at = i;
+  const anchor = map[at];
+  if (!anchor) return src;
+  const next = map[at + 1];
+  const limit = next ? Math.max(anchor.out, next.out - 1) : Number.POSITIVE_INFINITY;
+  return Math.min(anchor.out + Math.max(0, src - anchor.src), limit);
 }
 
 export interface ReverseResult {

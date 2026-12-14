@@ -206,6 +206,7 @@ describe('5. 인라인(I)', () => {
     expectOut('**결측치**는 그대로', '**결측치**는 그대로');
   });
   it('I-4 필요 없는 이스케이프는 지움', () => expectOut('\\= \\% \\* \\_', '= % \\* \\_'));
+  it('I-4 줄 앞의 \\#는 제목이 될 때만 남김', () => expectOut('\\# 제목 아님\n\n\\#글자 그대로', '\\# 제목 아님\n\n#글자 그대로'));
   it('I-5 형광펜', () => expectOut('==가==', "<mark style={{backgroundColor: 'rgba(234, 179, 8, 0.3)', color: 'inherit'}}>가</mark>"));
   it('I-6 색 이모지 형광펜', () => expectOut('==🔴가==', "<mark style={{backgroundColor: 'rgba(239, 68, 68, 0.3)', color: 'inherit'}}>가</mark>"));
   it('I-7 <mark> HTML', () => expectOut('<mark>가</mark>', "<mark style={{backgroundColor: 'rgba(234, 179, 8, 0.3)', color: 'inherit'}}>가</mark>"));
@@ -269,6 +270,7 @@ describe('6. 링크·삽입·블록 id(L)', () => {
   it('L-13 표 칸 안 위키링크의 세로선', () => expectOut('| a |\n| --- |\n| [[data-types\\|척도]] |', '| a |\n| --- |\n| [[data-types\\|척도]] |'));
   it('L-14 블록 삽입', () => expectOut('![[data-types#^summary]]', '![[data-types#summary]]'));
   it('L-15 문단 중간의 삽입은 나눔', () => expect(expectDiag('가 ![[data-types#^summary]] 나', 'L-15:notice')).toBe('가\n\n![[data-types#summary]]\n\n나'));
+  it('L-15 인라인 코드 안의 ![[…]]는 글자로 둠', () => expectOut('보기: `![[data-types#^summary]]`처럼 씁니다.', '보기: `![[data-types#^summary]]`처럼 씁니다.'));
   it('L-16 노트 전체 삽입은 차단', () => expectDiag('![[data-types]]', 'L-16:error'));
   it('L-17 제목 삽입은 차단', () => expectDiag('![[data-types#핵심 요약]]', 'L-17:error'));
   it('L-18 삽입의 별칭은 지우고 알림', () => expect(expectDiag('![[data-types#^summary|별칭]]', 'L-18:notice')).toBe('![[data-types#summary]]'));
