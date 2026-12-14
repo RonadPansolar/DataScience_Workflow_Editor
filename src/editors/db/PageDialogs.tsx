@@ -239,11 +239,13 @@ export function DeleteDialog({
   const [busy, setBusy] = useState(false);
   const reason = !workspace.bundle
     ? '편집 묶음을 먼저 만드세요.'
-    : references.length > 0
-      ? `이 페이지를 가리키는 곳 ${references.length}곳을 먼저 고치세요(정책 12.4). 아니면 폐기로 표시하세요.`
-      : busy
-        ? '지우는 중입니다.'
-        : null;
+    : page.type === 'step'
+      ? '작업 단계는 로드맵 작업 노드와 짝이라 여기서 지우지 않습니다(정책 12.4, 14.2). 로드맵 편집기에서 노드와 함께 지웁니다.'
+      : references.length > 0
+        ? `이 페이지를 가리키는 곳 ${references.length}곳을 먼저 고치세요(정책 12.4). 아니면 폐기로 표시하세요.`
+        : busy
+          ? '지우는 중입니다.'
+          : null;
   return (
     <FormDialog
       open={open}
