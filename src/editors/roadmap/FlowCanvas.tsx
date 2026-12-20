@@ -679,12 +679,20 @@ export function FlowCanvas(props: FlowCanvasProps) {
   useEffect(() => {
     const element = containerRef.current;
     if (!element) return;
+    // 크기를 다음 그리기 차례에 알립니다. 같은 차례에 상태를 바꾸면 React Flow의 노드 크기 관찰과 맞물려
+    // WebKit이 "ResizeObserver loop" 오류를 냅니다.
+    let frame = 0;
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
-      if (rect) onResize({ width: rect.width, height: rect.height });
+      if (!rect) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => onResize({ width: rect.width, height: rect.height }));
     });
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [onResize]);
   const modeText =
     props.mode === 'preview'
