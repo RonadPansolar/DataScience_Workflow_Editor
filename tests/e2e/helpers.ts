@@ -6,7 +6,12 @@ import { buildGitHubZip } from '../helpers/zip-builder.ts';
 /** 페이지가 열리기 전부터 CSP 위반과 스크립트 오류를 모읍니다. */
 export async function watchPage(page: Page): Promise<{ problems: () => Promise<string[]> }> {
   const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  // "ResizeObserver loop …"는 관찰 알림이 다음 차례로 미뤄졌다는 브라우저의 알림이고 오류가 아닙니다(사양상 무해).
+  // 캔버스(React Flow)의 노드 크기 관찰에서 WebKit이 냅니다. 다른 페이지 오류는 모두 잡습니다.
+  page.on('pageerror', (error) => {
+    if (/^ResizeObserver loop (completed with undelivered notifications|limit exceeded)/.test(error.message)) return;
+    errors.push(`pageerror: ${error.message}`);
+  });
   await page.addInitScript(() => {
     const store: string[] = [];
     Object.defineProperty(window, '__cspViolations', { value: store });
