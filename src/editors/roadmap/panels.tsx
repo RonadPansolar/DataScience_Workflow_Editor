@@ -145,6 +145,9 @@ interface RightPanelProps {
   readonly onOpenInDb: (id: string) => void;
   readonly onShortcuts: () => void;
   readonly onPalette: () => void;
+  /** 고칠 수 있을 때의 입력란(15.10). 없으면 읽기 전용 안내 */
+  readonly editor?: ReactNode;
+  readonly readOnlyReason?: string | null;
 }
 
 function Field({ label, children, locked = true }: { label: string; children: ReactNode; locked?: boolean }) {
@@ -307,12 +310,12 @@ export function RightPanel(props: RightPanelProps) {
   if (!view) properties = <Empty>로드맵을 불러오면 고른 노드나 엣지의 속성이 여기에 보입니다.</Empty>;
   else if (node) properties = <NodeProps node={node} view={view} problems={props.problems} onPick={props.onPick} onOpenInDb={props.onOpenInDb} />;
   else if (edge) properties = <EdgeProps edge={edge} view={view} onPick={props.onPick} />;
-  else if (ids.length > 1) properties = <Empty>{ids.length}개를 골랐습니다. 여럿을 고르면 공통 필드(선택 작업, 기본 배치로)를 한꺼번에 고칩니다(5단계).</Empty>;
+  else if (ids.length > 1) properties = props.editor ? null : <Empty>{ids.length}개를 골랐습니다. 편집 묶음을 열면 공통 필드(선택 작업, 기본 배치로)를 한꺼번에 고칩니다.</Empty>;
   else properties = <Empty>캔버스나 개요에서 노드를 고르면 속성이 보입니다. Tab으로 노드를 옮겨 다니고 Enter로 여기를 엽니다.</Empty>;
 
-  const readOnlyNote = (
+  const readOnlyNote = props.editor ? null : (
     <p className="ps-readonly">
-      <Lock className="size-3.5 shrink-0" aria-hidden="true" /> 값은 F2(바로 고치기), 노드·엣지 메뉴, 명령 팔레트로 고칩니다. 이 패널 안의 입력란은 React Flow 캔버스와 함께 더해집니다.
+      <Lock className="size-3.5 shrink-0" aria-hidden="true" /> {props.readOnlyReason ?? '이 값들은 볼 수만 있습니다.'}
     </p>
   );
 
@@ -366,6 +369,7 @@ export function RightPanel(props: RightPanelProps) {
       content: (
         <>
           {readOnlyNote}
+          {props.editor}
           {properties}
         </>
       ),

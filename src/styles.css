@@ -1,4 +1,23 @@
+/* React Flow 13은 스타일을 xyflow 층에 넣습니다. Tailwind의 base 뒤, components·utilities 앞(라이브러리 app/global.css와 같은 순서) */
+@layer theme, base, xyflow, components, utilities;
+
 @import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
+
+/* 공용 로드맵 부품(vendor/dsl/roadmap-ui)의 클래스도 만듭니다. */
+@source "../vendor/dsl";
+
+/* 공용 노드 부품이 쓰는 Fumadocs 색 이름을 로드맵 편집기 작업 공간 색에 잇습니다(editors.css의 --rm-*) */
+@theme inline {
+  --color-fd-background: var(--rm-background);
+  --color-fd-foreground: var(--rm-foreground);
+  --color-fd-card: var(--rm-card);
+  --color-fd-muted: var(--rm-muted);
+  --color-fd-muted-foreground: var(--rm-muted-foreground);
+  --color-fd-border: var(--rm-border);
+  --color-fd-primary: var(--rm-primary);
+  --color-fd-accent: var(--rm-accent);
+}
 
 @theme {
   --font-sans: system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;

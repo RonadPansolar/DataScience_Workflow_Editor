@@ -62,6 +62,9 @@
 - 순서 바꾸기는 작업 단계 페이지를 `order:` 줄만 바꾼 글 초안으로 같은 묶음에 넣습니다(정책안 4.2, 21.2의 10). 데이터베이스 편집기에서 그 페이지를 열면 역변환해 편집 원문으로 보이고, 고치면 페이지 초안이 됩니다.
 - 판과 CHANGELOG는 편집할 때가 아니라 내보낼 때 main 기준으로 정합니다(`src/core/roadmap/prepare.ts`, 정책안 11절). CHANGELOG 한 줄을 고치면 CHANGELOG.md 글 초안에 그 줄을 둡니다.
 - 검사 규칙은 저장소 검사와 같은 것(12.6)은 `@dsl/validate`의 결과와 문장을 그대로 쓰고, 나머지 N·E·G·H는 `src/core/roadmap/rules.ts`에 둡니다. 규칙 번호를 더하거나 바꾸면 도움말의 규칙 설명(정책안 20.4)도 함께 고칩니다. 확장 규칙(S·M·K·Q)은 6단계입니다.
+- 캔버스는 `src/editors/roadmap/FlowCanvas.tsx`(React Flow 13.1)이고, 노드·엣지 그림은 공용 부품 `@dsl/roadmap-ui`를 그대로 씁니다. 편집용 표시(문제 수, 잇기 손잡이, 상자 크기 손잡이, 화면 낭독기 이름의 앞뒤)는 감싸는 쪽에서 얹고, 공용 부품을 고쳐야 하면 라이브러리에 Pull Request를 올립니다. 모양은 `editors.css`의 `--rm-*`·`--phase-*` 변수로 맞춥니다(`styles.css`의 `@theme inline`이 Fumadocs 색 이름을 잇습니다).
+- 캔버스 조작은 모두 `src/core/roadmap/edit.ts`의 함수와 `runEdit` 하나를 거쳐 초안이 되고, 되돌리기 한 번으로 셉니다. 끌기·손잡이 같은 마우스 길을 더하면 끌지 않는 길(패널 입력란, 메뉴, 키)도 함께 둡니다(정책안 16.1).
+- 브라우저 시험의 axe 검사는 캔버스 노드(React Flow `data-id`)의 누를 크기(target-size)만 뺍니다. 개요 나무가 같은 일을 하는 단추이기 때문입니다(WCAG 2.5.8의 예외, `tests/e2e/helpers.ts`).
 
 ## 올리기 전에
 

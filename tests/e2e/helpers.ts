@@ -52,7 +52,23 @@ export function fixtureZip(commit: string | null = FIXTURE_COMMIT): { name: stri
 
 export async function expectNoAxeViolations(page: Page): Promise<void> {
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
-  const summary = result.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(' ')).join(', ')})`);
+  // 로드맵 캔버스의 노드(React Flow, data-id)는 누를 크기(WCAG 2.5.8)의 "같은 일을 하는 다른 컨트롤" 예외입니다.
+  // 왼쪽 패널의 개요 나무가 모든 노드를 같은 크기 규칙의 단추로 고르게 합니다(정책안 15.5). 캔버스 밖으로 잘린 노드가 패널 단추와
+  // 겹친다고 보는 경우도 같은 까닭으로 뺍니다. 다른 규칙은 노드에도 그대로 적용됩니다.
+  const flowNode = (selector: string) => /data-id=|react-flow__node/.test(selector);
+  const violations = result.violations
+    .map((v) =>
+      v.id !== 'target-size'
+        ? v
+        : {
+            ...v,
+            nodes: v.nodes.filter(
+              (n) => !flowNode(n.target.join(' ')) && !n.any.every((check) => (check.relatedNodes ?? []).length > 0 && (check.relatedNodes ?? []).some((related) => flowNode(related.target.join(' ')))),
+            ),
+          },
+    )
+    .filter((v) => v.nodes.length > 0);
+  const summary = violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(' ')).join(', ')})`);
   expect(summary).toEqual([]);
 }
 

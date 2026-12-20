@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { changelogLine, decideVersion, roadmapChanges, roadmapCommitMessage } from '../../src/core/roadmap/changes.ts';
 import { addDecision, addDeliverable, addEdge, clearLayout, moveNode, removeEdge, removeNode, reorderTasks, suggestEdgeId, updateEdge, updateNode } from '../../src/core/roadmap/edit.ts';
 import { appendChangelogRow, changelogEntry, setOrderLine } from '../../src/core/roadmap/files.ts';
-import { checkRoadmapRules, formatIssue } from '../../src/core/roadmap/rules.ts';
+import { allowedEdgeTypes, checkRoadmapRules, connectReason, formatIssue } from '../../src/core/roadmap/rules.ts';
 import type { RoadmapFile } from '../../src/core/roadmap/schema.ts';
 import { writeRoadmap } from '../../src/core/roadmap/write.ts';
 import { BASE, BASE_CHANGELOG, BASE_TEXT, fixtureKb, stepText } from '../helpers/roadmap-fixture.ts';
@@ -236,3 +236,26 @@ describe('작업 순서 바꾸기(정책안 4.2)', () => {
 function updateNodeRaw(file: RoadmapFile, id: string, patch: Record<string, unknown>): RoadmapFile {
   return { ...file, nodes: file.nodes.map((node) => (node.id === id ? ({ ...node, ...patch } as typeof node) : node)) };
 }
+
+describe('잇기 도구의 엣지 종류(정책안 5.1, 16.3)', () => {
+  const orderOf = (id: string) => ({ 'du-collect-initial-data': 1, 'du-describe-data': 2, 'du-explore-data': 3, 'du-verify-data-quality': 4 })[id] ?? null;
+  it('판단에서 나가는 엣지는 갈래만', () => {
+    expect(allowedEdgeTypes(BASE, 'dec-data-ok', 'du-explore-data', orderOf)).toEqual(['branch']);
+    expect(allowedEdgeTypes(BASE, 'dec-data-ok', 'phase-mo', orderOf)).toEqual(['branch']);
+  });
+  it('같은 단계의 작업: 앞으로는 진행, 뒤로는 되돌아가기', () => {
+    expect(allowedEdgeTypes(BASE, 'du-describe-data', 'du-verify-data-quality', orderOf)).toEqual(['sequence']);
+    expect(allowedEdgeTypes(BASE, 'du-verify-data-quality', 'du-describe-data', orderOf)).toEqual(['feedback']);
+  });
+  it('다른 단계의 작업끼리, 같은 노드, 이미 있는 엣지는 이을 수 없고 까닭을 알립니다', () => {
+    expect(allowedEdgeTypes(BASE, 'du-describe-data', 'dp-clean-data', orderOf)).toEqual([]);
+    expect(connectReason(BASE, 'du-describe-data', 'dp-clean-data', orderOf)).toContain('E-2');
+    expect(connectReason(BASE, 'dec-data-ok', 'dec-data-ok', orderOf)).toContain('E-3');
+    const existing = BASE.edges.find((edge) => edge.type === 'branch')!;
+    expect(allowedEdgeTypes(BASE, existing.from, existing.to, orderOf)).not.toContain('branch');
+  });
+  it('단계 사이: 다음 단계로 진행, 앞 단계로 되돌아가기', () => {
+    expect(allowedEdgeTypes(BASE, 'phase-mo', 'phase-du', orderOf)).toEqual(BASE.edges.some((edge) => edge.type === 'feedback' && edge.from === 'phase-mo' && edge.to === 'phase-du') ? [] : ['feedback']);
+    expect(allowedEdgeTypes(BASE, 'phase-du', 'phase-mo', orderOf)).toEqual([]);
+  });
+});

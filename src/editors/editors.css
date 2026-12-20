@@ -2773,3 +2773,296 @@ button.obs-link-row:hover {
   font-size: 12px;
   white-space: nowrap;
 }
+
+
+/* ------------------------------------------------------------------ */
+/* 로드맵 캔버스: React Flow 13과 공용 노드 부품(5단계)                    */
+/* ------------------------------------------------------------------ */
+
+/* 단계 색: 라이브러리 app/global.css의 어두운 화면 값(작업 공간이 어두움). 밝은 작업 공간은 아래 .ps-light */
+.ps-root {
+  --rm-background: #18181b;
+  --rm-foreground: #f4f4f5;
+  --rm-card: #232327;
+  --rm-muted: #34343a;
+  --rm-muted-foreground: #b4b4bd;
+  --rm-border: #46464e;
+  --rm-primary: #5eead4;
+  --rm-accent: #3d3d44;
+  --done: #4ade80;
+  --phase-bu: #38bdf8;
+  --phase-bu-tint: rgb(56 189 248 / 0.08);
+  --phase-du: #2dd4bf;
+  --phase-du-tint: rgb(45 212 191 / 0.08);
+  --phase-dp: #fbbf24;
+  --phase-dp-tint: rgb(251 191 36 / 0.08);
+  --phase-mo: #a78bfa;
+  --phase-mo-tint: rgb(167 139 250 / 0.08);
+  --phase-ev: #fb7185;
+  --phase-ev-tint: rgb(251 113 133 / 0.08);
+  --phase-de: #34d399;
+  --phase-de-tint: rgb(52 211 153 / 0.08);
+}
+.ps-root.ps-light {
+  --rm-background: #ffffff;
+  --rm-foreground: #18181b;
+  --rm-card: #ffffff;
+  --rm-muted: #eef0f3;
+  --rm-muted-foreground: #4b5060;
+  --rm-border: #c9ccd3;
+  --rm-primary: #0f766e;
+  --rm-accent: #e6e8ec;
+  --done: #16a34a;
+  --phase-bu: #0284c7;
+  --phase-bu-tint: #f0f9ff;
+  --phase-du: #0d9488;
+  --phase-du-tint: #f0fdfa;
+  --phase-dp: #b45309;
+  --phase-dp-tint: #fffbeb;
+  --phase-mo: #7c3aed;
+  --phase-mo-tint: #f5f3ff;
+  --phase-ev: #e11d48;
+  --phase-ev-tint: #fff1f2;
+  --phase-de: #047857;
+  --phase-de-tint: #ecfdf5;
+}
+.ps-root [data-phase='bu'] { --phase: var(--phase-bu); --phase-tint: var(--phase-bu-tint); }
+.ps-root [data-phase='du'] { --phase: var(--phase-du); --phase-tint: var(--phase-du-tint); }
+.ps-root [data-phase='dp'] { --phase: var(--phase-dp); --phase-tint: var(--phase-dp-tint); }
+.ps-root [data-phase='mo'] { --phase: var(--phase-mo); --phase-tint: var(--phase-mo-tint); }
+.ps-root [data-phase='ev'] { --phase: var(--phase-ev); --phase-tint: var(--phase-ev-tint); }
+.ps-root [data-phase='de'] { --phase: var(--phase-de); --phase-tint: var(--phase-de-tint); }
+
+.rm-flow-wrap {
+  position: absolute;
+  inset: 0;
+}
+.roadmap-flow {
+  --xy-edge-stroke-default: #8a8a94;
+  --xy-edge-stroke-width-default: 1.5;
+  --xy-edge-stroke-selected-default: var(--ps-accent-strong);
+  --xy-edge-label-background-color-default: var(--rm-background);
+  --xy-edge-label-color-default: var(--rm-muted-foreground);
+  --xy-minimap-background-color-default: var(--ps-panel);
+  --xy-minimap-mask-background-color-default: rgb(0 0 0 / 0.45);
+  --xy-background-color-default: var(--ps-canvas);
+  --xy-background-pattern-color-default: var(--ps-grid);
+  --xy-selection-background-color-default: rgb(45 212 191 / 0.12);
+  --xy-selection-border-default: 1px dashed var(--ps-accent);
+  --xy-resize-background-color-default: var(--ps-accent);
+  --xy-node-boxshadow-selected-default: none;
+  background: var(--ps-canvas);
+  color: var(--rm-foreground);
+}
+.ps-light .roadmap-flow {
+  --xy-edge-stroke-default: #64748b;
+  --xy-minimap-mask-background-color-default: rgb(240 240 240 / 0.6);
+}
+.roadmap-flow.is-panning .react-flow__pane {
+  cursor: grab;
+}
+.roadmap-flow.is-placing .react-flow__pane,
+.roadmap-flow.is-placing .react-flow__node,
+.roadmap-flow.is-connecting .react-flow__node {
+  cursor: crosshair;
+}
+.roadmap-flow .react-flow__node {
+  font-family: inherit;
+}
+/* 공용 부품의 연결 손잡이(그림용)는 숨기고, 편집용 손잡이만 보입니다(16.3: 누르는 영역 24px) */
+.roadmap-flow .react-flow__handle {
+  opacity: 0;
+  pointer-events: none;
+  width: 6px;
+  height: 6px;
+  min-width: 0;
+  min-height: 0;
+}
+.roadmap-flow .react-flow__handle.rm-edit-handle {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+  opacity: 1;
+}
+.roadmap-flow .react-flow__handle.rm-edit-handle::after {
+  position: absolute;
+  inset: 8px;
+  border: 2px solid var(--ps-accent);
+  border-radius: 999px;
+  background: var(--ps-canvas);
+  content: '';
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.roadmap-flow .react-flow__node:hover .rm-edit-handle::after,
+.roadmap-flow .react-flow__node.selected .rm-edit-handle::after,
+.roadmap-flow .react-flow__node:focus-visible .rm-edit-handle::after {
+  opacity: 1;
+}
+.roadmap-flow .react-flow__edge.feedback .react-flow__edge-path {
+  stroke-dasharray: 6 5;
+}
+.roadmap-flow .react-flow__edge.animated path {
+  animation: none;
+}
+.roadmap-flow .react-flow__edge-text {
+  font-size: 11px;
+}
+.roadmap-flow .react-flow__edge.selected .react-flow__edge-path,
+.roadmap-flow .react-flow__edge.is-selected .react-flow__edge-path {
+  stroke: var(--ps-accent-strong);
+  stroke-width: 3;
+}
+.roadmap-flow .react-flow__node.selected > div:first-of-type,
+.roadmap-flow .react-flow__node:focus-visible > div:first-of-type {
+  outline: 2.5px solid var(--rm-primary);
+  outline-offset: 2px;
+}
+.roadmap-flow .react-flow__node:focus-visible {
+  outline: none;
+}
+.roadmap-flow .react-flow__node.is-dimmed,
+.roadmap-flow .react-flow__edge.is-dimmed {
+  opacity: 0.25;
+}
+.roadmap-flow .react-flow__node.is-candidate > div:first-of-type {
+  outline: 2px dashed var(--ps-accent);
+  outline-offset: 3px;
+}
+.roadmap-flow .react-flow__node.is-connect-from > div:first-of-type {
+  outline: 3px solid var(--ps-accent-strong);
+  outline-offset: 3px;
+}
+/* 비교 모드(19.5): 더함 초록, 고침 호박색, 옮김 파랑, 지움 빨강 점선. 색만이 아니라 선 모양도 다르게 */
+.roadmap-flow .react-flow__node.is-added > div:first-of-type {
+  outline: 3px solid #22c55e;
+  outline-offset: 3px;
+}
+.roadmap-flow .react-flow__node.is-changed > div:first-of-type {
+  outline: 3px double #f59e0b;
+  outline-offset: 3px;
+}
+.roadmap-flow .react-flow__node.is-moved > div:first-of-type {
+  outline: 2px dashed #60a5fa;
+  outline-offset: 3px;
+}
+.roadmap-flow .react-flow__edge.is-added .react-flow__edge-path {
+  stroke: #22c55e;
+  stroke-width: 3;
+}
+.roadmap-flow .react-flow__edge.is-changed .react-flow__edge-path,
+.roadmap-flow .react-flow__edge.is-moved .react-flow__edge-path {
+  stroke: #f59e0b;
+  stroke-width: 2.5;
+}
+.rm-removed {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 2px dashed #f43f5e;
+  border-radius: 8px;
+  background: rgb(244 63 94 / 0.06);
+  color: #fda4af;
+  font-size: 11px;
+  pointer-events: none;
+}
+.ps-light .rm-removed {
+  color: #be123c;
+}
+.rm-guide {
+  position: absolute;
+  background: #f472b6;
+  pointer-events: none;
+}
+.rm-guide-x {
+  width: 1px;
+  height: 6000px;
+}
+.rm-guide-y {
+  width: 8000px;
+  height: 1px;
+}
+.roadmap-flow .rm-resize-line {
+  border-color: var(--ps-accent);
+}
+.roadmap-flow .rm-resize-handle {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--ps-accent);
+}
+.rm-inline {
+  position: absolute;
+  z-index: 20;
+  display: grid;
+  gap: 2px;
+  pointer-events: auto;
+}
+.rm-inline-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 2px solid var(--ps-accent);
+  border-radius: 6px;
+  background: var(--ps-panel);
+  color: var(--ps-text);
+  font-size: 13px;
+}
+.rm-inline-input.is-over {
+  text-decoration: underline wavy #f59e0b;
+}
+.rm-inline-count {
+  justify-self: end;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--ps-panel);
+  color: var(--ps-muted);
+  font-size: 11px;
+}
+.rm-inline-count.is-over {
+  color: #fbbf24;
+}
+.roadmap-flow .react-flow__minimap.ps-minimap {
+  position: absolute;
+  margin: 0;
+}
+.roadmap-flow .react-flow__panel.ps-zoom {
+  margin: 0;
+}
+.ps-props-edit {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ps-border);
+}
+.ps-field {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.ps-field label,
+.ps-field > span {
+  color: var(--ps-muted);
+  font-size: 12px;
+}
+.ps-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.ps-field-number .ps-input {
+  min-width: 0;
+  flex: 1;
+}
+.ps-field-hint {
+  color: var(--ps-dim);
+  font-size: 11px;
+}
+.ps-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

@@ -100,8 +100,9 @@ test('로드맵 편집기: 캔버스, 메뉴 막대, 도구 상자, 패널, 명�
   await page.goto('./#/roadmap');
   const editor = page.getByTestId('roadmap-editor');
   const task = editor.locator('[data-node="du-explore-data"]');
-  await expect(task).toHaveAccessibleName(/^작업 3\. 데이터 탐색 ?, 데이터 이해 단계/);
-  await expect(editor.locator('[data-node="phase-bu"]')).toHaveAccessibleName(/^단계 1\. 비즈니스 이해 ?, 작업 1개/);
+  // 이름: 종류·순서 + 보이는 글(공용 노드 부품) + 단계·상태(정책안 17.2). 보이는 글이 이름에 그대로 들어갑니다(WCAG 2.5.3).
+  await expect(task).toHaveAccessibleName(/^작업 3\. .*데이터 탐색.*, 데이터 이해 단계/);
+  await expect(editor.locator('[data-node="phase-bu"]')).toHaveAccessibleName(/^단계 1\. .*비즈니스 이해.*, 작업 1개/);
   await expectNoAxeViolations(page);
 
   // 문제: 시험용 로드맵은 단계가 둘뿐(N-3 네 개)이고 페이지가 없는 작업이 하나(N-5). 편집기 검사는 정책안 12.4 전부
@@ -143,7 +144,7 @@ test('로드맵 편집기: 캔버스, 메뉴 막대, 도구 상자, 패널, 명�
   await toolbox.getByRole('button', { name: '판단 더하기' }).click({ force: true });
   await expect(page.getByRole('region', { name: '알림' })).toContainText('판단 더하기: 편집 묶음이 없습니다');
   await toolbox.getByRole('button', { name: '선택', exact: true }).hover();
-  await expect(page.getByRole('tooltip').filter({ hasText: '노드와 엣지를 눌러 고릅니다' })).toBeVisible();
+  await expect(page.getByRole('tooltip').filter({ hasText: '노드와 엣지를 눌러 고르고' })).toBeVisible();
 
   // 한 글자 단축키는 캔버스에 포커스가 있을 때만: G는 격자 보기를 끕니다.
   const grid = toolbox.getByRole('button', { name: '격자 보기' });

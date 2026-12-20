@@ -9,8 +9,9 @@ import { editBlockReason, editRoadmap, reorderRoadmap, saveRoadmapText, useRoadm
 import { readSourceBytes, useWorkspace } from '../../app/workspace.ts';
 import { decodeUtf8 } from '../../core/bytes.ts';
 import { decideVersion, roadmapChanges } from '../../core/roadmap/changes.ts';
-import { addDecision, addDeliverable, addEdge, clearLayout, moveNode, removeEdge, removeNode, reverseEdge, tasksOf, updateEdge, updateNode } from '../../core/roadmap/edit.ts';
-import { formatIssue } from '../../core/roadmap/rules.ts';
+import { addDecision, addDeliverable, addEdge, clearLayout, moveNode, removeEdge, removeNode, resizePhase, reverseEdge, snap, tasksOf, updateEdge, updateNode } from '../../core/roadmap/edit.ts';
+import { allowedEdgeTypes, connectReason as connectReasonOf, formatIssue, validatePages } from '../../core/roadmap/rules.ts';
+import { buildRoadmapView as buildSiteView } from '@dsl/validate';
 import { ROADMAP_PATH, type RoadmapFile } from '../../core/roadmap/schema.ts';
 import { flowFrom, type RoadmapView } from '../../core/roadmap/view.ts';
 import { DeleteDialog, EdgeDialog, NodeDialog, ReorderDialog, type EdgeDraft, type NodeDraft } from './EditDialogs.tsx';
@@ -20,7 +21,9 @@ import { isTypingTarget, matchesKeys } from '../shared/keys.ts';
 import { Menubar } from '../shared/Menubar.tsx';
 import { ShortcutsDialog } from '../shared/ShortcutsDialog.tsx';
 import { usePersistentState } from '../shared/use-persistent-state.ts';
-import { RoadmapCanvas, type ViewMode, type Viewport } from './Canvas.tsx';
+import { type ViewMode, type Viewport } from './Canvas.tsx';
+import { FlowCanvas, type CompareInfo, type InlineEdit } from './FlowCanvas.tsx';
+import { PropsEditor } from './PropsEditor.tsx';
 import { OptionsBar, Toolbox } from './chrome.tsx';
 import { BottomPanel, LeftPanel, RightPanel } from './panels.tsx';
 import { clampZoom, nextZoom, TOOLS, type ToolId } from './tools.ts';
@@ -94,6 +97,12 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   }, [active]);
   const roadmap = useRoadmapWorkspace(workspace, baseFile, baseText && active && baseText.id === active.id ? baseText.text : null);
   const view: RoadmapView | null = roadmap?.view ?? (data.status === 'ready' ? (data.data.roadmap?.view ?? null) : null);
+  // 캔버스는 사이트와 같은 화면 데이터(@dsl/validate)를 공용 노드 부품으로 그립니다(정책안 14.3, 24.2).
+  const siteView = useMemo(() => {
+    if (roadmap) return roadmap.siteView;
+    if (data.status !== 'ready' || !data.data.roadmap) return null;
+    return buildSiteView(data.data.roadmap.file, validatePages(data.data.kb)).view ?? null;
+  }, [roadmap, data]);
   const problems = useMemo(
     () =>
       roadmap
@@ -129,10 +138,12 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   const saveStatus = useSaveStatus();
   // 되돌리기 기록(16.6): 편집 묶음마다 100번. 로드맵 글과, 순서를 바꿨으면 그 단계의 작업 순서를 남깁니다.
   type Snapshot = { readonly text: string; readonly orders: Readonly<Record<string, readonly string[]>> };
-  type HistoryEntry = { readonly label: string; readonly before: Snapshot; readonly after: Snapshot };
+  type HistoryEntry = { readonly label: string; readonly before: Snapshot; readonly after: Snapshot; readonly group?: string };
   const [history, setHistory] = useState<{ bundleId: string | null; past: HistoryEntry[]; future: HistoryEntry[] }>({ bundleId: null, past: [], future: [] });
   const past = history.bundleId === (bundle?.id ?? null) ? history.past : [];
   const future = history.bundleId === (bundle?.id ?? null) ? history.future : [];
+  const [connectFrom, setConnectFrom] = useState<string | null>(null);
+  const [inline, setInline] = useState<InlineEdit | null>(null);
   const [dialog, setDialog] = useState<
     | null
     | { readonly kind: 'node'; readonly draft: NodeDraft }
@@ -210,16 +221,6 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     [view, centerOn],
   );
 
-  const select = useCallback((id: string | null, additive: boolean) => {
-    setSelection((current) => {
-      if (id === null) return new Set();
-      if (!additive) return new Set([id]);
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
 
   const focusRegion = useCallback(
     (region: Region) => {
@@ -319,12 +320,18 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     return file?.nodes.find((item) => item.type === 'phase' && item.phase === 'de')?.id ?? null;
   };
   const snapshot = (orders: Readonly<Record<string, readonly string[]>> = {}): Snapshot => ({ text: roadmap?.text ?? '', orders });
-  const record = (label: string, before: Snapshot, after: Snapshot) => {
+  /** group이 같은 이어진 입력(패널 입력란 하나)은 되돌리기 한 번으로 셉니다(15.10, 16.6). */
+  const record = (label: string, before: Snapshot, after: Snapshot, group?: string) => {
     const id = bundle?.id ?? null;
-    setHistory((current) => ({ bundleId: id, past: [...(current.bundleId === id ? current.past : []), { label, before, after }].slice(-100), future: [] }));
+    setHistory((current) => {
+      const list = current.bundleId === id ? current.past : [];
+      const last = list.at(-1);
+      if (group && last?.group === group) return { bundleId: id, past: [...list.slice(0, -1), { ...last, after }], future: [] };
+      return { bundleId: id, past: [...list, { label, before, after, ...(group ? { group } : {}) }].slice(-100), future: [] };
+    });
     announce(`${label}: 저장했습니다`);
   };
-  const runEdit = async (label: string, op: (current: RoadmapFile) => RoadmapFile): Promise<boolean> => {
+  const runEdit = async (label: string, op: (current: RoadmapFile) => RoadmapFile, group?: string): Promise<boolean> => {
     if (editReason) {
       onDisabled(label, editReason);
       return false;
@@ -332,7 +339,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     const before = snapshot();
     const saved = await editRoadmap(workspace, roadmap, label, op);
     if (saved === null) return false;
-    if (saved !== before.text) record(label, before, { text: saved, orders: {} });
+    if (saved !== before.text) record(label, before, { text: saved, orders: {} }, group);
     return true;
   };
   const restore = async (target: Snapshot) => {
@@ -354,6 +361,23 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     setHistory({ bundleId: bundle?.id ?? null, past: [...past, entry], future: future.slice(0, -1) });
     announce(`다시 함: ${entry.label}`);
   };
+  // 비교 모드(14.3, 19.5): main에 견줘 더한 것·고친 것·옮긴 것을 표시하고, 지운 노드는 main의 자리에 흐린 테두리로
+  const compare = useMemo((): CompareInfo | null => {
+    if (!roadmap?.file) return null;
+    const marks = new Map<string, 'added' | 'changed' | 'moved'>();
+    const removedNodes: { id: string; title: string; x: number; y: number; width: number; height: number }[] = [];
+    const removedEdges: string[] = [];
+    for (const change of roadmapChanges(roadmap.base, roadmap.file)) {
+      if (change.action === 'add') marks.set(change.id, 'added');
+      else if (change.action === 'update') marks.set(change.id, 'changed');
+      else if (change.action === 'move' || change.action === 'layout') marks.set(change.id, 'moved');
+      else if (change.target === 'node') {
+        const old = roadmap.baseView?.nodes.find((node) => node.id === change.id);
+        if (old) removedNodes.push({ id: old.id, title: old.title, x: old.x, y: old.y, width: old.width, height: old.height });
+      } else removedEdges.push(change.id);
+    }
+    return { marks, removedNodes, removedEdges };
+  }, [roadmap]);
   const movable = mode === 'edit' && !editReason && selectedNodes.length > 0 && selectedEdges.length === 0;
   const moveSelection = (dx: number, dy: number) => {
     if (!file || !view) return;
@@ -397,9 +421,9 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     if (baseFlow.length > 0 || items.some((item) => item.includes('닿은 엣지'))) setDialog({ kind: 'delete', items, ids });
     else void runEdit('지우기', () => next).then((ok) => ok && setSelection(new Set()));
   };
-  const reorder = (direction: -1 | 1) => {
-    const focused = focusedNode();
-    const target = view?.nodes.find((node) => node.id === (focused ?? singleNode?.id));
+  const reorder = (direction: -1 | 1) => reorderNode(focusedNode() ?? singleNode?.id ?? null, direction);
+  const reorderNode = (id: string | null, direction: -1 | 1) => {
+    const target = view?.nodes.find((node) => node.id === id);
     if (!file || !target || target.type !== 'task') return onDisabled('작업 순서 바꾸기', '작업 노드에 포커스를 두거나 작업 노드를 하나 고르세요.');
     const phaseId = target.parent!;
     const ordered = tasksOf(file, phaseId, orderOf);
@@ -419,11 +443,41 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     const element = document.activeElement instanceof HTMLElement ? document.activeElement.closest('[data-node]') : null;
     return element?.getAttribute('data-node') ?? null;
   };
-  const openNode = (mode: NodeDraft['mode']) => {
+  const openNode = (mode: NodeDraft['mode'], fromToolbox = false) => {
     if (editReason) return onDisabled(mode === 'add-deliverable' ? '최종 산출물 더하기' : '판단 더하기', editReason);
     const focused = focusedNode();
+    // 마우스 길(15.1): 포커스가 노드에 없으면 도구를 고르고, 캔버스를 누른 자리에 만듭니다. 키보드 길(17.2, 8-1)은 바로 창.
+    if (fromToolbox && !focused) {
+      setTool(mode === 'add-deliverable' ? 'deliverable' : 'decision');
+      return;
+    }
     const parent = [...(focused ? [focused] : []), ...selection].map(phaseIdOf).find((id): id is string => Boolean(id));
     setDialog({ kind: 'node', draft: { mode, id: null, ...(parent ? { parent } : {}) } });
+  };
+  /** E(16.3): 포커스가 있는 노드가 출발이 되고, Tab으로 도착을 고른 뒤 Enter. 포커스가 없으면 잇기 도구(출발·도착을 차례로 누르기) */
+  const startConnect = () => {
+    if (editReason) return onDisabled('엣지 잇기', editReason);
+    const from = focusedNode();
+    if (from && file?.nodes.some((node) => node.id === from)) {
+      setConnectFrom(from);
+      announce(`엣지 잇기: 출발 ${titleOf(from)}. Tab으로 도착을 고르고 Enter, 그만두려면 Esc`);
+      return;
+    }
+    setTool('connect');
+  };
+  const connectReason = (from: string, to: string) => (file ? connectReasonOf(file, from, to, orderOf) : '로드맵이 없습니다.');
+  const connectNodes = (from: string, to: string) => {
+    setConnectFrom(null);
+    setTool('select');
+    if (!file) return;
+    const types = allowedEdgeTypes(file, from, to, orderOf);
+    const only = types.length === 1 ? types[0]! : null;
+    // 종류가 하나뿐이고 라벨이 필요 없으면 바로 만듭니다. 아니면 종류·라벨을 받는 창(16.3).
+    if (only && only !== 'branch') {
+      void runEdit('엣지 잇기', (current) => addEdge(current, { type: only, from, to }).file);
+      return;
+    }
+    setDialog({ kind: 'edge', draft: { id: null, from, to } });
   };
   const openConnect = () => {
     if (editReason) return onDisabled('엣지 잇기', editReason);
@@ -436,8 +490,50 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     if (!id || selection.size !== 1) return onDisabled('바로 고치기', '노드나 엣지를 하나 고르세요.');
     const node = file?.nodes.find((item) => item.id === id);
     if (node?.type === 'task') return onDisabled('바로 고치기', '작업의 제목·설명은 작업 단계 페이지에서 고칩니다. 노드 → 데이터베이스 편집기에서 열기를 쓰세요.');
-    if (node) setDialog({ kind: 'node', draft: { mode: 'edit', id } });
-    else setDialog({ kind: 'edge', draft: { id } });
+    // 판단·최종 산출물 제목과 엣지 라벨은 캔버스 위에서 바로 고칩니다(15.9). 단계 설명은 창.
+    if (node?.type === 'phase') return setDialog({ kind: 'node', draft: { mode: 'edit', id } });
+    if (node && (node.type === 'decision' || node.type === 'deliverable')) return setInline({ id, kind: 'node', value: node.title });
+    const edge = file?.edges.find((item) => item.id === id);
+    if (edge) setInline({ id, kind: 'edge', value: edge.label ?? '' });
+  };
+  const commitInline = (edit: InlineEdit, value: string) => {
+    setInline(null);
+    const text = value.trim();
+    if (edit.kind === 'node') {
+      if (!text) return onDisabled('바로 고치기', '제목은 비울 수 없습니다.');
+      if (text !== edit.value) void runEdit('제목 고치기', (current) => updateNode(current, edit.id, { title: text }));
+    } else if (text !== edit.value) void runEdit('라벨 고치기', (current) => updateEdge(current, edit.id, { label: text || null }));
+    // 고친 뒤 포커스를 그 노드로 돌려 놓습니다(16.6).
+    requestAnimationFrame(() => (document.querySelector(`[data-node="${CSS.escape(edit.id)}"]`) as HTMLElement | null)?.focus());
+  };
+  const onCanvasDoubleClick = (id: string, kind: 'node' | 'edge') => {
+    const node = file?.nodes.find((item) => item.id === id);
+    if (kind === 'node' && (!node || node.type === 'phase' || node.type === 'task')) return activate(id);
+    if (editReason) return activate(id);
+    setSelection(new Set([id]));
+    if (node && (node.type === 'decision' || node.type === 'deliverable')) setInline({ id, kind: 'node', value: node.title });
+    const edge = file?.edges.find((item) => item.id === id);
+    if (edge) setInline({ id, kind: 'edge', value: edge.label ?? '' });
+  };
+  const moveNodes = (moves: readonly { id: string; x: number; y: number }[]) => {
+    void runEdit(moves.length > 1 ? `노드 ${moves.length}개 옮기기` : '노드 옮기기', (current) => moves.reduce((next, move) => moveNode(next, move.id, move.x, move.y), current));
+  };
+  const resizeBox = (id: string, width: number, height: number) => {
+    void runEdit('단계 상자 크기', (current) => resizePhase(current, id, snap(width), snap(height)));
+  };
+  const place = (at: { x: number; y: number }, phaseId: string | null) => {
+    const placing = tool;
+    setTool('select');
+    if (editReason) return onDisabled('더하기', editReason);
+    if (placing === 'decision') {
+      const phase = view?.nodes.find((node) => node.id === phaseId);
+      if (!phase) return onDisabled('판단 더하기', '판단은 단계 상자 안을 눌러 더합니다.');
+      setDialog({ kind: 'node', draft: { mode: 'add-decision', id: null, parent: phase.id, at: { x: snap(at.x - phase.x), y: snap(at.y - phase.y) } } });
+    } else if (placing === 'deliverable') {
+      const deploy = view?.nodes.find((node) => node.type === 'phase' && node.phase === 'de');
+      if (deploy && at.y < deploy.y + deploy.height) return onDisabled('최종 산출물 더하기', '최종 산출물은 배포 상자 아래를 눌러 더합니다(G-4).');
+      setDialog({ kind: 'node', draft: { mode: 'add-deliverable', id: null, at: { x: snap(at.x), y: snap(at.y) } } });
+    }
   };
   const autoLayoutReason = editReason ?? (selection.size === 0 ? null : null);
   const autoLayout = () => {
@@ -493,7 +589,17 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     // 보기
     { id: 'view.edit', group: '보기', label: '편집 모드', keys: 'Mod+Alt+1', checked: mode === 'edit', radio: true, run: () => setMode('edit') },
     { id: 'view.preview', group: '보기', label: '미리보기 모드', keys: 'Mod+Alt+2', checked: mode === 'preview', radio: true, run: () => setMode('preview') },
-    { id: 'view.compare', group: '보기', label: '비교 모드', keys: 'Mod+Alt+3', checked: mode === 'compare', radio: true, disabledReason: 'main과 초안을 나란히 보는 비교 모드는 React Flow 캔버스와 함께 더해집니다(5단계 다음 Pull Request).', run: () => setMode('compare') },
+    {
+      id: 'view.compare',
+      group: '보기',
+      label: '비교 모드',
+      keys: 'Mod+Alt+3',
+      checked: mode === 'compare',
+      radio: true,
+      description: 'main과 초안을 겹쳐 그립니다. 더한 것은 초록, 고친 것은 호박색, 옮긴 것은 파랑 테두리, 지운 노드는 main의 자리에 흐린 점선으로 보입니다(정책안 14.3, 19.5).',
+      disabledReason: roadmap?.file && bundle ? null : '편집 묶음을 열면 main과 초안을 견줍니다.',
+      run: () => setMode('compare'),
+    },
     { id: 'view.toggle', group: '보기', label: '편집과 미리보기 바꾸기', keys: 'Mod+E', run: () => setMode(mode === 'edit' ? 'preview' : 'edit') },
     { id: 'view.zoomIn', group: '보기', label: '확대', keys: '=', keyScope: 'canvas', disabledReason: noRoadmap, run: () => zoomBy(1) },
     { id: 'view.zoomOut', group: '보기', label: '축소', keys: '-', keyScope: 'canvas', disabledReason: noRoadmap, run: () => zoomBy(-1) },
@@ -542,9 +648,9 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         radio: true,
         disabledReason: definition.disabledReason,
         run: () => {
-          if (definition.id === 'decision') return openNode('add-decision');
-          if (definition.id === 'deliverable') return openNode('add-deliverable');
-          if (definition.id === 'connect') return openConnect();
+          if (definition.id === 'decision') return openNode('add-decision', true);
+          if (definition.id === 'deliverable') return openNode('add-deliverable', true);
+          if (definition.id === 'connect') return startConnect();
           setTool(definition.id);
           if (definition.id !== 'flow') setFlowStart(null);
         },
@@ -848,9 +954,9 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         <Toolbox
           tool={tool}
           onTool={(next) => {
-            if (next === 'decision') return openNode('add-decision');
-            if (next === 'deliverable') return openNode('add-deliverable');
-            if (next === 'connect') return openConnect();
+            if (next === 'decision') return openNode('add-decision', true);
+            if (next === 'deliverable') return openNode('add-deliverable', true);
+            if (next === 'connect') return startConnect();
             setTool(next);
             if (next !== 'flow') setFlowStart(null);
           }}
@@ -871,19 +977,21 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
           </section>
         ) : null}
         <main className="ps-center" aria-label="캔버스">
-          <RoadmapCanvas
+          <FlowCanvas
+            siteView={siteView}
             view={view}
             empty={empty}
             tool={tool}
             panning={spaceHeld}
             mode={mode}
+            editable={!editReason}
             viewport={viewport}
             onViewport={setViewport}
             onResize={setSize}
-            size={size}
             selection={selection}
-            onSelect={select}
+            onSelectionChange={setSelection}
             onActivate={activate}
+            onDoubleClick={onCanvasDoubleClick}
             flow={flow}
             onFlow={setFlowStart}
             showGrid={layout.grid}
@@ -893,6 +1001,25 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
             onZoomStep={zoomBy}
             onZoomReset={() => zoomTo(1)}
             onFit={fitAll}
+            onMoveNodes={moveNodes}
+            onResizePhase={resizeBox}
+            connectReason={connectReason}
+            onConnectNodes={connectNodes}
+            onPlace={place}
+            connectFrom={connectFrom}
+            onConnectStart={(id) => {
+              setConnectFrom(id);
+              announce(`엣지 잇기: 출발 ${titleOf(id)}. 도착 노드를 누르세요.`);
+            }}
+            onConnectCancel={() => {
+              setConnectFrom(null);
+              setTool('select');
+            }}
+            inline={inline}
+            onInlineCommit={commitInline}
+            onInlineCancel={() => setInline(null)}
+            compare={mode === 'compare' ? compare : null}
+            onRejected={(reason) => onDisabled('캔버스', reason)}
           />
           {layout.bottom ? (
             <section aria-label="아래 패널" className="ps-panel ps-panel-bottom" data-region="bottom">
@@ -903,6 +1030,20 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         {layout.right ? (
           <section aria-label="오른쪽 패널" className="ps-panel ps-panel-right" data-region="right">
             <RightPanel
+              editor={
+                file && view && mode === 'edit' && !editReason && selection.size > 0 ? (
+                  <PropsEditor
+                    file={file}
+                    view={view}
+                    selection={selection}
+                    onEdit={(label, op, group) => void runEdit(label, op, group)}
+                    allowed={(from, to) => allowedEdgeTypes(file, from, to, orderOf)}
+                    onReorder={(id, direction) => reorderNode(id, direction)}
+                    orderOf={orderOf}
+                  />
+                ) : null
+              }
+              readOnlyReason={editReason}
               view={view}
               selection={selection}
               problems={problems}
@@ -945,9 +1086,9 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
             const draft = dialog.draft;
             setDialog(null);
             if (draft.mode === 'add-decision') {
-              void runEdit('판단 더하기', (current) => addDecision(current, { parent: values.parent, title: values.title, description: values.description, id: values.id }).file).then((ok) => ok && setSelection(new Set([values.id])));
+              void runEdit('판단 더하기', (current) => addDecision(current, { parent: values.parent, title: values.title, description: values.description, id: values.id, ...(draft.at && values.parent === draft.parent ? draft.at : {}) }).file).then((ok) => ok && setSelection(new Set([values.id])));
             } else if (draft.mode === 'add-deliverable') {
-              void runEdit('최종 산출물 더하기', (current) => addDeliverable(current, { title: values.title, description: values.description, id: values.id }).file).then((ok) => ok && setSelection(new Set([values.id])));
+              void runEdit('최종 산출물 더하기', (current) => addDeliverable(current, { title: values.title, description: values.description, id: values.id, ...(draft.at ?? {}) }).file).then((ok) => ok && setSelection(new Set([values.id])));
             } else {
               const node = file.nodes.find((item) => item.id === draft.id);
               void runEdit('노드 고치기', (current) =>
@@ -961,6 +1102,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         <EdgeDialog
           file={file}
           draft={dialog.draft}
+          allowed={(from, to) => allowedEdgeTypes(file, from, to, orderOf)}
           onCancel={() => setDialog(null)}
           onConfirm={(values) => {
             const draft = dialog.draft;

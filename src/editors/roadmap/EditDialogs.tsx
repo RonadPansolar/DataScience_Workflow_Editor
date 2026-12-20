@@ -17,7 +17,8 @@ function nodeName(file: RoadmapFile, id: string): string {
   return title ? `${title} (${id})` : id;
 }
 
-export type NodeDraft = { readonly mode: 'add-decision' | 'add-deliverable' | 'edit'; readonly id: string | null; readonly parent?: string };
+/** at: 누른 자리(판단은 단계 상자 기준, 최종 산출물은 캔버스 좌표). 없으면 빈 칸(6.1) */
+export type NodeDraft = { readonly mode: 'add-decision' | 'add-deliverable' | 'edit'; readonly id: string | null; readonly parent?: string; readonly at?: { readonly x: number; readonly y: number } };
 
 export interface NodeValues {
   readonly id: string;
@@ -118,13 +119,29 @@ export interface EdgeValues {
 }
 
 /** 엣지 잇기와 고치기(16.3의 끌지 않고·키보드 길, 엣지 패널의 출발·도착 목록) */
-export function EdgeDialog({ file, draft, onConfirm, onCancel }: { file: RoadmapFile; draft: EdgeDraft; onConfirm: (values: EdgeValues) => void; onCancel: () => void }) {
+export function EdgeDialog({
+  file,
+  draft,
+  allowed,
+  onConfirm,
+  onCancel,
+}: {
+  file: RoadmapFile;
+  draft: EdgeDraft;
+  /** 출발·도착 쌍에 만들 수 있는 종류(5.1). 없으면 세 종류 모두 */
+  allowed?: (from: string, to: string) => readonly RoadmapFileEdge['type'][];
+  onConfirm: (values: EdgeValues) => void;
+  onCancel: () => void;
+}) {
   const existing = draft.id ? file.edges.find((edge) => edge.id === draft.id) : undefined;
   const fromNode = file.nodes.find((node) => node.id === (existing?.from ?? draft.from));
   const defaultType: RoadmapFileEdge['type'] = existing?.type ?? (fromNode?.type === 'decision' ? 'branch' : 'sequence');
-  const [type, setType] = useState<RoadmapFileEdge['type']>(defaultType);
+  const [chosenType, setType] = useState<RoadmapFileEdge['type']>(defaultType);
   const [from, setFrom] = useState(existing?.from ?? draft.from ?? '');
   const [to, setTo] = useState(existing?.to ?? draft.to ?? '');
+  const ALL = Object.keys(EDGE_LABEL) as RoadmapFileEdge['type'][];
+  const typeOptions = from && to && allowed ? [...new Set([...(existing && existing.from === from && existing.to === to ? [existing.type] : []), ...allowed(from, to)])] : ALL;
+  const type: RoadmapFileEdge['type'] = typeOptions.includes(chosenType) ? chosenType : (typeOptions[0] ?? chosenType);
   const [label, setLabel] = useState(existing?.label ?? '');
   const [fromSide, setFromSide] = useState<Side | ''>(existing?.fromSide ?? '');
   const [toSide, setToSide] = useState<Side | ''>(existing?.toSide ?? '');
@@ -137,7 +154,7 @@ export function EdgeDialog({ file, draft, onConfirm, onCancel }: { file: Roadmap
     if (!phaseNode) return [];
     return [phaseNode, ...file.nodes.filter((node) => (node.type === 'task' || node.type === 'decision') && node.parent === phaseNode.id)];
   }).concat(file.nodes.filter((node) => node.type === 'deliverable'));
-  const reason = !from || !to ? '출발과 도착을 고르세요.' : from === to ? '출발과 도착이 같습니다.' : type === 'branch' && !label.trim() ? '판단 갈래에는 라벨을 적습니다(예, 아니오).' : isNew && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(finalId) ? 'id는 영문 소문자·숫자·하이픈으로 씁니다.' : null;
+  const reason = !from || !to ? '출발과 도착을 고르세요.' : from === to ? '출발과 도착이 같습니다.' : typeOptions.length === 0 ? '이 출발·도착에는 이을 수 있는 엣지 종류가 없습니다(5.1 표).' : type === 'branch' && !label.trim() ? '판단 갈래에는 라벨을 적습니다(예, 아니오).' : isNew && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(finalId) ? 'id는 영문 소문자·숫자·하이픈으로 씁니다.' : null;
   const nodeSelect = (value: string, onChange: (value: string) => void, testId: string) => (
     <select className="input" value={value} onChange={(event) => onChange(event.target.value)} data-testid={testId}>
       <option value="">고르세요</option>
@@ -178,7 +195,7 @@ export function EdgeDialog({ file, draft, onConfirm, onCancel }: { file: Roadmap
             종류 <code className="text-xs">type</code>
           </span>
           <select className="input" value={type} onChange={(event) => setType(event.target.value as RoadmapFileEdge['type'])} data-testid="edge-type">
-            {(Object.keys(EDGE_LABEL) as RoadmapFileEdge['type'][]).map((value) => (
+            {typeOptions.map((value) => (
               <option key={value} value={value}>
                 {EDGE_LABEL[value]}
               </option>

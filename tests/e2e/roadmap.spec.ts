@@ -1,44 +1,14 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { readChangeBundle } from '../../src/core/bundle/read.ts';
-import { utf8 } from '../../src/core/bytes.ts';
-import { buildGitHubZip } from '../helpers/zip-builder.ts';
-import { BASE_CHANGELOG, BASE_TEXT, fixtureTexts } from '../helpers/roadmap-fixture.ts';
-import { expectNoAxeViolations, routeGitHub, watchPage } from './helpers.ts';
+import { expectNoAxeViolations, watchPage } from './helpers.ts';
+import { createBundle, loadRoadmapLibrary } from './roadmap-helpers.ts';
 
 // 5단계 로드맵 편집기(관리자 모드)의 기준을 브라우저에서(로드맵 편집기 정책안 22.4의 1·2·3·7):
 // 고치지 않으면 바뀐 파일이 없고, 키보드만으로 판단 하나와 갈래 둘을 더하고, 순서를 바꾸면 페이지 order와 엣지가
 // 한 묶음에 들어가며, 로드맵 반영 zip은 판 v1 → v2와 CHANGELOG 한 줄을 담습니다.
 
-const COMMIT = 'c0ffee00c0ffee00c0ffee00c0ffee00c0ffee0a';
 const pkg = JSON.parse(await readFile('package.json', 'utf8')) as { version: string };
-
-function roadmapFiles(): Map<string, Uint8Array> {
-  const files = new Map<string, Uint8Array>();
-  files.set('content/roadmap/crisp-dm.json', utf8(BASE_TEXT));
-  files.set('content/roadmap/CHANGELOG.md', utf8(BASE_CHANGELOG));
-  for (const page of fixtureTexts()) files.set(page.path, utf8(page.text));
-  return files;
-}
-
-async function loadRoadmapLibrary(page: Page) {
-  const files = roadmapFiles();
-  await routeGitHub(page, { files, commit: COMMIT });
-  await page.goto('./#/load');
-  await page
-    .getByTestId('repo-zip-drop')
-    .locator('input[type=file]')
-    .setInputFiles({ name: 'DataScience_Workflow_Library-main.zip', mimeType: 'application/zip', buffer: Buffer.from(buildGitHubZip(files, { commit: COMMIT })) });
-  await expect(page.getByTestId('load-result')).toContainText('열었습니다');
-}
-
-async function createBundle(page: Page) {
-  await page.goto('./#/bundle');
-  await page.getByLabel('편집 묶음 이름').first().fill('평가 판단 더하기');
-  await page.getByLabel('영문 요약').first().fill('eval-decision');
-  await page.getByRole('button', { name: '편집 묶음 만들기' }).first().click();
-  await expect(page.getByText('평가 판단 더하기').first()).toBeVisible();
-}
 
 test('키보드만으로 판단 하나와 갈래 둘을 더하고, 순서를 바꿔 로드맵 반영 zip(v1 → v2)을 내보낸다', async ({ page }) => {
   const watcher = await watchPage(page);
@@ -76,27 +46,34 @@ test('키보드만으로 판단 하나와 갈래 둘을 더하고, 순서를 바
   // 갈래가 없어 N-9가 문제 목록에 보임
   await expect(editor.getByRole('region', { name: '아래 패널' })).toContainText('[N-9] dec-eval-ok');
 
+  // 16.3의 3: 노드에 포커스를 두고 E → Tab·Shift+Tab은 갈 수 있는 도착만 돌고 → Enter
+  const focusedId = () => page.evaluate(() => document.activeElement?.closest('[data-node]')?.getAttribute('data-node') ?? null);
+  const tabTo = async (target: string) => {
+    for (let i = 0; i < 60 && (await focusedId()) !== target; i++) await page.keyboard.press('Tab');
+    expect(await focusedId()).toBe(target);
+  };
   const connect = async (to: string, label: string) => {
     await editor.locator('[data-node="dec-eval-ok"]').focus();
     await page.keyboard.press('KeyE');
+    await expect(page.getByTestId('roadmap-canvas')).toContainText('엣지 잇기 · 출발 dec-eval-ok');
+    await tabTo(to);
+    await page.keyboard.press('Enter');
     const dialog = page.getByTestId('roadmap-edge-dialog');
     await expect(dialog.getByTestId('edge-from')).toHaveValue('dec-eval-ok');
+    await expect(dialog.getByTestId('edge-to')).toHaveValue(to);
     await expect(dialog.getByTestId('edge-type')).toHaveValue('branch');
-    await dialog.getByTestId('edge-to').selectOption(to);
     await dialog.getByTestId('edge-label').fill(label);
     await dialog.getByTestId('edge-label').press('Enter');
     await expect(dialog).toBeHidden();
   };
   await connect('phase-de', '예');
   await connect('ev-evaluate-results', '아니오');
-  // 진행 흐름: 마지막 평가 작업 → 판단
+  // 진행 흐름: 마지막 평가 작업 → 판단. 이을 수 있는 종류가 sequence 하나뿐이라 창 없이 바로 만듦
   await editor.locator('[data-node="ev-determine-next-steps"]').focus();
   await page.keyboard.press('KeyE');
-  const edgeDialog = page.getByTestId('roadmap-edge-dialog');
-  await expect(edgeDialog.getByTestId('edge-type')).toHaveValue('sequence');
-  await edgeDialog.getByTestId('edge-to').selectOption('dec-eval-ok');
-  await edgeDialog.getByTestId('edge-id').press('Enter');
-  await expect(edgeDialog).toBeHidden();
+  await tabTo('dec-eval-ok');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('roadmap-edge-dialog')).toBeHidden();
   const bottom = editor.getByRole('region', { name: '아래 패널' });
   const noBlocking = async () => {
     await expect(bottom.getByRole('img', { name: '오류' })).toHaveCount(0);
