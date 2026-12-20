@@ -3066,3 +3066,16 @@ button.obs-link-row:hover {
   align-items: center;
   gap: 6px;
 }
+.ps-readonly-band {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ps-border);
+  background: #713f12;
+  color: #fef9c3;
+}
+.ps-light .ps-readonly-band {
+  background: #fef9c3;
+  color: #713f12;
+}

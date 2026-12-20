@@ -136,5 +136,13 @@ test('키보드만으로 판단 하나와 갈래 둘을 더하고, 순서를 바
   const json = JSON.parse(new TextDecoder().decode(read.files.get('content/roadmap/crisp-dm.json')!)) as { version: number };
   expect(json.version).toBe(2);
   expect(new TextDecoder().decode(read.files.get('content/kb/steps/data-understanding/du-describe-data.mdx')!)).toContain('order: 3');
+
+  // 22.4의 5: 내보낸 반영 zip을 다시 가져오면 같은 편집 묶음(로드맵 초안, 순서 바뀐 페이지, CHANGELOG 줄)이 됩니다.
+  await page.getByTestId('bundle-drop').locator('input[type=file]').setInputFiles({ name: download.suggestedFilename(), mimeType: 'application/zip', buffer: Buffer.from(bytes) });
+  await expect(page.getByTestId('bundle-summary')).toContainText('적용할 수 있음');
+  await page.getByTestId('bundle-restore').click();
+  await page.goto('./#/roadmap');
+  await expect(editor.locator('[data-node="dec-eval-ok"]')).toBeVisible();
+  await expect(page.getByTestId('roadmap-version-status')).toHaveText('v1 → v2 예정');
   expect(await watcher.problems()).toEqual([]);
 });

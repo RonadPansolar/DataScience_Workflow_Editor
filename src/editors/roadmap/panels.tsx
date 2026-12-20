@@ -403,9 +403,11 @@ interface BottomPanelProps {
   readonly tab: string;
   readonly onTab: (tab: string) => void;
   readonly onPick: (id: string) => void;
+  /** 규칙 설명(정책안 20.4) */
+  readonly onRuleHelp?: (rule: string) => void;
 }
 
-export function BottomPanel({ problems, loaded, tab, onTab, onPick }: BottomPanelProps) {
+export function BottomPanel({ problems, loaded, tab, onTab, onPick, onRuleHelp }: BottomPanelProps) {
   const list = !loaded ? (
     <Empty>로드맵을 불러오면 검사 결과가 여기에 보입니다.</Empty>
   ) : problems.length === 0 ? (
@@ -422,6 +424,11 @@ export function BottomPanel({ problems, loaded, tab, onTab, onPick }: BottomPane
             <Info className="size-4 shrink-0 text-sky-300" aria-label="알림" />
           )}
           <span className="flex-1">{problem.message}</span>
+          {onRuleHelp && /^\[([NEGHSMKQ]-\d+)\]/.test(problem.message) ? (
+            <button type="button" className="ps-link" onClick={() => onRuleHelp(/^\[([NEGHSMKQ]-\d+)\]/.exec(problem.message)![1]!)}>
+              규칙 설명<span className="sr-only">: {/^\[([NEGHSMKQ]-\d+)\]/.exec(problem.message)![1]}</span>
+            </button>
+          ) : null}
           {problem.target ? (
             <button type="button" className="ps-link" onClick={() => onPick(problem.target!)}>
               보기

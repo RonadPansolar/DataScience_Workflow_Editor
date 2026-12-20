@@ -259,3 +259,34 @@ describe('잇기 도구의 엣지 종류(정책안 5.1, 16.3)', () => {
     expect(allowedEdgeTypes(BASE, 'phase-du', 'phase-mo', orderOf)).toEqual([]);
   });
 });
+
+describe('복사와 붙여넣기(정책안 15.7)', async () => {
+  const { copySelection, pasteClip, readClip } = await import('../../src/core/roadmap/clip.ts');
+  it('판단·최종 산출물과 그 사이 엣지만 복사하고, 단계·작업은 건너뜀', () => {
+    const { clip, skipped } = copySelection(BASE, ['dec-data-ok', 'du-explore-data', 'deliv-final-report'], '1.2.0', null);
+    expect(skipped).toEqual(['du-explore-data']);
+    expect(clip!.nodes.map((node) => node.id)).toEqual(['dec-data-ok', 'deliv-final-report']);
+    expect(readClip(JSON.stringify(clip))).toEqual(clip);
+    expect(readClip('{"kind":"other"}')).toBeNull();
+  });
+  it('붙이면 새 id(-2)를 받고 편집기 검사의 id 겹침(N-2)이 없음', () => {
+    const { clip } = copySelection(BASE, ['dec-data-ok'], '1.2.0', null);
+    const { file, ids } = pasteClip(BASE, clip!);
+    expect(ids).toEqual(['dec-data-ok-2']);
+    const again = pasteClip(file, clip!);
+    expect(again.ids).toEqual(['dec-data-ok-3']);
+    const issues = checkRoadmapRules({ raw: JSON.parse(writeRoadmap(again.file)), base: BASE, kb: fixtureKb() }).issues;
+    expect(issues.filter((issue) => issue.rule === 'N-2')).toEqual([]);
+  });
+});
+
+describe('규칙 설명 도움말(정책안 20.4, 22.4의 10)', () => {
+  it('편집기 검사와 저장소 검사가 쓰는 규칙 번호마다 도움말 제목이 있음', () => {
+    const help = readFileSync('help/roadmap/02-rules.md', 'utf8');
+    const headings = new Set([...help.matchAll(/^### ([NEGH]-\d+)$/gm)].map((match) => match[1]));
+    const used = new Set(
+      [readFileSync('src/core/roadmap/rules.ts', 'utf8'), readFileSync('vendor/dsl/validate/src/roadmap.ts', 'utf8')].flatMap((text) => [...text.matchAll(/'([NEGH]-\d+)'/g)].map((match) => match[1])),
+    );
+    expect([...used].filter((code) => !headings.has(code))).toEqual([]);
+  });
+});
