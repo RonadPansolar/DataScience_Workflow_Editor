@@ -99,6 +99,9 @@ export function PreviewFrame(props: PreviewFrameProps) {
         title={props.title}
         sandbox={FRAME_SANDBOX}
         srcDoc={srcDoc}
+        // 틀의 "ready" 알림이 부모의 message 듣기보다 먼저 오면 놓칠 수 있습니다(WebKit에서 srcdoc이 빨리 열릴 때).
+        // load는 틀의 스크립트가 다 돈 뒤에 오므로, load에서도 준비됨으로 봅니다.
+        onLoad={() => setReady(true)}
         referrerPolicy="no-referrer"
         data-testid={props.testId ?? 'preview-frame'}
         {...(props.autoHeight && height ? { style: { height: `${height}px` } } : {})}
