@@ -57,21 +57,23 @@ export function buildOverlay(input: OverlayInput): Overlay {
   for (const draft of input.drafts) if (draftKind(draft) === 'delete') deleted.add(draft.path);
   for (const asset of input.assets) if (asset.deleted) deleted.add(asset.path);
   const pageDrafts = input.drafts.filter((draft) => draftKind(draft) === 'page');
+  // 로드맵 편집기의 순서 바꾸기는 작업 단계 페이지를 글 초안(order 줄만 바꾼 저장소 글)으로 둡니다(로드맵 편집기 정책안 4.2, 21.2의 10).
+  const pageTexts = input.drafts.filter((draft) => draftKind(draft) === 'text' && /^content\/kb\/.+\.mdx?$/.test(draft.path));
   const added = [...pageDrafts.map((draft) => draft.path), ...input.assets.filter((asset) => !asset.deleted).map((asset) => asset.path)];
   const paths = [...new Set([...base.paths.filter((path) => !deleted.has(path)), ...added])].sort();
   const checks = {
     ...(input.checkMath ? { checkMath: input.checkMath } : {}),
     ...(input.checkMermaid ? { checkMermaid: input.checkMermaid } : {}),
   };
-  if (pageDrafts.length === 0 && deleted.size === 0 && added.length === 0) {
+  if (pageDrafts.length === 0 && pageTexts.length === 0 && deleted.size === 0 && added.length === 0) {
     return { kb: base.kb, library: base.library, results: new Map(), paths, deleted };
   }
   // 1차: 원본 색인으로 변환해 새 제목·블록·별칭을 얻습니다. 2차: 그 색인으로 다시 변환해 진단을 바로잡습니다.
-  const first = new Map<string, string>();
+  const first = new Map<string, string>(pageTexts.map((draft) => [draft.path, draft.source]));
   for (const draft of pageDrafts) first.set(draft.path, convertPage(draft.source, contextFor(base.library, draft.path, { isNew: draft.isNew, today })).output);
   const library = overlayLibrary(base.library, overlayKb(base.kb, first, deleted), paths);
   const results = new Map<string, ConvertResult>();
-  const second = new Map<string, string>();
+  const second = new Map<string, string>(pageTexts.map((draft) => [draft.path, draft.source]));
   for (const draft of pageDrafts) {
     const result = convertPage(draft.source, contextFor(library, draft.path, { isNew: draft.isNew, today, ...checks }));
     results.set(draft.path, result);

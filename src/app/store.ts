@@ -70,11 +70,25 @@ export type DraftInfo = Pick<Draft, 'key' | 'bundleId' | 'path' | 'updatedAt' | 
 /** 화면이 들고 있는 이미지 초안 정보(바이트는 따로 읽음) */
 export type AssetInfo = Pick<DraftAsset, 'key' | 'bundleId' | 'path' | 'updatedAt' | 'deleted' | 'size' | 'type' | 'baseSha256' | 'renamedFrom'>;
 
+/** 오래 걸리는 일의 지금 단계(로드맵 편집기 정책안 18.6). steps가 있으면 그 목록을 단계 목록으로 보입니다. */
+export interface TaskProgress {
+  readonly step: string;
+  readonly done?: number;
+  readonly total?: number;
+  readonly steps?: readonly { readonly step: string; readonly label: string }[];
+}
+
 export interface Task {
   readonly kind: TaskKind;
   readonly label: string;
-  readonly progress: LoadProgress | null;
+  readonly progress: TaskProgress | null;
   readonly cancel: (() => void) | null;
+}
+
+/** runTask가 일에 넘기는 것: 취소 신호와 진행 알리기 */
+export interface TaskContext {
+  readonly signal: AbortSignal;
+  progress(progress: TaskProgress): void;
 }
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'error';
@@ -280,7 +294,7 @@ class AppStore {
     return true;
   }
 
-  private progress(progress: LoadProgress): void {
+  private progress(progress: TaskProgress | LoadProgress): void {
     if (this.state.task) this.set({ task: { ...this.state.task, progress } });
   }
 
@@ -398,12 +412,14 @@ class AppStore {
   }
 
   /** 오래 걸리는 일을 하나씩 돌립니다. 실패하면 알림을 띄우고 null을 돌려줍니다. */
-  async runTask<T>(kind: TaskKind, label: string, run: () => Promise<T>, failPrefix?: string): Promise<T | null> {
-    if (!this.beginTask(kind, label)) return null;
+  async runTask<T>(kind: TaskKind, label: string, run: (context: TaskContext) => Promise<T>, failPrefix?: string, options: { readonly cancellable?: boolean } = {}): Promise<T | null> {
+    const controller = new AbortController();
+    if (!this.beginTask(kind, label, options.cancellable ? () => controller.abort() : null)) return null;
     try {
-      return await run();
+      return await run({ signal: controller.signal, progress: (progress) => this.progress(progress) });
     } catch (error) {
-      this.fail(error, failPrefix);
+      if (controller.signal.aborted) this.toast('info', `취소했습니다: ${label}`);
+      else this.fail(error, failPrefix);
       return null;
     } finally {
       this.endTask();

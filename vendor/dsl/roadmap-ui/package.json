@@ -1,0 +1,20 @@
+{
+  "name": "@dsl/roadmap-ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DataScience 작업 프로세스 라이브러리의 로드맵 노드·엣지 부품(공용 부품, 로드맵 편집기 정책안 24.2)",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@dsl/schema": "workspace:*",
+    "cn": "^0.5.2"
+  },
+  "peerDependencies": {
+    "@xyflow/react": "^13.1.0",
+    "lucide-react": "^1.87.0",
+    "react": "^19.3.1"
+  }
+}

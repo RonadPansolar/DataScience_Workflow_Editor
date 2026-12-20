@@ -1,0 +1,50 @@
+[
+  { "name": "N-1 좌표가 20의 배수가 아님", "ops": [{ "op": "node.set", "id": "du-explore-data", "field": "x", "value": 30 }] },
+  { "name": "N-1 엣지 종류가 틀림", "ops": [{ "op": "edge.set", "id": "s-du-1", "field": "type", "value": "jump" }] },
+  {
+    "name": "N-2 노드 id가 두 번",
+    "ops": [{ "op": "node.add", "node": { "id": "dec-data-ok", "type": "decision", "parent": "phase-ev", "title": "같은 id", "description": "겹치는 id입니다." } }]
+  },
+  {
+    "name": "N-2 엣지 id가 두 번",
+    "ops": [{ "op": "edge.add", "edge": { "id": "s-du-1", "type": "sequence", "from": "dp-select-data", "to": "dp-format-data" } }]
+  },
+  { "name": "E-1 엣지가 없는 노드를 가리킴", "ops": [{ "op": "edge.set", "id": "s-du-2", "field": "to", "value": "du-nowhere" }] },
+  { "name": "N-3 단계 노드가 둘", "ops": [{ "op": "node.add", "node": { "id": "phase-du-copy", "type": "phase", "phase": "du", "title": "데이터 이해 사본" } }] },
+  {
+    "name": "N-3 단계 노드가 없음",
+    "ops": [
+      { "op": "node.remove", "id": "phase-ev" },
+      { "op": "node.set", "id": "ev-evaluate-results", "field": "parent", "value": "phase-de" },
+      { "op": "node.set", "id": "ev-review-process", "field": "parent", "value": "phase-de" },
+      { "op": "node.set", "id": "ev-determine-next-steps", "field": "parent", "value": "phase-de" }
+    ]
+  },
+  { "name": "N-5 페이지 없는 작업 노드", "ops": [{ "op": "node.add", "node": { "id": "du-ghost-task", "type": "task", "parent": "phase-du", "x": 20, "y": 700 } }] },
+  {
+    "name": "N-5 노드 없는 작업 단계 페이지",
+    "ops": [
+      { "op": "node.remove", "id": "ev-review-process" },
+      { "op": "edge.remove", "id": "s-ev-1" },
+      { "op": "edge.remove", "id": "s-ev-2" }
+    ]
+  },
+  { "name": "N-6 작업의 parent가 단계가 아님", "ops": [{ "op": "node.set", "id": "du-explore-data", "field": "parent", "value": "du-describe-data" }] },
+  { "name": "N-7 노드 단계와 페이지 phase가 다름", "ops": [{ "op": "node.set", "id": "de-review-project", "field": "parent", "value": "phase-ev" }] },
+  { "name": "N-8 단계 안 order가 겹침", "ops": [{ "op": "page.set", "id": "du-explore-data", "field": "order", "value": 2 }] },
+  { "name": "G-1 단계 상자 밖", "ops": [{ "op": "node.set", "id": "du-explore-data", "field": "x", "value": 100 }] },
+  {
+    "name": "G-2 노드끼리 겹침",
+    "ops": [
+      { "op": "node.set", "id": "du-explore-data", "field": "x", "value": 20 },
+      { "op": "node.set", "id": "du-explore-data", "field": "y", "value": 100 }
+    ]
+  },
+  {
+    "name": "E-6 sequence만으로 순환",
+    "ops": [{ "op": "edge.add", "edge": { "id": "s-du-back", "type": "sequence", "from": "du-verify-data-quality", "to": "du-describe-data" } }]
+  },
+  { "name": "N-9 판단의 갈래가 하나", "ops": [{ "op": "edge.remove", "id": "b-model-no" }] },
+  { "name": "N-9 판단 갈래에 라벨이 없음", "ops": [{ "op": "edge.set", "id": "b-data-no", "field": "label", "value": null }] },
+  { "name": "E-7 첫 단계에서 닿지 않는 작업", "ops": [{ "op": "edge.remove", "id": "s-dp-2" }] }
+]

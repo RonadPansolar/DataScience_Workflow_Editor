@@ -154,6 +154,48 @@ export async function fetchPullRequestForBranch(repo: RepoRef, branch: string, o
   return { number: latest.number, state: latest.merged_at ? 'merged' : latest.state, url: latest.html_url, title: latest.title };
 }
 
+const openPullsSchema = z.array(
+  z.object({
+    number: z.number().int().positive(),
+    html_url: z.string().startsWith('https://github.com/'),
+    title: z.string(),
+    head: z.object({ ref: z.string() }),
+  }),
+);
+const pullFilesSchema = z.array(z.object({ filename: z.string() }));
+
+export interface OpenPullRequest {
+  readonly number: number;
+  readonly url: string;
+  readonly title: string;
+  readonly branch: string;
+}
+
+/**
+ * 경로 앞부분(prefix)의 파일을 바꾸는 열린 Pull Request(로드맵 잠금 H-4, 로드맵 편집기 정책안 3절 4).
+ * 라벨이 아니라 Pull Request가 바꾸는 파일 목록으로 봅니다(21.3). 같은 묶음을 다시 내보낼 때는 그 브랜치(exceptBranch)를 뺍니다.
+ * API: 열린 Pull Request 목록 1번 + 열린 Pull Request마다 파일 목록 1번.
+ */
+export async function fetchOpenPullRequestsTouching(
+  repo: RepoRef,
+  prefix: string,
+  options: GitHubRequestOptions & { readonly exceptBranch?: string | null } = {},
+): Promise<OpenPullRequest[]> {
+  const url = `${GITHUB_API}/repos/${repoPath(repo)}/pulls?state=open&per_page=100`;
+  const response = await request(url, 'application/vnd.github+json', options, true);
+  const parsed = openPullsSchema.safeParse(await response.json().catch(() => null));
+  if (!parsed.success) throw new EditorError('source.bad-response', 'GitHub의 열린 Pull Request 목록 모양이 예상과 다릅니다.', { details: [url] });
+  const result: OpenPullRequest[] = [];
+  for (const pull of parsed.data) {
+    if (options.exceptBranch && pull.head.ref === options.exceptBranch) continue;
+    const filesUrl = `${GITHUB_API}/repos/${repoPath(repo)}/pulls/${pull.number}/files?per_page=100`;
+    const files = pullFilesSchema.safeParse(await (await request(filesUrl, 'application/vnd.github+json', options, true)).json().catch(() => null));
+    if (!files.success) throw new EditorError('source.bad-response', 'GitHub의 Pull Request 파일 목록 모양이 예상과 다릅니다.', { details: [filesUrl] });
+    if (files.data.some((file) => file.filename.startsWith(prefix))) result.push({ number: pull.number, url: pull.html_url, title: pull.title, branch: pull.head.ref });
+  }
+  return result;
+}
+
 /** 커밋의 파일 목록(재귀 트리)을 읽습니다. API 1번. */
 export async function fetchTree(repo: RepoRef, commit: string, options: GitHubRequestOptions = {}): Promise<TreeEntry[]> {
   const url = `${GITHUB_API}/repos/${repoPath(repo)}/git/trees/${commit}?recursive=1`;

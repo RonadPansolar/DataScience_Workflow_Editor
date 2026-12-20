@@ -134,6 +134,27 @@ jobs:
         working-directory: library
         run: pnpm exec next build
 
+      # 로드맵 묶음(로드맵 편집기 정책안 22.2 "저장소 빌드"·"적용", 22.4의 2·3): 판단 노드와 갈래, 작업 순서 바꾸기를 담은
+      # 반영 zip을 main에서 새로 적용해 같은 검사와 빌드를 돌립니다.
+      - name: 로드맵 표본을 위해 main으로 돌아가기
+        working-directory: library
+        run: |
+          git reset --quiet --hard
+          git clean -fdq -e node_modules -e .next -e out -e .generated
+          git switch --quiet main
+
+      - name: 로드맵 표본 반영 zip 만들기와 적용
+        working-directory: editor
+        run: node tests/library/build-roadmap-sample.ts --repo ../library --zip ../roadmap-bundle.zip
+
+      - name: 로드맵 표본의 라이브러리 검사(pnpm index)
+        working-directory: library
+        run: pnpm index --report .generated/roadmap-check-report.json
+
+      - name: 로드맵 표본의 라이브러리 사이트 빌드
+        working-directory: library
+        run: pnpm exec next build
+
       - name: 결과 요약
         if: always()
         working-directory: library
@@ -153,6 +174,8 @@ jobs:
           name: library-build-${{ github.run_attempt }}
           path: |
             sample-bundle.zip
+            roadmap-bundle.zip
             library/.generated/check-report.json
+            library/.generated/roadmap-check-report.json
           if-no-files-found: ignore
           retention-days: 7

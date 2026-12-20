@@ -12,7 +12,12 @@ import { readCheckReport } from '../core/edit/restore.ts';
 import { rebaseConflicts, recordExport, type RebaseMerge } from '../core/edit/store.ts';
 import { draftKind, type EditBundle } from '../core/edit/types.ts';
 import { describeError, EditorError } from '../core/errors.ts';
-import { fetchPullRequestForBranch, type PullRequestInfo } from '../core/source/github.ts';
+import { fetchOpenPullRequestsTouching, fetchPullRequestForBranch, type PullRequestInfo } from '../core/source/github.ts';
+import { ROADMAP_ROOT } from '../core/bundle/manifest.ts';
+import { appendChangelogRow, CHANGELOG_PATH } from '../core/roadmap/files.ts';
+import { prepareRoadmapExport, ROADMAP_EDITOR_VERSION, touchesRoadmap, type RoadmapPrepared } from '../core/roadmap/prepare.ts';
+import { formatIssue, type OpenRoadmapPullRequest } from '../core/roadmap/rules.ts';
+import { ROADMAP_PATH } from '../core/roadmap/schema.ts';
 import type { SourceBundle } from '../core/source/types.ts';
 import { EDITOR_VERSION } from './build-info.ts';
 import { getSourceFiles, loadMathCheck } from './convert-library.ts';
@@ -51,10 +56,14 @@ export async function deleteUnusedImage(bundle: EditBundle, path: string): Promi
   return ok;
 }
 
-export async function planEditBundle(bundle: EditBundle): Promise<BundlePlan | null> {
+/** 내보내기 전 검사의 결과. 로드맵 묶음이면 판·CHANGELOG·로드맵 검사(로드맵 편집기 정책안 11절, 12절)가 함께 듭니다. */
+export type EditPlan = BundlePlan & { readonly roadmap: RoadmapPrepared | null };
+
+/** 내보내기 전 검사(변환과 규칙 검사, 이미지 검사, 로드맵 검사). 원본 묶음이 없으면 null */
+export async function planEditBundle(bundle: EditBundle, options: { readonly openPullRequests?: readonly OpenRoadmapPullRequest[] | null } = {}): Promise<EditPlan | null> {
   const source = bundleSource(bundle);
   if (!source) return null;
-  const [files, checkMath, drafts, assets, data] = await Promise.all([
+  const [files, checkMath, stored, assets, data] = await Promise.all([
     getSourceFiles(source),
     loadMathCheck(),
     appStore.bundleDrafts(bundle.id),
@@ -62,22 +71,45 @@ export async function planEditBundle(bundle: EditBundle): Promise<BundlePlan | n
     getLibraryData(source),
   ]);
   // Mermaid는 비동기로 읽으므로 변환 전에 검사해 둡니다(B-33). 내려받지 못하면 검사 없이 갑니다.
-  await prepareMermaid(drafts.flatMap((draft) => (draftKind(draft) === 'page' ? mermaidBlocks(draft.source) : []))).catch(() => false);
+  await prepareMermaid(stored.flatMap((draft) => (draftKind(draft) === 'page' ? mermaidBlocks(draft.source) : []))).catch(() => false);
   const today = localDate(new Date());
-  const overlay = buildOverlay({ base: { kb: data.kb, library: files.library, paths: source.files.map((file) => file.path) }, drafts, assets, today, checkMath, checkMermaid });
-  return planBundle({
-    drafts,
-    assets,
-    source,
-    read: (path) => files.read(path) ?? readSourceBytes(source, path),
-    library: overlay.library,
-    today,
-    checkMath,
-    checkMermaid,
-  });
+  const read = (path: string) => files.read(path) ?? readSourceBytes(source, path);
+  const overlay = buildOverlay({ base: { kb: data.kb, library: files.library, paths: source.files.map((file) => file.path) }, drafts: stored, assets, today, checkMath, checkMermaid });
+  let drafts = stored;
+  let roadmap: RoadmapPrepared | null = null;
+  if (touchesRoadmap(stored)) {
+    const text = async (path: string) => {
+      const bytes = await read(path);
+      return bytes ? decodeUtf8(bytes, false) : null;
+    };
+    const baseRoadmap = await text(ROADMAP_PATH);
+    if (baseRoadmap !== null) {
+      roadmap = prepareRoadmapExport({
+        drafts: stored,
+        baseRoadmap,
+        baseChangelog: await text(CHANGELOG_PATH),
+        baseChangelogSha256: source.files.find((file) => file.path === CHANGELOG_PATH)?.sha256 ?? null,
+        kb: overlay.kb,
+        today,
+        summary: bundle.summary,
+        converter: stored.some((draft) => draftKind(draft) === 'page') ? CONVERTER_VERSION : null,
+        ...(options.openPullRequests !== undefined ? { openPullRequests: options.openPullRequests } : {}),
+      });
+      drafts = [...roadmap.drafts];
+    }
+  }
+  const plan = await planBundle({ drafts, assets, source, read, library: overlay.library, today, checkMath, checkMermaid });
+  if (!roadmap) return { ...plan, roadmap: null };
+  const counts = { errors: plan.checks.errors, warnings: plan.checks.warnings, notices: plan.checks.notices };
+  for (const item of roadmap.items) {
+    if (item.level === 'error') counts.errors++;
+    else if (item.level === 'warning') counts.warnings++;
+    else counts.notices++;
+  }
+  return { ...plan, checks: { ...counts, items: [...roadmap.items, ...plan.checks.items].slice(0, 1000) }, roadmap };
 }
 
-export type PlanState = { readonly status: 'loading' } | { readonly status: 'ready'; readonly plan: BundlePlan } | { readonly status: 'error'; readonly message: string };
+export type PlanState = { readonly status: 'loading' } | { readonly status: 'ready'; readonly plan: EditPlan } | { readonly status: 'error'; readonly message: string };
 
 /** 묶음의 초안이 바뀔 때마다 내보내기 전 검사를 다시 합니다. */
 export function useBundlePlan(bundle: EditBundle | null): PlanState | null {
@@ -111,26 +143,48 @@ export function useBundlePlan(bundle: EditBundle | null): PlanState | null {
   return state?.stamp === stamp ? state.value : { status: 'loading' };
 }
 
+/** 내보내기 단계(로드맵 편집기 정책안 18.6, 21.1 "반영"). 로드맵 묶음만 열린 로드맵 Pull Request를 확인합니다. */
+export function exportSteps(roadmap: boolean, applicable: boolean): { step: string; label: string }[] {
+  return [
+    { step: 'plan', label: '내보내기 전 검사' },
+    ...(applicable ? [{ step: 'main', label: '최신 main 확인' }] : []),
+    ...(applicable && roadmap ? [{ step: 'pulls', label: '열린 로드맵 Pull Request 확인(H-4)' }] : []),
+    ...(roadmap ? [{ step: 'version', label: '판과 CHANGELOG 정하기' }] : []),
+    { step: 'write', label: applicable ? '반영 zip 만들기' : '검토용 zip 만들기' },
+    { step: 'verify', label: '만든 zip 다시 읽어 검사' },
+    { step: 'save', label: '내려받기' },
+  ];
+}
+
 /**
- * 반영 zip(applicable) 또는 검토용 zip을 내려받습니다.
- * 반영 zip은 내보내기 직전에 최신 main을 확인하고(로드맵 편집기 정책안 18.1), 만든 zip을 다시 읽어 검사한 뒤 내려받습니다.
+ * 반영 zip(applicable) 또는 검토용 zip을 내려받습니다. 단계 목록과 진행률을 보이고, 내려받기 전까지 취소할 수 있습니다(18.6).
+ * 반영 zip은 내보내기 직전에 최신 main을 확인하고(18.1), 로드맵 묶음은 열린 로드맵 Pull Request를 확인하며(H-4),
+ * 만든 zip을 다시 읽어 검사한 뒤 내려받습니다.
  */
 export async function exportEditBundle(bundleId: string, applicable: boolean): Promise<boolean> {
   const result = await appStore.runTask(
     'bundle-export',
     applicable ? '반영 zip 내보내기' : '검토용 zip 내보내기',
-    async () => {
+    async ({ signal, progress }) => {
       const bundle = appStore.getState().bundles.find((item) => item.id === bundleId);
       if (!bundle) throw new EditorError('store.missing', '그 편집 묶음을 찾지 못했습니다.');
       if (bundle.status === 'merged') throw new EditorError('edit.closed', '이미 main에 합쳐진 편집 묶음입니다. 새 편집 묶음을 만드세요.');
       const source = bundleSource(bundle);
       if (!source) throw new EditorError('edit.blocked', '이 묶음의 기준 원본 묶음이 이 브라우저에 없습니다. 기준 커밋을 다시 불러온 뒤 내보내세요.');
-      const plan = await planEditBundle(bundle);
+      const isRoadmap = touchesRoadmap(await appStore.bundleDrafts(bundle.id));
+      const steps = exportSteps(isRoadmap, applicable);
+      const step = (name: string) => {
+        signal.throwIfAborted();
+        progress({ step: name, steps, done: steps.findIndex((item) => item.step === name), total: steps.length });
+      };
+      step('plan');
+      let plan = await planEditBundle(bundle);
       if (!plan) throw new EditorError('edit.blocked', '기준 원본 묶음을 읽지 못했습니다.');
       let mainNote: string | null = null;
       if (applicable && plan.files.length > 0 && plan.checks.errors === 0) {
+        step('main');
         try {
-          const check = await checkMainForBundle(source, plan.files, { ref: bundle.ref ?? appStore.getState().target.ref });
+          const check = await checkMainForBundle(source, plan.files, { ref: bundle.ref ?? appStore.getState().target.ref, signal });
           if (check.conflicts.length > 0) {
             throw new EditorError(
               'edit.blocked',
@@ -140,13 +194,35 @@ export async function exportEditBundle(bundleId: string, applicable: boolean): P
           }
           if (check.moved) mainNote = `main이 ${check.latest.slice(0, 7)}로 앞서 있지만 이 묶음의 파일은 바뀌지 않았습니다.`;
         } catch (error) {
-          if (error instanceof EditorError && error.code === 'edit.blocked') throw error;
+          if (signal.aborted || (error instanceof EditorError && error.code === 'edit.blocked')) throw error;
           mainNote = `최신 main을 확인하지 못했습니다(${describeError(error).title}). 적용할 때 적용 도구가 충돌을 다시 확인합니다.`;
         }
-      }
-      const written = await exportBundle({ bundle, plan, source, editorVersion: EDITOR_VERSION, applicable });
+        if (plan.roadmap) {
+          step('pulls');
+          let open: readonly OpenRoadmapPullRequest[] | null;
+          try {
+            open = (await fetchOpenPullRequestsTouching(source.repo, ROADMAP_ROOT, { signal, exceptBranch: bundle.branch })).map((pr) => ({ number: pr.number, url: pr.url, title: pr.title }));
+          } catch (error) {
+            if (signal.aborted) throw error;
+            open = null;
+          }
+          step('version');
+          plan = await planEditBundle(bundle, { openPullRequests: open });
+          if (!plan) throw new EditorError('edit.blocked', '기준 원본 묶음을 읽지 못했습니다.');
+          if (plan.checks.errors > 0) {
+            const blocking = plan.roadmap?.issues.filter((issue) => issue.level === 'error').map(formatIssue) ?? [];
+            throw new EditorError('edit.blocked', '로드맵을 바꾸는 다른 Pull Request가 열려 있거나 검사 오류가 있어 반영 zip을 만들지 않았습니다. 앞 Pull Request가 닫힌 뒤 최신 main을 불러와 다시 내보내세요.', {
+              details: blocking.slice(0, 10),
+            });
+          }
+        }
+      } else if (plan.roadmap) step('version');
+      step('write');
+      const written = await exportBundle({ bundle, plan, source, editorVersion: EDITOR_VERSION, applicable, roadmap: plan.roadmap ? { ...plan.roadmap, roadmapEditor: ROADMAP_EDITOR_VERSION } : null });
+      step('verify');
       // 내려받기 전에 만든 zip을 받는 쪽과 같은 검사로 다시 읽습니다.
       await readChangeBundle(written.bytes, EDITOR_VERSION);
+      step('save');
       saveBytes(written.bytes, written.fileName);
       if (written.manifest.applicable) {
         await recordExport(appStore.database, bundle, {
@@ -157,9 +233,11 @@ export async function exportEditBundle(bundleId: string, applicable: boolean): P
         });
         await appStore.reload();
       }
+      progress({ step: 'done', steps, done: steps.length, total: steps.length });
       return { written, mainNote };
     },
     applicable ? '반영 zip을 만들지 못했습니다.' : '검토용 zip을 만들지 못했습니다.',
+    { cancellable: true },
   );
   if (!result) return false;
   const { written, mainNote } = result;
@@ -171,6 +249,29 @@ export async function exportEditBundle(bundleId: string, applicable: boolean): P
     { details: mainNote ? [mainNote] : [] },
   );
   return true;
+}
+
+/**
+ * CHANGELOG 한 줄(로드맵 편집기 정책안 11.2)을 고칩니다. main의 CHANGELOG.md 판 표에 그 줄을 더한 글을 이 묶음의 초안으로 두고,
+ * 내보낼 때 그 줄을 씁니다(판이 바뀌면 같은 글을 새 판 번호로 다시 씀).
+ */
+export async function saveChangelogLine(bundle: EditBundle, version: number, line: string): Promise<boolean> {
+  const source = bundleSource(bundle);
+  if (!source) return false;
+  const files = await getSourceFiles(source);
+  const bytes = files.read(CHANGELOG_PATH) ?? (await readSourceBytes(source, CHANGELOG_PATH));
+  const text = bytes ? appendChangelogRow(decodeUtf8(bytes, false), version, localDate(new Date()), line.trim() || '로드맵 변경') : null;
+  if (text === null) {
+    appStore.toast('error', 'CHANGELOG.md에서 판 표를 찾지 못했습니다. 라이브러리의 CHANGELOG.md 모양을 확인하세요.');
+    return false;
+  }
+  const sha = source.files.find((file) => file.path === CHANGELOG_PATH)?.sha256 ?? null;
+  try {
+    await appStore.saveDraft({ bundleId: bundle.id, path: CHANGELOG_PATH, source: text, baseSha256: sha, isNew: sha === null, kind: 'text' });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** 저장소 검사 보고서(check-report.json, 또는 그것이 든 산출물 zip)를 묶음에 넣습니다(정책 11절, 12.10). */

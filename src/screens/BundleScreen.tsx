@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { EDITOR_VERSION } from '../app/build-info.ts';
-import { deleteUnusedImage, exportEditBundle, findPullRequest, importCheckReport, rebaseWithMerge, useBundlePlan, usePullRequestStatus } from '../app/edit-actions.ts';
+import { deleteUnusedImage, exportEditBundle, findPullRequest, importCheckReport, rebaseWithMerge, saveChangelogLine, useBundlePlan, usePullRequestStatus, type EditPlan } from '../app/edit-actions.ts';
+import { ProgressPanel } from '../components/ProgressPanel.tsx';
+import { formatIssue } from '../core/roadmap/rules.ts';
 import { formatDateTime, shortSha } from '../app/format.ts';
 import { href } from '../app/router.ts';
 import { appStore, useActiveSource, useAppState, type AppState } from '../app/store.ts';
@@ -252,7 +254,7 @@ function RebaseCard({ bundle, state }: { bundle: EditBundle; state: AppState }) 
   );
 }
 
-function ExportCard({ bundle, state, plan }: { bundle: EditBundle; state: AppState; plan: BundlePlan | null }) {
+function ExportCard({ bundle, state, plan }: { bundle: EditBundle; state: AppState; plan: EditPlan | null }) {
   const base = state.sources.find((source) => source.id === bundle.sourceId) ?? null;
   const busy = state.task !== null;
   const common =
@@ -298,6 +300,12 @@ function ExportCard({ bundle, state, plan }: { bundle: EditBundle; state: AppSta
       <p id="export-reason" className="muted mt-2 text-sm" data-testid="export-reason">
         {applicableReason ?? `바뀐 파일 ${plan?.files.length ?? 0}개를 담습니다.`}
       </p>
+      {state.task?.kind === 'bundle-export' ? (
+        <div className="mt-3" data-testid="export-progress">
+          <ProgressPanel task={state.task} onCancel={() => appStore.cancelTask()} />
+        </div>
+      ) : null}
+      {plan?.roadmap ? <RoadmapExportSection bundle={bundle} plan={plan} editable={bundle.status !== 'merged' && !busy} /> : null}
       {bundle.status === 'exported' ? (
         <div className="mt-3 rounded-md border border-slate-200 p-3 text-sm dark:border-slate-700" data-testid="export-next">
           <p className="font-medium">다음 할 일</p>
@@ -311,6 +319,88 @@ function ExportCard({ bundle, state, plan }: { bundle: EditBundle; state: AppSta
         </div>
       ) : null}
     </Card>
+  );
+}
+
+/** 로드맵 묶음의 내보내기 화면(로드맵 편집기 정책안 21.1): 판 변경, CHANGELOG 한 줄, 바뀐 노드·엣지, 경고·알림, 화면이 바뀌는 작업 단계 페이지 */
+function RoadmapExportSection({ bundle, plan, editable }: { bundle: EditBundle; plan: EditPlan; editable: boolean }) {
+  const roadmap = plan.roadmap!;
+  const [line, setLine] = useState<string | null>(null);
+  const shown = line ?? roadmap.changelog ?? roadmap.suggestedChangelog;
+  const bumped = roadmap.to !== roadmap.from;
+  const notable = roadmap.issues.filter((issue) => issue.level !== 'error' && issue.rule !== 'H-7');
+  const pages = roadmap.issues.filter((issue) => issue.rule === 'H-7' && issue.target).map((issue) => issue.target!);
+  return (
+    <section className="mt-4 rounded-md border border-slate-200 p-3 text-sm dark:border-slate-700" aria-labelledby="roadmap-export-title" data-testid="roadmap-export">
+      <h3 id="roadmap-export-title" className="font-semibold">
+        로드맵
+      </h3>
+      <p className="mt-1" data-testid="roadmap-version">
+        판: <strong>v{roadmap.from}</strong>
+        {bumped ? (
+          <>
+            {' '}
+            → <strong>v{roadmap.to}</strong>(판을 올리는 변경이 있음, 정책안 11.1)
+          </>
+        ) : (
+          ' 그대로(판을 올리는 변경이 없음)'
+        )}
+      </p>
+      {bumped ? (
+        <form
+          className="mt-2 flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveChangelogLine(bundle, roadmap.to, shown).then((ok) => {
+              if (ok) {
+                setLine(null);
+                appStore.toast('success', 'CHANGELOG 한 줄을 이 묶음에 저장했습니다.');
+              }
+            });
+          }}
+        >
+          <label className="flex min-w-72 flex-1 flex-col gap-1">
+            <span>
+              CHANGELOG 한 줄 <code className="text-xs">content/roadmap/CHANGELOG.md</code>
+            </span>
+            <input className="input" value={shown} maxLength={400} disabled={!editable} onChange={(event) => setLine(event.target.value)} data-testid="changelog-line" />
+          </label>
+          <button type="submit" className="btn btn-secondary" disabled={!editable || line === null}>
+            한 줄 저장
+          </button>
+          <button type="button" className="btn btn-secondary" disabled={!editable} onClick={() => setLine(roadmap.suggestedChangelog)}>
+            초안 다시 만들기
+          </button>
+        </form>
+      ) : null}
+      {roadmap.changes.length > 0 ? (
+        <details className="mt-2">
+          <summary>바뀐 노드·엣지 {roadmap.changes.length}개</summary>
+          <ul className="mt-1 list-disc pl-5">
+            {roadmap.changes.map((change) => (
+              <li key={`${change.target}:${change.id}`}>
+                <code>{change.id}</code> {change.kind} · {({ add: '추가', remove: '삭제', update: '수정', move: '배치', layout: '손잡이' } as const)[change.action]}
+                {change.fields.length ? ` (${change.fields.join(', ')})` : ''}
+                {change.bumps ? ' · 판 +1' : ''}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      {roadmap.reordered.length > 0 ? <p className="mt-2">작업 순서를 바꾼 단계: {roadmap.reordered.join(', ')}(작업 단계 페이지의 order가 같은 묶음에 들어감)</p> : null}
+      {pages.length > 0 ? (
+        <p className="mt-2" data-testid="roadmap-affected">
+          화면("선행 조건"·"다음 단계")이 바뀌는 작업 단계 페이지(H-7): {pages.map((id) => <code key={id} className="mr-1">{id}</code>)}
+        </p>
+      ) : null}
+      {notable.length > 0 ? (
+        <ul className="mt-2 list-disc pl-5" aria-label="로드맵 경고·알림">
+          {notable.map((issue, i) => (
+            <li key={i}>{formatIssue(issue)}</li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
   );
 }
 
