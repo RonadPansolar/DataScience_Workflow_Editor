@@ -7,6 +7,7 @@ import { descFromFileName, EXT, imageSize, isAnimatedGif, MIME, sanitizeSvg, sni
 // - avif·bmp·tiff·heic → WebP(A-8). 이 브라우저가 읽지 못하면 막고 PNG·JPEG로 바꿔 넣으라고 알립니다.
 // - PNG·JPEG가 400KB를 넘거나 폭이 1600px을 넘으면 WebP로 바꾸고 폭을 1600px 이하로 줄입니다(A-9).
 //   그림(도표·캡처)은 손실 없이, 사진은 손실 압축으로 바꿉니다. 바꾸지 않을 때도 EXIF·위치 정보 같은 메타데이터는 지웁니다.
+// - WebP로 저장하지 못하는 브라우저(Safari)는 같은 축소를 거쳐 PNG(그림)나 JPEG(사진)로 저장하고 알립니다(A-8·A-9, 2026-12-20 결정).
 // - 움직이는 GIF는 그대로 두되 2MB를 넘으면 막습니다(A-10). SVG는 스크립트·바깥 참조를 지웁니다(A-11).
 
 export const MAX_WIDTH = 1600;
@@ -92,6 +93,37 @@ async function toWebp(image: Drawable, photo: boolean): Promise<{ data: Uint8Arr
   return null;
 }
 
+/** WebP로 저장하지 못하는 브라우저에서 같은 축소를 거쳐 PNG나 JPEG로 저장합니다(A-8·A-9). */
+async function toPngOrJpeg(image: Drawable, photo: boolean, jpegSafe: boolean): Promise<{ data: Uint8Array; kind: 'png' | 'jpeg'; width: number; height: number } | null> {
+  const scale = Math.min(1, MAX_WIDTH / image.width);
+  const width = Math.max(1, Math.round(image.width * scale));
+  const height = Math.max(1, Math.round(image.height * scale));
+  const draw = (background: boolean) => {
+    const target = canvasOf(width, height);
+    if (background) {
+      // JPEG는 투명을 담지 못하므로 흰 바탕에 그립니다.
+      target.context.fillStyle = '#ffffff';
+      target.context.fillRect(0, 0, width, height);
+    }
+    target.context.drawImage(image.source, 0, 0, width, height);
+    return target.encode;
+  };
+  const asJpeg = async () => {
+    const encode = draw(!jpegSafe);
+    for (const quality of [0.85, 0.75, 0.6]) {
+      const blob = await encode('image/jpeg', quality);
+      if (!blob || blob.type !== 'image/jpeg') return null;
+      if (blob.size <= ASSET_MAX_BYTES) return { data: new Uint8Array(await blob.arrayBuffer()), kind: 'jpeg' as const, width, height };
+    }
+    return null;
+  };
+  if (!photo) {
+    const blob = await draw(false)('image/png', 1);
+    if (blob && blob.type === 'image/png' && blob.size <= ASSET_MAX_BYTES) return { data: new Uint8Array(await blob.arrayBuffer()), kind: 'png', width, height };
+  }
+  return asJpeg();
+}
+
 function kb(bytes: number): string {
   return `${Math.round(bytes / 1024)}KB`;
 }
@@ -139,13 +171,22 @@ export async function prepareImage(file: Blob & { readonly name?: string }): Pro
       );
       return { data: webp.data, kind: 'webp', ext: 'webp', type: MIME.webp, width: webp.width, height: webp.height, notes, desc };
     }
+    // WebP로 저장하지 못하는 브라우저(Safari): 같은 축소를 거쳐 PNG나 JPEG로 저장하고 알립니다(2026-12-20 결정).
+    const shrunk = size !== null && size.width > MAX_WIDTH;
+    const fallback = await toPngOrJpeg(image, photo, kind === 'jpeg' || kind === 'heic');
+    // 폭을 줄일 필요가 없던 PNG·JPEG는 다시 저장한 것이 더 크면 메타데이터만 지운 원래 파일을 씁니다.
+    if (siteKind && !shrunk && stripped.bytes.byteLength <= ASSET_MAX_BYTES && (!fallback || fallback.data.byteLength >= stripped.bytes.byteLength)) {
+      notes.push('이 브라우저는 WebP로 저장하지 못해 원래 형식으로 둡니다(메타데이터는 지움). Chrome·Edge·Firefox에서 넣으면 WebP로 더 작아집니다.');
+      return { data: stripped.bytes, kind, ext: EXT[kind], type: MIME[kind], width: size?.width ?? null, height: size?.height ?? null, notes, desc };
+    }
+    if (fallback) {
+      notes.push(
+        `이 브라우저는 WebP로 저장하지 못해 ${fallback.kind === 'png' ? 'PNG' : 'JPEG'}로 저장했습니다: ${EXT[kind].toUpperCase()} ${kb(original.byteLength)} → ${kb(fallback.data.byteLength)}${fallback.width < image.width ? `, 폭 ${image.width}px → ${fallback.width}px` : ''}(A-8·A-9). Chrome·Edge·Firefox에서 넣으면 WebP로 더 작아집니다.`,
+      );
+      return { data: fallback.data, kind: fallback.kind, ext: EXT[fallback.kind], type: MIME[fallback.kind], width: fallback.width, height: fallback.height, notes, desc };
+    }
   } finally {
     image.close();
-  }
-  // WebP로 바꾸지 못하는 브라우저(Safari): 사이트가 받는 형식이고 2MB 이하면 메타데이터만 지우고 둡니다.
-  if (siteKind && stripped.bytes.byteLength <= ASSET_MAX_BYTES) {
-    notes.push('이 브라우저는 WebP로 바꾸지 못해 원래 형식으로 둡니다. Chrome·Edge·Firefox에서 넣으면 더 작아집니다.');
-    return { data: stripped.bytes, kind, ext: EXT[kind], type: MIME[kind], width: size?.width ?? null, height: size?.height ?? null, notes, desc };
   }
   throw new EditorError('image.too-large', `이미지를 2MB 이하로 줄이지 못했습니다(${kb(original.byteLength)}). 그림 크기를 줄여 다시 넣으세요.`);
 }

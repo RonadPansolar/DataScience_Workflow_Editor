@@ -205,6 +205,39 @@ test('미리보기 틀은 격리되어 있어 틀 안의 글이 편집기에 닿
   expect(await watcher.problems()).toEqual([]);
 });
 
+test('WebP로 저장하지 못하는 브라우저는 같은 축소를 거쳐 PNG·JPEG로 저장하고 알린다(정책 A-8·A-9, 2026-12-20 결정)', async ({ page }) => {
+  // Safari처럼 캔버스가 WebP를 만들지 못하는 브라우저를 흉내 냅니다(WebP를 달라 해도 PNG를 줌).
+  await page.addInitScript(() => {
+    const toBlob = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
+      toBlob.call(this, callback, type === 'image/webp' ? 'image/png' : type, quality);
+    };
+    if (typeof OffscreenCanvas !== 'undefined') {
+      const convert = OffscreenCanvas.prototype.convertToBlob;
+      OffscreenCanvas.prototype.convertToBlob = function (options) {
+        return convert.call(this, options?.type === 'image/webp' ? { ...options, type: 'image/png' } : options);
+      };
+    }
+  });
+  const watcher = await watchPage(page);
+  await start(page, 'WebP 없는 브라우저 시험', 'no-webp');
+  await page.goto('./#/db?open=data-types&edit=1');
+  const content = page.getByTestId('page-editor-text');
+  await expect(content).toBeVisible();
+  await content.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.getByTestId('image-input').setInputFiles({ name: 'Wide Chart.png', mimeType: 'image/png', buffer: pngBytes(2000, 4) });
+  const imageDialog = page.getByTestId('image-dialog');
+  await expect(imageDialog).toContainText('WebP로 저장하지 못해');
+  await expect(imageDialog).toContainText('폭 2000px → 1600px');
+  await imageDialog.getByTestId('image-alt').fill('넓은 도표');
+  await imageDialog.getByRole('button', { name: '넣기' }).click();
+  await expect(content).toContainText(/!\[\[data-types--wide-chart\.(png|jpg)\|넓은 도표\]\]/);
+  expect(await watcher.problems()).toEqual([]);
+});
+
 test('같은 페이지는 한 탭에서만 고치고, 다른 탭은 "여기서 편집"으로 넘겨받는다(정책 12.3)', async ({ page, context }) => {
   const watcher = await watchPage(page);
   await start(page, '탭 잠금 시험', 'tab-lock');
