@@ -42,6 +42,11 @@ export interface CompareInfo {
   /** main에만 있는(지운) 노드: 자리를 흐린 테두리로 */
   readonly removedNodes: readonly { id: string; title: string; x: number; y: number; width: number; height: number }[];
   readonly removedEdges: readonly string[];
+  /** 작업자 편집 가져오기(24.6)의 아직 받아들이지 않은 제안: 흐린 노드와 점선 */
+  readonly proposals?: {
+    readonly nodes: readonly { readonly id: string; readonly label: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }[];
+    readonly lines: readonly { readonly id: string; readonly label: string; readonly x1: number; readonly y1: number; readonly x2: number; readonly y2: number }[];
+  } | null;
 }
 
 export interface FlowCanvasProps {
@@ -556,6 +561,31 @@ function FlowInner(props: FlowCanvasProps) {
             <span>지움: {node.title}</span>
           </div>
         ))}
+        {compare?.proposals?.nodes.map((node) => (
+          <div
+            key={`proposed-${node.id}`}
+            className="rm-proposed"
+            data-proposal={node.id}
+            style={{ transform: `translate(${node.x}px, ${node.y}px)`, width: node.width, height: node.height }}
+            aria-hidden="true"
+          >
+            <span>{node.label}</span>
+          </div>
+        ))}
+        {compare?.proposals?.lines.length ? (
+          <svg className="rm-proposal-lines" aria-hidden="true">
+            {compare.proposals.lines.map((line) => (
+              <g key={`proposed-line-${line.id}`} data-proposal={line.id}>
+                <line x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} />
+                {line.label ? (
+                  <text x={(line.x1 + line.x2) / 2} y={(line.y1 + line.y2) / 2 - 6}>
+                    {line.label}
+                  </text>
+                ) : null}
+              </g>
+            ))}
+          </svg>
+        ) : null}
       </ViewportPortal>
       {inline && inlineBox ? (
         // 확대 비율과 상관없이 읽고 누를 수 있는 크기로 그립니다(화면 좌표, WCAG 2.5.8).
@@ -723,6 +753,7 @@ export function FlowCanvas(props: FlowCanvasProps) {
       </p>
       <p className="ps-canvas-mode" aria-live="polite">
         {modeText}
+        {props.mode === 'compare' && props.compare?.proposals ? ' · 파란 점선은 작업자 제안(오른쪽 패널에서 받아들임)' : ''}
         {props.flow ? ' · 흐름 보기 중' : ''}
       </p>
       {props.siteView ? (

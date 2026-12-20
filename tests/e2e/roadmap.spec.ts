@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { readChangeBundle } from '../../src/core/bundle/read.ts';
+import { ROADMAP_EDITOR_VERSION } from '../../src/core/roadmap/prepare.ts';
 import { expectNoAxeViolations, watchPage } from './helpers.ts';
 import { createBundle, loadRoadmapLibrary } from './roadmap-helpers.ts';
 
@@ -123,7 +124,7 @@ test('키보드만으로 판단 하나와 갈래 둘을 더하고, 순서를 바
   expect(read.manifest.branch).toMatch(/^roadmap\//);
   expect(read.manifest.labels).toEqual(['roadmap']);
   expect(read.manifest.roadmap).toEqual({ from: 1, to: 2, changelog: '평가 판단 dec-eval-ok와 갈래 2개 추가, 데이터 이해 순서 바꿈' });
-  expect(read.manifest.editor.roadmapEditor).toBe('1.0.0');
+  expect(read.manifest.editor.roadmapEditor).toBe(ROADMAP_EDITOR_VERSION);
   expect(read.manifest.commit.split('\n')[0]).toBe('roadmap: v2 eval-decision');
   expect(read.manifest.files.map((file) => file.path).sort()).toEqual([
     'content/kb/steps/data-understanding/du-describe-data.mdx',

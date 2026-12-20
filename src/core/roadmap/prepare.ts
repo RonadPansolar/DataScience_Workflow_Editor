@@ -11,8 +11,13 @@ import { writeRoadmap } from './write.ts';
 // 판과 CHANGELOG 한 줄을 정하고, 판을 적은 crisp-dm.json과 CHANGELOG.md를 내보낼 초안으로 만들고,
 // 12절 검사(H 규칙 포함)를 돌립니다. 초안을 저장하지는 않습니다(내보낼 때마다 main 기준으로 다시 정함).
 
-/** 로드맵 편집기 판(22.1). 로드맵 묶음을 처음 내보낼 수 있는 판이 1.0.0 */
-export const ROADMAP_EDITOR_VERSION = '1.0.0';
+/**
+ * 로드맵 편집기 판(22.1). 관리자 모드와 작업자 모드(라이브러리 사이트)가 한 번호를 쓰므로 공용 부품의 값을 씁니다(24.7).
+ * 1.0.0은 로드맵 묶음을 처음 내보낼 수 있는 판, 1.1.0은 작업자 모드와 작업자 편집 가져오기(구축 5-4)
+ */
+import { ROADMAP_EDITOR_VERSION } from '@dsl/schema/roadmap-edit-format';
+
+export { ROADMAP_EDITOR_VERSION };
 
 export interface RoadmapPrepareInput {
   readonly drafts: readonly Draft[];
