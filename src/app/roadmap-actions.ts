@@ -66,7 +66,7 @@ export function useRoadmapWorkspace(workspace: Workspace | null, base: RoadmapFi
 export function editBlockReason(workspace: Workspace | null, roadmap: RoadmapWorkspace | null): string | null {
   if (!workspace) return '라이브러리를 불러오는 중입니다.';
   if (!roadmap) return '불러온 라이브러리에 로드맵이 없습니다.';
-  if (!workspace.bundle) return '편집 묶음이 없습니다. 오른쪽 패널에서 편집 묶음을 만들면 고칠 수 있습니다.';
+  if (!workspace.bundle) return '편집 묶음이 없습니다. 파일 → 편집 묶음 열기(편집 묶음 화면)에서 묶음을 만들면 고칠 수 있습니다.';
   if (!roadmap.file) return '로드맵 초안을 읽지 못했습니다. 편집 묶음 화면에서 로드맵 초안을 버리고 다시 고치세요.';
   return null;
 }

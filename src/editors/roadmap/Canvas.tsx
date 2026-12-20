@@ -53,6 +53,8 @@ export function nodeNameParts(node: ViewNode, phaseTitle: string | null, problem
 }
 
 interface CanvasProps {
+  /** 고른 노드가 있어 화살표가 노드를 옮기는지(정책안 16.1). 아니면 화살표는 화면을 옮깁니다. */
+  readonly arrowsMoveSelection?: boolean;
   readonly view: RoadmapView | null;
   /** 로드맵이 없을 때 가운데에 보일 안내 */
   readonly empty: ReactNode;
@@ -180,7 +182,7 @@ export function RoadmapCanvas(props: CanvasProps) {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || props.arrowsMoveSelection) return;
     const element = containerRef.current;
     if (!element) return;
     const step = event.shiftKey ? 0.5 : 0.1;

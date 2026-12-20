@@ -104,8 +104,8 @@ test('로드맵 편집기: 캔버스, 메뉴 막대, 도구 상자, 패널, 명�
   await expect(editor.locator('[data-node="phase-bu"]')).toHaveAccessibleName(/^단계 1\. 비즈니스 이해 ?, 작업 1개/);
   await expectNoAxeViolations(page);
 
-  // 문제: 페이지가 없는 작업 하나
-  await expect(editor.getByRole('button', { name: '문제 1 목록 보기' })).toBeVisible();
+  // 문제: 시험용 로드맵은 단계가 둘뿐(N-3 네 개)이고 페이지가 없는 작업이 하나(N-5). 편집기 검사는 정책안 12.4 전부
+  await expect(editor.getByRole('button', { name: '문제 5 목록 보기' })).toBeVisible();
   const bottom = editor.getByRole('region', { name: '아래 패널' });
   await expect(bottom).toContainText('bu-goal');
   await bottom.getByRole('button', { name: '보기' }).click();
@@ -138,11 +138,10 @@ test('로드맵 편집기: 캔버스, 메뉴 막대, 도구 상자, 패널, 명�
   await expect(editor.getByRole('menu')).toHaveCount(0);
   await expect(editor.getByRole('menuitem', { name: '도구', exact: true })).toBeFocused();
 
-  // 도구 상자: 쓸 수 없는 도구는 까닭을 알려 줍니다.
+  // 도구 상자: 지금 쓸 수 없는 일은 까닭을 알려 줍니다(편집 묶음이 없으면 고칠 수 없음).
   const toolbox = editor.getByRole('toolbar', { name: '도구 상자' });
-  // aria-disabled 단추도 누를 수 있어야 까닭을 알 수 있습니다(Playwright는 기본으로 누르지 않음).
   await toolbox.getByRole('button', { name: '판단 더하기' }).click({ force: true });
-  await expect(page.getByRole('region', { name: '알림' })).toContainText('판단 더하기: 로드맵 편집은 5단계에서 더해집니다');
+  await expect(page.getByRole('region', { name: '알림' })).toContainText('판단 더하기: 편집 묶음이 없습니다');
   await toolbox.getByRole('button', { name: '선택', exact: true }).hover();
   await expect(page.getByRole('tooltip').filter({ hasText: '노드와 엣지를 눌러 고릅니다' })).toBeVisible();
 

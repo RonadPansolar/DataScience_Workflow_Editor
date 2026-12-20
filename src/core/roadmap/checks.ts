@@ -3,7 +3,7 @@ import type { RoadmapFile } from './schema.ts';
 // 불러온 로드맵을 읽기만 하고 하는 검사입니다. 라이브러리 저장소 검사(pnpm index) 가운데
 // 화면에서 바로 알 수 있는 몇 가지만 같은 문장으로 보입니다. 전체 규칙(N-1~Q-12)은 5단계에서 더합니다.
 
-export type ProblemLevel = 'error' | 'warning';
+export type ProblemLevel = 'error' | 'warning' | 'notice';
 
 export interface RoadmapProblem {
   readonly level: ProblemLevel;

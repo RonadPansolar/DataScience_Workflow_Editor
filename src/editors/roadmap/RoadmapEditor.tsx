@@ -5,7 +5,15 @@ import { useLibraryData } from '../../app/library-data.ts';
 import { href, navigate } from '../../app/router.ts';
 import { appStore, useActiveSource, useAppState } from '../../app/store.ts';
 import { useSaveStatus } from '../../app/use-save-status.ts';
+import { editBlockReason, editRoadmap, reorderRoadmap, saveRoadmapText, useRoadmapWorkspace } from '../../app/roadmap-actions.ts';
+import { readSourceBytes, useWorkspace } from '../../app/workspace.ts';
+import { decodeUtf8 } from '../../core/bytes.ts';
+import { decideVersion, roadmapChanges } from '../../core/roadmap/changes.ts';
+import { addDecision, addDeliverable, addEdge, clearLayout, moveNode, removeEdge, removeNode, reverseEdge, tasksOf, updateEdge, updateNode } from '../../core/roadmap/edit.ts';
+import { formatIssue } from '../../core/roadmap/rules.ts';
+import { ROADMAP_PATH, type RoadmapFile } from '../../core/roadmap/schema.ts';
 import { flowFrom, type RoadmapView } from '../../core/roadmap/view.ts';
+import { DeleteDialog, EdgeDialog, NodeDialog, ReorderDialog, type EdgeDraft, type NodeDraft } from './EditDialogs.tsx';
 import { cmd, isEnabled, menuLabel, SEPARATOR, type Command, type MenuDef } from '../shared/commands.ts';
 import { CommandPalette, commandItems } from '../shared/CommandPalette.tsx';
 import { isTypingTarget, matchesKeys } from '../shared/keys.ts';
@@ -15,10 +23,10 @@ import { usePersistentState } from '../shared/use-persistent-state.ts';
 import { RoadmapCanvas, type ViewMode, type Viewport } from './Canvas.tsx';
 import { OptionsBar, Toolbox } from './chrome.tsx';
 import { BottomPanel, LeftPanel, RightPanel } from './panels.tsx';
-import { clampZoom, nextZoom, STAGE5_REASON, TOOLS, type ToolId } from './tools.ts';
+import { clampZoom, nextZoom, TOOLS, type ToolId } from './tools.ts';
 
 // 로드맵 편집기(정책안 14~17절). 화면은 포토샵처럼 메뉴 막대, 옵션 막대, 왼쪽 도구 상자,
-// 가운데 캔버스, 옆과 아래의 패널, 상태 표시줄로 나뉩니다. 이 판은 불러온 로드맵을 읽기 전용으로 봅니다.
+// 가운데 캔버스, 옆과 아래의 패널, 상태 표시줄로 나뉩니다. 편집 묶음이 있으면 로드맵을 고쳐 그 묶음의 초안으로 저장합니다(5-3).
 
 type Region = 'canvas' | 'left' | 'right' | 'bottom' | 'toolbox' | 'topbar' | 'help';
 
@@ -69,8 +77,34 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   const appState = useAppState();
   const active = useActiveSource();
   const data = useLibraryData(active);
-  const view: RoadmapView | null = data.status === 'ready' ? (data.data.roadmap?.view ?? null) : null;
-  const problems = useMemo(() => (data.status === 'ready' ? (data.data.roadmap?.problems ?? []) : []), [data]);
+  const libraryKb = data.status === 'ready' ? data.data.kb : null;
+  const workspace = useWorkspace(active, libraryKb);
+  const baseFile = data.status === 'ready' ? (data.data.roadmap?.file ?? null) : null;
+  // main의 crisp-dm.json 글(쓰기 규칙의 기준, 21.2). 원본 묶음마다 한 번 읽습니다.
+  const [baseText, setBaseText] = useState<{ id: string; text: string | null } | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    void readSourceBytes(active, ROADMAP_PATH).then((bytes) => {
+      if (!cancelled) setBaseText({ id: active.id, text: bytes ? decodeUtf8(bytes, false) : null });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [active]);
+  const roadmap = useRoadmapWorkspace(workspace, baseFile, baseText && active && baseText.id === active.id ? baseText.text : null);
+  const view: RoadmapView | null = roadmap?.view ?? (data.status === 'ready' ? (data.data.roadmap?.view ?? null) : null);
+  const problems = useMemo(
+    () =>
+      roadmap
+        ? roadmap.issues.map((issue) => ({ level: issue.level, message: formatIssue(issue), target: issue.target }))
+        : data.status === 'ready'
+          ? (data.data.roadmap?.problems ?? [])
+          : [],
+    [roadmap, data],
+  );
+  const bundle = workspace?.bundle ?? null;
+  const planned = useMemo(() => (roadmap?.file ? decideVersion(roadmap.base, roadmapChanges(roadmap.base, roadmap.file)) : null), [roadmap]);
 
   const [tool, setTool] = useState<ToolId>('select');
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -93,6 +127,19 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   const theme: WorkspaceTheme = THEMES.includes(layout.theme) ? layout.theme : 'dark';
   const light = theme === 'light' || (theme === 'system' && !systemDark);
   const saveStatus = useSaveStatus();
+  // 되돌리기 기록(16.6): 편집 묶음마다 100번. 로드맵 글과, 순서를 바꿨으면 그 단계의 작업 순서를 남깁니다.
+  type Snapshot = { readonly text: string; readonly orders: Readonly<Record<string, readonly string[]>> };
+  type HistoryEntry = { readonly label: string; readonly before: Snapshot; readonly after: Snapshot };
+  const [history, setHistory] = useState<{ bundleId: string | null; past: HistoryEntry[]; future: HistoryEntry[] }>({ bundleId: null, past: [], future: [] });
+  const past = history.bundleId === (bundle?.id ?? null) ? history.past : [];
+  const future = history.bundleId === (bundle?.id ?? null) ? history.future : [];
+  const [dialog, setDialog] = useState<
+    | null
+    | { readonly kind: 'node'; readonly draft: NodeDraft }
+    | { readonly kind: 'edge'; readonly draft: EdgeDraft }
+    | { readonly kind: 'reorder'; readonly phaseId: string; readonly ordered: readonly string[] }
+    | { readonly kind: 'delete'; readonly items: readonly string[]; readonly ids: readonly string[] }
+  >(null);
 
 
   const toolDef = TOOLS.find((candidate) => candidate.id === tool) ?? TOOLS[0]!;
@@ -259,6 +306,155 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     setBottomTab('problems');
   };
 
+  // ---------- 편집(관리자 모드, 정책안 16절) ----------
+  const editReason = mode !== 'edit' ? '편집 모드에서 고칩니다(Ctrl/⌘+Alt+1).' : editBlockReason(workspace, roadmap);
+  const file: RoadmapFile | null = roadmap?.file ?? null;
+  const orderOf = (id: string) => roadmap?.kb.byId.get(id)?.order ?? null;
+  const titleOf = (id: string) => view?.nodes.find((node) => node.id === id)?.title ?? id;
+  const phaseIdOf = (id: string): string | null => {
+    const node = file?.nodes.find((item) => item.id === id);
+    if (!node) return null;
+    if (node.type === 'phase') return node.id;
+    if (node.type === 'task' || node.type === 'decision') return node.parent;
+    return file?.nodes.find((item) => item.type === 'phase' && item.phase === 'de')?.id ?? null;
+  };
+  const snapshot = (orders: Readonly<Record<string, readonly string[]>> = {}): Snapshot => ({ text: roadmap?.text ?? '', orders });
+  const record = (label: string, before: Snapshot, after: Snapshot) => {
+    const id = bundle?.id ?? null;
+    setHistory((current) => ({ bundleId: id, past: [...(current.bundleId === id ? current.past : []), { label, before, after }].slice(-100), future: [] }));
+    announce(`${label}: 저장했습니다`);
+  };
+  const runEdit = async (label: string, op: (current: RoadmapFile) => RoadmapFile): Promise<boolean> => {
+    if (editReason) {
+      onDisabled(label, editReason);
+      return false;
+    }
+    const before = snapshot();
+    const saved = await editRoadmap(workspace, roadmap, label, op);
+    if (saved === null) return false;
+    if (saved !== before.text) record(label, before, { text: saved, orders: {} });
+    return true;
+  };
+  const restore = async (target: Snapshot) => {
+    if (!workspace || !roadmap) return;
+    for (const [phaseId, ordered] of Object.entries(target.orders)) await reorderRoadmap(workspace, roadmap, phaseId, ordered, false);
+    await saveRoadmapText(workspace, roadmap, target.text, '되돌리기');
+  };
+  const undo = async () => {
+    const entry = past.at(-1);
+    if (!entry) return;
+    await restore(entry.before);
+    setHistory({ bundleId: bundle?.id ?? null, past: past.slice(0, -1), future: [...future, entry] });
+    announce(`되돌림: ${entry.label}`);
+  };
+  const redo = async () => {
+    const entry = future.at(-1);
+    if (!entry) return;
+    await restore(entry.after);
+    setHistory({ bundleId: bundle?.id ?? null, past: [...past, entry], future: future.slice(0, -1) });
+    announce(`다시 함: ${entry.label}`);
+  };
+  const movable = mode === 'edit' && !editReason && selectedNodes.length > 0 && selectedEdges.length === 0;
+  const moveSelection = (dx: number, dy: number) => {
+    if (!file || !view) return;
+    const label = '노드 옮기기';
+    void runEdit(label, (current) => {
+      let next = current;
+      for (const node of selectedNodes) {
+        const parentId = node.type === 'task' || node.type === 'decision' ? node.parent : null;
+        const parent = parentId ? view.nodes.find((item) => item.id === parentId) : null;
+        const x = node.x - (parent?.x ?? 0) + dx;
+        const y = node.y - (parent?.y ?? 0) + dy;
+        next = moveNode(next, node.id, x, y);
+      }
+      return next;
+    });
+  };
+  const singleNode = selectedNodes.length === 1 && selection.size === 1 ? selectedNodes[0]! : null;
+  const deleteTargets = () => {
+    if (!file) return;
+    const ids = [...selection];
+    const locked = ids.filter((id) => file.nodes.some((node) => node.id === id && (node.type === 'phase' || node.type === 'task')));
+    if (locked.length > 0) {
+      onDisabled('지우기', `단계·작업 노드(${locked.join(', ')})는 지울 수 없습니다(구조 잠금, 정책안 2.3). 판단·최종 산출물·엣지만 지웁니다.`);
+      return;
+    }
+    const items: string[] = [];
+    let next = file;
+    for (const id of ids) {
+      if (next.nodes.some((node) => node.id === id)) {
+        const result = removeNode(next, id);
+        next = result.file;
+        items.push(`노드 ${id}를 지웁니다${result.removedEdges.length ? `(닿은 엣지 ${result.removedEdges.join(', ')}도 함께)` : ''}.`);
+      } else if (next.edges.some((edge) => edge.id === id)) {
+        next = removeEdge(next, id);
+        items.push(`엣지 ${id}를 지웁니다.`);
+      }
+    }
+    const baseFlow = ids.filter((id) => /^[spdb]-/.test(id) && roadmap?.base.edges.some((edge) => edge.id === id));
+    if (baseFlow.length > 0) items.push(`기본 흐름 엣지(${baseFlow.join(', ')})입니다(정책안 5.3). 닿지 않게 되는 작업은 문제 목록의 E-7로 보입니다.`);
+    if (items.length === 0) return;
+    if (baseFlow.length > 0 || items.some((item) => item.includes('닿은 엣지'))) setDialog({ kind: 'delete', items, ids });
+    else void runEdit('지우기', () => next).then((ok) => ok && setSelection(new Set()));
+  };
+  const reorder = (direction: -1 | 1) => {
+    const focused = focusedNode();
+    const target = view?.nodes.find((node) => node.id === (focused ?? singleNode?.id));
+    if (!file || !target || target.type !== 'task') return onDisabled('작업 순서 바꾸기', '작업 노드에 포커스를 두거나 작업 노드를 하나 고르세요.');
+    const phaseId = target.parent!;
+    const ordered = tasksOf(file, phaseId, orderOf);
+    const at = ordered.indexOf(target.id);
+    const to = at + direction;
+    if (to < 0 || to >= ordered.length) {
+      onDisabled('작업 순서 바꾸기', direction < 0 ? '이미 그 단계의 첫 작업입니다.' : '이미 그 단계의 마지막 작업입니다.');
+      return;
+    }
+    const next = [...ordered];
+    next.splice(at, 1);
+    next.splice(to, 0, target.id);
+    setDialog({ kind: 'reorder', phaseId, ordered: next });
+  };
+  /** 키보드 포커스가 있는 노드(정책안 16.3: 노드에 포커스를 두고 E를 누르면 그 노드가 출발) */
+  const focusedNode = (): string | null => {
+    const element = document.activeElement instanceof HTMLElement ? document.activeElement.closest('[data-node]') : null;
+    return element?.getAttribute('data-node') ?? null;
+  };
+  const openNode = (mode: NodeDraft['mode']) => {
+    if (editReason) return onDisabled(mode === 'add-deliverable' ? '최종 산출물 더하기' : '판단 더하기', editReason);
+    const focused = focusedNode();
+    const parent = [...(focused ? [focused] : []), ...selection].map(phaseIdOf).find((id): id is string => Boolean(id));
+    setDialog({ kind: 'node', draft: { mode, id: null, ...(parent ? { parent } : {}) } });
+  };
+  const openConnect = () => {
+    if (editReason) return onDisabled('엣지 잇기', editReason);
+    const from = focusedNode() ?? singleNode?.id ?? null;
+    setDialog({ kind: 'edge', draft: { id: null, ...(from && file?.nodes.some((node) => node.id === from) ? { from } : {}) } });
+  };
+  const rename = () => {
+    if (editReason) return onDisabled('바로 고치기', editReason);
+    const id = [...selection][0];
+    if (!id || selection.size !== 1) return onDisabled('바로 고치기', '노드나 엣지를 하나 고르세요.');
+    const node = file?.nodes.find((item) => item.id === id);
+    if (node?.type === 'task') return onDisabled('바로 고치기', '작업의 제목·설명은 작업 단계 페이지에서 고칩니다. 노드 → 데이터베이스 편집기에서 열기를 쓰세요.');
+    if (node) setDialog({ kind: 'node', draft: { mode: 'edit', id } });
+    else setDialog({ kind: 'edge', draft: { id } });
+  };
+  const autoLayoutReason = editReason ?? (selection.size === 0 ? null : null);
+  const autoLayout = () => {
+    if (editReason) return onDisabled('자동 배치', editReason);
+    const phases = [...new Set([...selection].map(phaseIdOf).filter((id): id is string => Boolean(id)))];
+    if (phases.length === 0) {
+      void runEdit('전체 자동 배치', (current) => {
+        let next = current;
+        for (const node of current.nodes) if (node.type === 'phase') next = clearLayout(next, node.id);
+        for (const node of current.nodes) if (node.type === 'deliverable') next = clearLayout(next, node.id);
+        return next;
+      });
+      return;
+    }
+    void runEdit('이 단계 자동 배치', (current) => phases.reduce((next, id) => clearLayout(next, id), current));
+  };
+
   const commands: Command[] = [
     // 파일
     { id: 'file.home', group: '파일', label: '첫 화면으로', run: () => navigate('/') },
@@ -271,16 +467,18 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       disabledReason: active ? (appState.online ? null : '인터넷이 끊겨 있습니다.') : '불러온 라이브러리가 없습니다.',
       run: () => void appStore.checkLatestMain(),
     },
-    { id: 'file.openBundle', group: '파일', label: '편집 묶음 열기…', disabledReason: '편집 묶음은 3단계에서 더해집니다.', run: () => undefined },
-    { id: 'file.export', group: '파일', label: '반영 zip 내보내기…', disabledReason: '반영 zip은 3단계에서 더해집니다.', run: () => undefined },
+    { id: 'file.openBundle', group: '파일', label: '편집 묶음 열기…', run: () => navigate('/bundle') },
+    { id: 'file.export', group: '파일', label: '반영 zip 내보내기…', description: '편집 묶음 화면에서 판·CHANGELOG 한 줄·바뀐 파일을 보고 내보냅니다(정책안 21.1).', disabledReason: bundle ? null : '편집 묶음이 없습니다.', run: () => navigate('/bundle') },
     { id: 'file.archive', group: '파일', label: '작업 보관 파일 내보내기', disabledReason: appState.ready ? null : '원문 보관소를 여는 중입니다.', run: () => void appStore.exportArchive() },
     // 편집
-    { id: 'edit.undo', group: '편집', label: '되돌리기', keys: 'Mod+Z', disabledReason: STAGE5_REASON, run: () => undefined },
-    { id: 'edit.redo', group: '편집', label: '다시 하기', keys: 'Mod+Shift+Z', disabledReason: STAGE5_REASON, run: () => undefined },
-    { id: 'edit.cut', group: '편집', label: '잘라내기', keys: 'Mod+X', keyScope: 'canvas', disabledReason: STAGE5_REASON, run: () => undefined },
-    { id: 'edit.copy', group: '편집', label: '복사', keys: 'Mod+C', keyScope: 'canvas', disabledReason: STAGE5_REASON, run: () => undefined },
-    { id: 'edit.paste', group: '편집', label: '붙여넣기', keys: 'Mod+V', keyScope: 'canvas', disabledReason: STAGE5_REASON, run: () => undefined },
-    { id: 'edit.delete', group: '편집', label: '지우기', keys: 'Delete', keyScope: 'canvas', disabledReason: STAGE5_REASON, run: () => undefined },
+    { id: 'edit.undo', group: '편집', label: '되돌리기', keys: 'Mod+Z', disabledReason: past.length ? null : '되돌릴 것이 없습니다.', run: () => void undo() },
+    { id: 'edit.redo', group: '편집', label: '다시 하기', keys: 'Mod+Shift+Z', disabledReason: future.length ? null : '다시 할 것이 없습니다.', run: () => void redo() },
+    { id: 'edit.redoAlt', group: '편집', label: '다시 하기(Ctrl+Y)', keys: 'Ctrl+Y', disabledReason: future.length ? null : '다시 할 것이 없습니다.', run: () => void redo() },
+    { id: 'edit.cut', group: '편집', label: '잘라내기', keys: 'Mod+X', keyScope: 'canvas', disabledReason: '복사·붙여넣기는 7단계에서 더해집니다.', run: () => undefined },
+    { id: 'edit.copy', group: '편집', label: '복사', keys: 'Mod+C', keyScope: 'canvas', disabledReason: '복사·붙여넣기는 7단계에서 더해집니다.', run: () => undefined },
+    { id: 'edit.paste', group: '편집', label: '붙여넣기', keys: 'Mod+V', keyScope: 'canvas', disabledReason: '복사·붙여넣기는 7단계에서 더해집니다.', run: () => undefined },
+    { id: 'edit.delete', group: '편집', label: '지우기', keys: 'Delete', keyScope: 'canvas', disabledReason: editReason ?? (selection.size ? null : '고른 것이 없습니다.'), run: deleteTargets },
+    { id: 'edit.deleteAlt', group: '편집', label: '지우기(Backspace)', keys: 'Backspace', keyScope: 'canvas', disabledReason: editReason ?? (selection.size ? null : '고른 것이 없습니다.'), run: deleteTargets },
     {
       id: 'edit.selectAll',
       group: '편집',
@@ -291,11 +489,11 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       run: () => setSelection(new Set(view?.nodes.map((node) => node.id) ?? [])),
     },
     { id: 'edit.deselect', group: '편집', label: '고르기 풀기', keys: 'Escape', keyScope: 'canvas', run: () => (flowStart ? setFlowStart(null) : selection.size ? setSelection(new Set()) : regionElement('canvas')?.focus()) },
-    { id: 'edit.rename', group: '편집', label: '바로 고치기', keys: 'F2', keyScope: 'canvas', disabledReason: STAGE5_REASON, run: () => undefined },
+    { id: 'edit.rename', group: '편집', label: '바로 고치기', keys: 'F2', keyScope: 'canvas', disabledReason: editReason ?? (selection.size === 1 ? null : '노드나 엣지를 하나 고르세요.'), run: rename },
     // 보기
     { id: 'view.edit', group: '보기', label: '편집 모드', keys: 'Mod+Alt+1', checked: mode === 'edit', radio: true, run: () => setMode('edit') },
     { id: 'view.preview', group: '보기', label: '미리보기 모드', keys: 'Mod+Alt+2', checked: mode === 'preview', radio: true, run: () => setMode('preview') },
-    { id: 'view.compare', group: '보기', label: '비교 모드', keys: 'Mod+Alt+3', checked: mode === 'compare', radio: true, disabledReason: '편집 묶음이 없어 견줄 것이 없습니다(5단계).', run: () => setMode('compare') },
+    { id: 'view.compare', group: '보기', label: '비교 모드', keys: 'Mod+Alt+3', checked: mode === 'compare', radio: true, disabledReason: 'main과 초안을 나란히 보는 비교 모드는 React Flow 캔버스와 함께 더해집니다(5단계 다음 Pull Request).', run: () => setMode('compare') },
     { id: 'view.toggle', group: '보기', label: '편집과 미리보기 바꾸기', keys: 'Mod+E', run: () => setMode(mode === 'edit' ? 'preview' : 'edit') },
     { id: 'view.zoomIn', group: '보기', label: '확대', keys: '=', keyScope: 'canvas', disabledReason: noRoadmap, run: () => zoomBy(1) },
     { id: 'view.zoomOut', group: '보기', label: '축소', keys: '-', keyScope: 'canvas', disabledReason: noRoadmap, run: () => zoomBy(-1) },
@@ -344,14 +542,62 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         radio: true,
         disabledReason: definition.disabledReason,
         run: () => {
+          if (definition.id === 'decision') return openNode('add-decision');
+          if (definition.id === 'deliverable') return openNode('add-deliverable');
+          if (definition.id === 'connect') return openConnect();
           setTool(definition.id);
           if (definition.id !== 'flow') setFlowStart(null);
         },
       }),
     ),
-    { id: 'tool.autoLayout', group: '배치', label: '자동 배치', keys: 'Shift+L', keyScope: 'canvas', disabledReason: STAGE5_REASON, run: () => undefined },
-    { id: 'layout.reset', group: '배치', label: '기본 배치로 되돌리기', disabledReason: STAGE5_REASON, run: () => undefined },
-    { id: 'layout.fitPhase', group: '배치', label: '단계 상자 크기 맞추기', disabledReason: STAGE5_REASON, run: () => undefined },
+    { id: 'tool.autoLayout', group: '배치', label: '자동 배치', description: '고른 노드가 있는 단계의 좌표를 지워 기본 배치로 돌립니다. 고른 것이 없으면 전체(정책안 6.2).', keys: 'Shift+L', keyScope: 'canvas', disabledReason: editReason, run: autoLayout },
+    {
+      id: 'layout.reset',
+      group: '배치',
+      label: '기본 배치로 되돌리기',
+      description: '모든 노드의 좌표와 단계 상자 크기를 지웁니다.',
+      disabledReason: editReason,
+      run: () =>
+        void runEdit('기본 배치로 되돌리기', (current) => ({
+          ...current,
+          nodes: current.nodes.map((node) => {
+            const { x: _x, y: _y, ...rest } = node as typeof node & { width?: number; height?: number };
+            if (rest.type === 'phase') {
+              const { width: _w, height: _h, ...phase } = rest as typeof rest & { width?: number; height?: number };
+              return phase as typeof node;
+            }
+            return rest as typeof node;
+          }),
+        })),
+    },
+    {
+      id: 'layout.fitPhase',
+      group: '배치',
+      label: '단계 상자 크기 맞추기',
+      description: '고른 단계 상자의 폭·높이를 지워 기본 크기로 돌립니다(높이는 자동으로 늘어남).',
+      disabledReason: editReason ?? (singleNode?.type === 'phase' ? null : '단계 노드를 하나 고르세요.'),
+      run: () =>
+        singleNode &&
+        void runEdit('단계 상자 크기 맞추기', (current) => ({
+          ...current,
+          nodes: current.nodes.map((node) => {
+            if (node.id !== singleNode.id || node.type !== 'phase') return node;
+            const { width: _w, height: _h, ...rest } = node;
+            return rest;
+          }),
+        })),
+    },
+    { id: 'node.addDecision', group: '노드', label: '판단 더하기…', disabledReason: editReason, run: () => openNode('add-decision') },
+    { id: 'node.addDeliverable', group: '노드', label: '최종 산출물 더하기…', disabledReason: editReason, run: () => openNode('add-deliverable') },
+    { id: 'edge.add', group: '엣지', label: '엣지 잇기…', disabledReason: editReason, run: openConnect },
+    { id: 'node.moveLeft', group: '노드', label: '왼쪽으로 20px 옮기기', keys: 'ArrowLeft', keyScope: 'canvas', disabledReason: movable ? null : '고른 노드가 없습니다.', run: () => moveSelection(-20, 0) },
+    { id: 'node.moveRight', group: '노드', label: '오른쪽으로 20px 옮기기', keys: 'ArrowRight', keyScope: 'canvas', disabledReason: movable ? null : '고른 노드가 없습니다.', run: () => moveSelection(20, 0) },
+    { id: 'node.moveUp', group: '노드', label: '위로 20px 옮기기', keys: 'ArrowUp', keyScope: 'canvas', disabledReason: movable ? null : '고른 노드가 없습니다.', run: () => moveSelection(0, -20) },
+    { id: 'node.moveDown', group: '노드', label: '아래로 20px 옮기기', keys: 'ArrowDown', keyScope: 'canvas', disabledReason: movable ? null : '고른 노드가 없습니다.', run: () => moveSelection(0, 20) },
+    { id: 'node.moveLeftFar', group: '노드', label: '왼쪽으로 100px 옮기기', keys: 'Shift+ArrowLeft', keyScope: 'canvas', disabledReason: movable ? null : '고른 노드가 없습니다.', run: () => moveSelection(-100, 0) },
+    { id: 'node.moveRightFar', group: '노드', label: '오른쪽으로 100px 옮기기', keys: 'Shift+ArrowRight', keyScope: 'canvas', disabledReason: movable ? null : '고른 노드가 없습니다.', run: () => moveSelection(100, 0) },
+    { id: 'node.moveUpFar', group: '노드', label: '위로 100px 옮기기', keys: 'Shift+ArrowUp', keyScope: 'canvas', disabledReason: movable ? null : '고른 노드가 없습니다.', run: () => moveSelection(0, -100) },
+    { id: 'node.moveDownFar', group: '노드', label: '아래로 100px 옮기기', keys: 'Shift+ArrowDown', keyScope: 'canvas', disabledReason: movable ? null : '고른 노드가 없습니다.', run: () => moveSelection(0, 100) },
     // 노드·엣지
     {
       id: 'node.props',
@@ -370,11 +616,17 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       disabledReason: singleTaskOrPhase ? null : '짝 페이지가 있는 작업이나 단계 노드를 하나 고르세요.',
       run: () => singleTaskOrPhase && openInDb(singleTaskOrPhase.id),
     },
-    { id: 'node.optional', group: '노드', label: '선택 작업 표시 바꾸기', disabledReason: STAGE5_REASON, run: () => undefined },
-    { id: 'node.up', group: '노드', label: '작업 순서 위로', keys: 'Alt+ArrowUp', keyScope: 'canvas', disabledReason: STAGE5_REASON, run: () => undefined },
-    { id: 'node.down', group: '노드', label: '작업 순서 아래로', keys: 'Alt+ArrowDown', keyScope: 'canvas', disabledReason: STAGE5_REASON, run: () => undefined },
-    { id: 'edge.label', group: '엣지', label: '라벨 고치기', disabledReason: STAGE5_REASON, run: () => undefined },
-    { id: 'edge.reverse', group: '엣지', label: '방향 바꾸기', disabledReason: STAGE5_REASON, run: () => undefined },
+    {
+      id: 'node.optional',
+      group: '노드',
+      label: '선택 작업 표시 바꾸기',
+      disabledReason: editReason ?? (singleNode?.type === 'task' ? null : '작업 노드를 하나 고르세요.'),
+      run: () => singleNode && void runEdit('선택 작업 표시 바꾸기', (current) => updateNode(current, singleNode.id, { optional: !singleNode.optional })),
+    },
+    { id: 'node.up', group: '노드', label: '작업 순서 위로', keys: 'Alt+ArrowUp', keyScope: 'canvas', disabledReason: editReason, run: () => reorder(-1) },
+    { id: 'node.down', group: '노드', label: '작업 순서 아래로', keys: 'Alt+ArrowDown', keyScope: 'canvas', disabledReason: editReason, run: () => reorder(1) },
+    { id: 'edge.label', group: '엣지', label: '엣지 고치기(라벨·끝점·손잡이)…', disabledReason: editReason ?? (singleEdge ? null : '엣지를 하나 고르세요.'), run: () => singleEdge && setDialog({ kind: 'edge', draft: { id: singleEdge.id } }) },
+    { id: 'edge.reverse', group: '엣지', label: '방향 바꾸기', disabledReason: editReason ?? (singleEdge ? null : '엣지를 하나 고르세요.'), run: () => singleEdge && void runEdit('엣지 방향 바꾸기', (current) => reverseEdge(current, singleEdge.id)) },
     { id: 'edge.source', group: '엣지', label: '출발 노드로', disabledReason: singleEdge ? null : '엣지를 하나 고르세요.', run: () => singleEdge && pick(singleEdge.from) },
     { id: 'edge.target', group: '엣지', label: '도착 노드로', disabledReason: singleEdge ? null : '엣지를 하나 고르세요.', run: () => singleEdge && pick(singleEdge.to) },
     // 검사
@@ -456,10 +708,14 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     {
       id: 'tools',
       label: '도구',
-      entries: [cmd('tool.select'), cmd('tool.pan'), cmd('tool.flow'), SEPARATOR, menuLabel('5단계에서 동작'), cmd('tool.decision'), cmd('tool.deliverable'), cmd('tool.connect')],
+      entries: [cmd('tool.select'), cmd('tool.pan'), cmd('tool.flow'), SEPARATOR, menuLabel('더하기·잇기'), cmd('tool.decision'), cmd('tool.deliverable'), cmd('tool.connect')],
     },
-    { id: 'node', label: '노드', entries: [cmd('node.props'), cmd('node.openInDb'), SEPARATOR, cmd('node.optional'), cmd('node.up'), cmd('node.down')] },
-    { id: 'edge', label: '엣지', entries: [cmd('edge.source'), cmd('edge.target'), SEPARATOR, cmd('edge.label'), cmd('edge.reverse')] },
+    {
+      id: 'node',
+      label: '노드',
+      entries: [cmd('node.props'), cmd('node.openInDb'), SEPARATOR, cmd('node.addDecision'), cmd('node.addDeliverable'), SEPARATOR, cmd('node.optional'), cmd('node.up'), cmd('node.down'), SEPARATOR, menuLabel('옮기기(화살표 20px, Shift 100px)'), cmd('node.moveUp'), cmd('node.moveDown'), cmd('node.moveLeft'), cmd('node.moveRight')],
+    },
+    { id: 'edge', label: '엣지', entries: [cmd('edge.add'), SEPARATOR, cmd('edge.source'), cmd('edge.target'), SEPARATOR, cmd('edge.label'), cmd('edge.reverse')] },
     { id: 'layout', label: '배치', entries: [cmd('tool.autoLayout'), cmd('layout.reset'), cmd('layout.fitPhase')] },
     { id: 'check', label: '검사', entries: [cmd('check.problems'), cmd('check.next'), cmd('check.report')] },
     {
@@ -486,7 +742,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
 
   // 단축키: 명령 목록에서 찾습니다. 한 글자 키는 캔버스·도구 상자에 포커스가 있을 때만 동작합니다(WCAG 2.1.4).
   const commandsRef = useRef(commands);
-  const dialogsOpen = paletteOpen || shortcutsOpen;
+  const dialogsOpen = paletteOpen || shortcutsOpen || dialog !== null;
   useEffect(() => {
     commandsRef.current = commands;
   });
@@ -592,6 +848,9 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         <Toolbox
           tool={tool}
           onTool={(next) => {
+            if (next === 'decision') return openNode('add-decision');
+            if (next === 'deliverable') return openNode('add-deliverable');
+            if (next === 'connect') return openConnect();
             setTool(next);
             if (next !== 'flow') setFlowStart(null);
           }}
@@ -603,6 +862,8 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
           onMinimap={() => setLayout({ ...layout, minimap: !layout.minimap })}
           onDisabled={onDisabled}
           onShortcuts={() => setShortcutsOpen(true)}
+          autoLayoutReason={autoLayoutReason}
+          onAutoLayout={autoLayout}
         />
         {layout.left ? (
           <section aria-label="왼쪽 패널" className="ps-panel ps-panel-left" data-region="left">
@@ -628,6 +889,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
             showGrid={layout.grid}
             showMinimap={layout.minimap}
             problemsByTarget={problemsByTarget}
+            arrowsMoveSelection={movable}
             onZoomStep={zoomBy}
             onZoomReset={() => zoomTo(1)}
             onFit={fitAll}
@@ -660,6 +922,10 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         <span>{view ? `노드 ${view.nodes.length} · 엣지 ${view.edges.length}` : '로드맵 없음'}</span>
         <span>{selectionText}</span>
         <span>문제 {problems.length}</span>
+        <span data-testid="roadmap-version-status">
+          {roadmap ? (planned !== null && planned !== roadmap.base.version ? `v${roadmap.base.version} → v${planned} 예정` : `v${roadmap.base.version}`) : '판 없음'}
+        </span>
+        <span data-testid="roadmap-bundle-status">{bundle ? `묶음: ${bundle.name}` : '편집 묶음 없음(읽기 전용)'}</span>
         <span className="ml-auto">기준 {base ?? '없음'}</span>
         <span title={saveStatus.detail} data-testid="roadmap-save-status">
           <span aria-hidden="true">{saveStatus.icon} </span>저장: {saveStatus.label}
@@ -670,6 +936,75 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       <p className="sr-only" aria-live="polite">
         {announcement}
       </p>
+      {dialog?.kind === 'node' && file ? (
+        <NodeDialog
+          file={file}
+          draft={dialog.draft}
+          onCancel={() => setDialog(null)}
+          onConfirm={(values) => {
+            const draft = dialog.draft;
+            setDialog(null);
+            if (draft.mode === 'add-decision') {
+              void runEdit('판단 더하기', (current) => addDecision(current, { parent: values.parent, title: values.title, description: values.description, id: values.id }).file).then((ok) => ok && setSelection(new Set([values.id])));
+            } else if (draft.mode === 'add-deliverable') {
+              void runEdit('최종 산출물 더하기', (current) => addDeliverable(current, { title: values.title, description: values.description, id: values.id }).file).then((ok) => ok && setSelection(new Set([values.id])));
+            } else {
+              const node = file.nodes.find((item) => item.id === draft.id);
+              void runEdit('노드 고치기', (current) =>
+                updateNode(current, draft.id!, node?.type === 'phase' ? { description: values.description || null } : { title: values.title, description: values.description, ...(node?.type === 'decision' ? { parent: values.parent } : {}) }),
+              );
+            }
+          }}
+        />
+      ) : null}
+      {dialog?.kind === 'edge' && file ? (
+        <EdgeDialog
+          file={file}
+          draft={dialog.draft}
+          onCancel={() => setDialog(null)}
+          onConfirm={(values) => {
+            const draft = dialog.draft;
+            setDialog(null);
+            if (draft.id === null) {
+              void runEdit('엣지 잇기', (current) => {
+                const added = addEdge(current, { type: values.type, from: values.from, to: values.to, label: values.label || undefined, id: values.id }).file;
+                return values.fromSide || values.toSide ? updateEdge(added, values.id, { fromSide: values.fromSide, toSide: values.toSide }) : added;
+              }).then((ok) => ok && setSelection(new Set([values.id])));
+            } else {
+              void runEdit('엣지 고치기', (current) =>
+                updateEdge(current, draft.id!, { type: values.type, from: values.from, to: values.to, label: values.label || null, fromSide: values.fromSide, toSide: values.toSide }),
+              );
+            }
+          }}
+        />
+      ) : null}
+      {dialog?.kind === 'reorder' && file ? (
+        <ReorderDialog
+          file={file}
+          ordered={dialog.ordered}
+          titleOf={titleOf}
+          onCancel={() => setDialog(null)}
+          onConfirm={(rewire) => {
+            const { phaseId, ordered } = dialog;
+            setDialog(null);
+            const before = snapshot({ [phaseId]: tasksOf(file, phaseId, orderOf) });
+            void reorderRoadmap(workspace, roadmap, phaseId, ordered, rewire).then((ok) => {
+              if (ok) record('작업 순서 바꾸기', before, { text: roadmap?.text ?? '', orders: { [phaseId]: ordered } });
+            });
+          }}
+        />
+      ) : null}
+      {dialog?.kind === 'delete' ? (
+        <DeleteDialog
+          items={dialog.items}
+          onCancel={() => setDialog(null)}
+          onConfirm={() => {
+            const ids = dialog.ids;
+            setDialog(null);
+            void runEdit('지우기', (current) => ids.reduce((next, id) => (next.nodes.some((node) => node.id === id) ? removeNode(next, id).file : removeEdge(next, id)), current)).then((ok) => ok && setSelection(new Set()));
+          }}
+        />
+      ) : null}
       <CommandPalette
         open={paletteOpen}
         theme={light ? 'light' : 'dark'}
