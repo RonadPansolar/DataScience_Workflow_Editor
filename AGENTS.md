@@ -29,6 +29,7 @@
 - 한 글자 단축키는 `keyScope: 'canvas'`로 두어 캔버스·도구 상자에 포커스가 있을 때만 동작하게 합니다(WCAG 2.1.4). 키는 `KeyboardEvent.code`로 비교합니다(`src/editors/shared/keys.ts`).
 - 화면 영역은 `data-region` 속성으로 찾습니다. 렌더 중에 ref를 읽거나 쓰지 않습니다(eslint `react-hooks/refs`).
 - 인라인 `style` 속성 문자열과 `<style>` 요소는 CSP가 막습니다. 모양은 클래스(`src/editors/editors.css`)로 주고, 위치·색 같은 값만 React `style` 객체(CSSOM)로 넣습니다.
+- 첫 화면의 요약 숫자(`src/core/kb/summary.ts`, `src/core/roadmap/overview.ts`)는 라이브러리 사이트가 보여 주는 기준과 같게 셉니다. 사이트의 목록 규칙(`components/kb/collection-view.tsx`)이 바뀌면 함께 고칩니다.
 - 도움말 글은 `help/<편집기>/*.md`(머리말: id, title, order, summary, sources)에 씁니다. ```` ```example ````은 입력과 결과, ```` ```source ````는 입력만, ```` ```bad ````는 쓰지 않는 표기입니다. 수식은 KaTeX가 읽지 못하면 빌드가 멈춥니다. 링크는 `https://` 주소나 `#help-<글 id>`만 씁니다.
 
 ## 올리기 전에

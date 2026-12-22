@@ -31,9 +31,9 @@ export function fixtureFiles(): Map<string, Uint8Array> {
   return new Map<string, Uint8Array>([
     [
       'content/kb/theory/statistics/data-types.mdx',
-      utf8('---\nid: data-types\ntype: theory\ntitle: 데이터 유형\n---\n\n## 명목형\n\n범주에 **이름**만 붙인 변수입니다.\n'),
+      utf8('---\nid: data-types\ntype: theory\ntitle: 데이터 유형\nstatus: published\n---\n\n## 명목형\n\n범주에 **이름**만 붙인 변수입니다.\n'),
     ],
-    ['content/kb/steps/du/du-explore-data.mdx', utf8('---\nid: du-explore-data\ntype: step\ntitle: 데이터 탐색\norder: 3\n---\n\n<Prerequisites />\n')],
+    ['content/kb/steps/du/du-explore-data.mdx', utf8('---\nid: du-explore-data\ntype: step\ntitle: 데이터 탐색\nstatus: draft\nphase: du\norder: 3\ntheories:\n  - data-types\n---\n\n<Prerequisites />\n\n[[data-types]]를 먼저 읽습니다.\n')],
     ['content/kb/theory/statistics/_assets/data-types/data-types--diagram.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3])],
     ['content/tags.json', utf8('{\n  "groups": []\n}\n')],
     ['content/roadmap/crisp-dm.json', utf8(`${JSON.stringify(FIXTURE_ROADMAP, null, 2)}\n`)],
