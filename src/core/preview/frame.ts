@@ -91,11 +91,17 @@ export const FRAME_SCRIPT = `
     }
     return best || chunks[0] || null;
   }
+  // scrollIntoView는 틀 밖(편집기 화면)의 스크롤까지 움직이므로, 틀 안의 스크롤만 옮깁니다.
+  function scrollInside(target, center) {
+    var rect = target.getBoundingClientRect();
+    var top = rect.top + window.scrollY - (center ? Math.max(0, (window.innerHeight - rect.height) / 2) : 8);
+    window.scrollTo(0, Math.max(0, top));
+  }
   function scrollToLine(line, flash) {
     var target = chunkFor(line);
     if (!target) return;
     quietUntil = Date.now() + 400;
-    target.scrollIntoView({ block: flash ? 'center' : 'start' });
+    scrollInside(target, flash);
     if (flash) {
       target.classList.remove('is-flash');
       void target.offsetWidth;
@@ -159,7 +165,7 @@ export const FRAME_SCRIPT = `
       event.preventDefault();
       var id = decodeURIComponent(href.slice(1));
       var target = document.getElementById(id);
-      if (target) target.scrollIntoView({ block: 'start' });
+      if (target) scrollInside(target, false);
       return;
     }
     if (link.getAttribute('target') === '_blank') return;
