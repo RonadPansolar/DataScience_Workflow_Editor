@@ -19,7 +19,7 @@ test('첫 화면은 빈 상태를 보이고, CSP 위반과 접근성 위반이 �
   await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveCount(1);
   await expect(page.getByTestId('status-online')).toContainText('연결됨');
   await expectNoAxeViolations(page);
-  for (const path of ['#/load', '#/archive', '#/about']) {
+  for (const path of ['#/load', '#/archive', '#/bundle', '#/about']) {
     await page.goto(`./${path}`);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expectNoAxeViolations(page);

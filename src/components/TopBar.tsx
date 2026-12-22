@@ -9,6 +9,7 @@ const NAV: { path: string; label: string; match: Route['name'] }[] = [
   { path: '/load', label: '불러오기', match: 'load' },
   { path: '/source', label: '원본 묶음', match: 'source' },
   { path: '/archive', label: '작업 보관', match: 'archive' },
+  { path: '/bundle', label: '반영 zip 확인', match: 'bundle' },
   { path: '/about', label: '정보', match: 'about' },
 ];
 
