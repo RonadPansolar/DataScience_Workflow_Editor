@@ -1,0 +1,71 @@
+# main에 합친 편집기를 GitHub Pages에 올립니다(계획 3절, 5.2).
+# 처음 한 번 저장소 Settings → Pages → Build and deployment → Source를 "GitHub Actions"로 바꿔야 합니다.
+# 빌드는 상대 주소로 하므로 https://<계정>.github.io/<저장소>/ 에서 그대로 돕니다.
+name: Pages 배포
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: 24
+
+jobs:
+  build:
+    name: 빌드
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 저장소 받기
+        uses: actions/checkout@v6
+
+      - name: pnpm 준비
+        uses: pnpm/action-setup@v6
+
+      - name: Node.js 준비
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: 부품 설치
+        run: pnpm install --frozen-lockfile
+
+      - name: 올리기 전 검사
+        run: |
+          pnpm tips:check
+          pnpm test
+
+      - name: 빌드
+        run: pnpm build
+
+      - name: Pages 준비
+        uses: actions/configure-pages@v6
+
+      - name: 빌드 결과 올리기
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist/
+
+  deploy:
+    name: 배포
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: GitHub Pages에 배포
+        id: deployment
+        uses: actions/deploy-pages@v5

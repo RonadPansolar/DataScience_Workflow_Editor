@@ -1,0 +1,60 @@
+# 매일 라이브러리 main을 추적합니다(계획 5.2·8.3, 데이터베이스 편집기 정책 13.2).
+#
+# - 불러오기: GitHub에서 불러온 묶음과 같은 커밋의 저장소 zip으로 연 묶음이 같은 파일과 해시인지
+# - 라이브러리 추적: 편집기가 따르는 파일(검사 스크립트, 스키마, MDX 설정, 컴포넌트, 템플릿, 부품 판)이
+#   tests/live/library-baseline.json의 기준 커밋과 같은지
+#
+# 실패하면 라이브러리 변경을 편집기에 반영하고 tests/live/library-baseline.json을 새 커밋으로 고칩니다.
+# 실패 알림은 GitHub가 이 작업을 마지막으로 고친 사람에게 보냅니다.
+name: 라이브러리 추적
+
+on:
+  schedule:
+    - cron: '17 18 * * *' # 매일 03:17(한국 시각)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: 24
+  LIBRARY_REPO: RonadPansolar/DataScience_Workflow_Library
+
+jobs:
+  track:
+    name: 라이브러리 main 추적 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 저장소 받기
+        uses: actions/checkout@v6
+
+      - name: pnpm 준비
+        uses: pnpm/action-setup@v6
+
+      - name: Node.js 준비
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: 부품 설치
+        run: pnpm install --frozen-lockfile
+
+      - name: 라이브러리 main 커밋과 저장소 zip 받기
+        id: library
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          COMMIT="$(gh api "repos/${LIBRARY_REPO}/commits/main" -H 'Accept: application/vnd.github.sha')"
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+          curl -fsSL --retry 3 -o library.zip "https://github.com/${LIBRARY_REPO}/archive/${COMMIT}.zip"
+          echo "라이브러리 main: \`${COMMIT}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 추적 시험
+        env:
+          LIBRARY_COMMIT: ${{ steps.library.outputs.commit }}
+          LIBRARY_ZIP: library.zip
+          # 시험에서만 API 호출 한도를 넉넉히 쓰려고 자동 토큰을 넘깁니다. 편집기 코드에는 토큰이 없습니다.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm test:live
