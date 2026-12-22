@@ -4,6 +4,7 @@ import {
   BookOpen,
   ChevronsDownUp,
   Command as CommandIcon,
+  FileCode2,
   Files,
   FolderTree,
   House,
@@ -16,19 +17,23 @@ import {
   PanelRight,
   Plus,
   Search,
+  Settings,
   Workflow,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEditLock } from '../../app/edit-lock.ts';
 import { shortSha } from '../../app/format.ts';
-import { useMathCheck, useSourceFiles } from '../../app/convert-library.ts';
 import { useLibraryData } from '../../app/library-data.ts';
 import { href, navigate } from '../../app/router.ts';
 import { appStore, useActiveSource, useAppState, type AppState } from '../../app/store.ts';
-import { BundleCreateForm } from '../../components/BundleCreateForm.tsx';
-import type { SourceBundle } from '../../core/source/types.ts';
 import { useSaveStatus } from '../../app/use-save-status.ts';
+import { useWorkspace, type Workspace } from '../../app/workspace.ts';
+import { BundleCreateForm } from '../../components/BundleCreateForm.tsx';
+import { draftKey } from '../../core/edit/types.ts';
 import type { KbPage } from '../../core/kb/kb-index.ts';
+import { librarySiteUrl } from '../../core/kb/summary.ts';
+import type { SourceBundle } from '../../core/source/types.ts';
 import { helpDocs } from '../../help/index.ts';
 import { isEnabled, type Command } from '../shared/commands.ts';
 import { CommandPalette, commandItems, type PaletteItem } from '../shared/CommandPalette.tsx';
@@ -36,17 +41,22 @@ import { formatKeys, isTypingTarget, matchesKeys } from '../shared/keys.ts';
 import { Tooltip } from '../shared/Tooltip.tsx';
 import { usePersistentState } from '../shared/use-persistent-state.ts';
 import { HelpDialog } from './HelpDialog.tsx';
-import { NoteView } from './NoteView.tsx';
-import { PageEditor } from './PageEditor.tsx';
+import { NoteHeader, NoteView } from './NoteView.tsx';
+import { DeleteDialog, NewPageDialog, RenameDialog, SettingsDialog, type DbSettings } from './PageDialogs.tsx';
+import type { PageEditorHandle, PageEditorSettings } from './PageEditor.tsx';
 import { FileExplorer, LinksPane, OutlinePane, SearchPane } from './panes.tsx';
+import { PreviewFrame } from './PreviewFrame.tsx';
+import { usePreviewHtml } from './use-preview.ts';
 
 // 데이터베이스 편집기(데이터베이스 편집기 정책 3절, Obsidian 기능 반영 검토).
 // 화면은 Obsidian처럼 왼쪽 리본, 파일 탐색기, 가운데 탭과 노트, 오른쪽 개요·연결, 아래 상태 표시줄입니다.
-// 읽기 보기는 저장소 원문(MDX)이고, 편집(Mod+E)은 편집 원문(Obsidian 표기)을 원문 모드로 고칩니다(3단계).
-// 새 페이지, id 바꾸기, 속성 편집, 실시간 미리보기는 4단계 뒤쪽(데이터베이스 편집기 1차)에서 더해집니다.
+// 탐색기와 읽기 보기는 원본 묶음에 지금 편집 묶음의 초안을 겹친 색인(V-2)을 봅니다. 읽기 보기는 빠른 미리보기(10절)이고,
+// 편집(Mod+E)은 CodeMirror로 편집 원문(Obsidian 표기)을 실시간 미리보기나 원문 모드로 고칩니다.
 
-const STAGE4_REASON = '4단계 뒤쪽(데이터베이스 편집기 1차)에서 더해집니다. 지금은 있는 페이지를 원문 모드로 고칩니다.';
-const LIVE_PREVIEW_REASON = '실시간 미리보기는 4단계 뒤쪽에서 더해집니다. 지금은 원문 모드로 고치고, 출력(MDX)과 검사 결과를 아래에서 봅니다.';
+const DEFAULT_SETTINGS: DbSettings = { theme: 'system', mode: 'live', split: false, previewDark: false, previewWidth: 'desktop' };
+
+// CodeMirror가 든 편집 화면은 처음 편집할 때 내려받습니다(읽기 보기는 가볍게).
+const PageEditor = lazy(() => import('./PageEditor.tsx').then((module) => ({ default: module.PageEditor })));
 
 function EditGate({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -59,16 +69,31 @@ function EditGate({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** 편집 보기: 편집 묶음·기준·잠금을 확인한 뒤 편집 화면을 엽니다(정책 12.1). */
-function EditPane({ page, active, state, onOpen }: { page: KbPage; active: SourceBundle; state: AppState; onOpen: (path: string) => void }) {
-  const files = useSourceFiles(active);
-  const checkMath = useMathCheck(true);
+interface EditPaneProps {
+  readonly page: KbPage;
+  readonly active: SourceBundle;
+  readonly state: AppState;
+  readonly workspace: Workspace | null;
+  readonly settings: PageEditorSettings;
+  readonly onSettings: (patch: Partial<PageEditorSettings>) => void;
+  readonly editorRef: RefObject<PageEditorHandle | null>;
+  readonly outlineJump: { line: number; nonce: number } | null;
+  readonly onOpen: (path: string) => void;
+  readonly onOpenPage: (id: string, anchor: string | null, newTab: boolean) => void;
+  readonly onMissingPage: (id: string) => void;
+  readonly onOpenUrl: (url: string) => void;
+}
+
+/** 편집 보기: 편집 묶음·기준·묶음 잠금·탭 잠금을 확인한 뒤 편집 화면을 엽니다(정책 12.1, 12.3). */
+function EditPane({ page, active, state, workspace, settings, onSettings, editorRef, outlineJump, onOpen, onOpenPage, onMissingPage, onOpenUrl }: EditPaneProps) {
   const bundle = state.bundles.find((item) => item.id === state.activeBundleId) ?? null;
   const open = state.bundles.filter((item) => item.status !== 'merged');
   const owner = state.drafts
     .filter((draft) => draft.path === page.path && draft.bundleId !== bundle?.id)
     .map((draft) => state.bundles.find((item) => item.id === draft.bundleId))
     .find((item) => item && item.status !== 'merged');
+  const ready = Boolean(bundle && bundle.status !== 'merged' && bundle.sourceId === active.id && !owner && workspace?.bundle);
+  const lock = useEditLock(bundle ? draftKey(bundle.id, page.path) : page.path, ready, () => void editorRef.current?.flush());
   if (!bundle || bundle.status === 'merged') {
     return (
       <EditGate title={bundle ? `이미 main에 합쳐진 편집 묶음입니다("${bundle.name}")` : '편집 묶음을 먼저 만드세요'}>
@@ -121,8 +146,81 @@ function EditPane({ page, active, state, onOpen }: { page: KbPage; active: Sourc
       </EditGate>
     );
   }
-  if (!files) return <p className="obs-hint p-4">변환기를 준비하는 중…</p>;
-  return <PageEditor key={`${bundle.id}:${active.id}:${page.path}`} page={page} source={active} bundle={bundle} files={files} checkMath={checkMath} />;
+  if (!workspace || !workspace.bundle) return <p className="obs-hint p-4">변환기를 준비하는 중…</p>;
+  if (lock.state === 'acquiring') return <p className="obs-hint p-4">이 탭에서 고칠 수 있는지 확인하는 중…</p>;
+  if (lock.state === 'other') {
+    return (
+      <EditGate title="이 페이지를 다른 탭에서 고치고 있습니다">
+        <p className="obs-hint">같은 브라우저에서는 한 탭에서만 고칩니다(정책 12.3). 여기서 고치면 다른 탭은 초안을 저장하고 읽기 전용이 됩니다.</p>
+        <button type="button" className="obs-button obs-button-primary" onClick={lock.takeOver} data-testid="take-over">
+          여기서 편집
+        </button>
+      </EditGate>
+    );
+  }
+  return (
+    <Suspense fallback={<p className="obs-hint p-4">편집기를 내려받는 중…</p>}>
+      <PageEditor
+      key={`${bundle.id}:${active.id}:${page.path}:${lock.generation}`}
+      ref={editorRef}
+      page={page}
+      workspace={workspace}
+      bundle={workspace.bundle}
+      settings={settings}
+      onSettings={onSettings}
+      readOnly={false}
+      outlineJump={outlineJump}
+      onOpenPage={onOpenPage}
+      onMissingPage={onMissingPage}
+      onOpenUrl={onOpenUrl}
+      />
+    </Suspense>
+  );
+}
+
+/** 읽기 보기: 빠른 미리보기(정책 10절)와 저장소 원문 */
+function ReadPane({
+  page,
+  workspace,
+  settings,
+  raw,
+  scrollTo,
+  onOpenPage,
+  onMissingPage,
+  onOpenUrl,
+  onOpen,
+}: {
+  page: KbPage;
+  workspace: Workspace | null;
+  settings: DbSettings;
+  raw: boolean;
+  scrollTo: { line: number; nonce: number } | null;
+  onOpenPage: (id: string, anchor: string | null, newTab: boolean) => void;
+  onMissingPage: (id: string) => void;
+  onOpenUrl: (url: string) => void;
+  onOpen: (target: KbPage, newTab?: boolean) => void;
+}) {
+  const html = usePreviewHtml({ mdx: raw ? null : page.text, map: null, workspace, selfId: page.id, newUrl: null, delay: 0, header: false });
+  const kb = workspace?.overlay.kb;
+  if (!kb) return null;
+  if (raw) return <NoteView key={page.path} page={page} kb={kb} onOpen={(target, inNewTab) => onOpen(target, inNewTab)} scrollTo={scrollTo} />;
+  return (
+    <div className="obs-note obs-read-preview">
+      <NoteHeader page={page} kb={kb} onOpen={(target, inNewTab) => onOpen(target, inNewTab)} />
+      <PreviewFrame
+        html={html}
+        stale={false}
+        dark={settings.previewDark}
+        width={settings.previewWidth}
+        follow={scrollTo ? { line: scrollTo.line, nonce: scrollTo.nonce, flash: true } : null}
+        title={`${page.title} 본문 미리보기`}
+        testId="read-preview"
+        autoHeight
+        onOpen={(id, anchor, missing, newTab) => (missing ? onMissingPage(id) : onOpenPage(id, anchor, newTab))}
+        onOpenUrl={onOpenUrl}
+      />
+    </div>
+  );
 }
 
 interface NoteTab {
@@ -157,9 +255,20 @@ export function DbEditor({ open, edit = false }: { open: string | null; edit?: b
   const appState = useAppState();
   const active = useActiveSource();
   const data = useLibraryData(active);
-  const kb = data.status === 'ready' ? data.data.kb : null;
+  const baseKb = data.status === 'ready' ? data.data.kb : null;
+  const workspace = useWorkspace(active, baseKb);
+  // 탐색기·읽기 보기는 초안을 겹친 색인(V-2)을 봅니다.
+  const kb = workspace?.overlay.kb ?? baseKb;
 
   const [layout, setLayout] = usePersistentState('dsl-editor:db-layout', DEFAULT_LAYOUT);
+  const [stored, setStored] = usePersistentState('dsl-editor:db-settings', DEFAULT_SETTINGS);
+  const settings: DbSettings = {
+    theme: stored.theme === 'light' || stored.theme === 'dark' ? stored.theme : 'system',
+    mode: stored.mode === 'source' ? 'source' : 'live',
+    split: stored.split,
+    previewDark: stored.previewDark,
+    previewWidth: stored.previewWidth === 'mobile' ? 'mobile' : 'desktop',
+  };
   const [tabs, setTabs] = useState<readonly NoteTab[]>([]);
   const [activeTab, setActiveTab] = useState(0);
   const [nextKey, setNextKey] = useState(1);
@@ -172,27 +281,32 @@ export function DbEditor({ open, edit = false }: { open: string | null; edit?: b
   const [handledOpen, setHandledOpen] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [editing, setEditing] = useState(false);
+  const [raw, setRaw] = useState(false);
+  const [dialog, setDialog] = useState<{ readonly kind: 'new'; readonly id: string } | { readonly kind: 'rename' | 'delete' | 'settings' } | null>(null);
+  const editorRef = useRef<PageEditorHandle | null>(null);
 
   const tab = tabs[activeTab] ?? null;
   const activePath = tab ? (tab.history[tab.index] ?? null) : null;
   const page = activePath && kb ? (kb.byPath.get(activePath) ?? null) : null;
+  const opening = activePath !== null && !page && appState.drafts.some((draft) => draft.path === activePath && draft.kind !== 'delete');
 
-  const openPage = useCallback(
-    (target: KbPage, newTab = false, line: number | null = null) => {
-      setExpanded((current) => new Set([...current, ...ancestors(target.path)]));
+  const openPath = useCallback(
+    (path: string, newTab = false, line: number | null = null) => {
+      setExpanded((current) => new Set([...current, ...ancestors(path)]));
       const at = tabs[activeTab];
       if (newTab || !at) {
-        setTabs([...tabs, { key: nextKey, history: [target.path], index: 0 }]);
+        setTabs([...tabs, { key: nextKey, history: [path], index: 0 }]);
         setActiveTab(tabs.length);
         setNextKey(nextKey + 1);
-      } else if (at.history[at.index] !== target.path) {
-        const history = [...at.history.slice(0, at.index + 1), target.path];
+      } else if (at.history[at.index] !== path) {
+        const history = [...at.history.slice(0, at.index + 1), path];
         setTabs(tabs.map((item, i) => (i === activeTab ? { ...item, history, index: history.length - 1 } : item)));
       }
       setScrollTo(line ? { line, nonce: Date.now() } : null);
     },
     [activeTab, nextKey, tabs],
   );
+  const openPage = useCallback((target: KbPage, newTab = false, line: number | null = null) => openPath(target.path, newTab, line), [openPath]);
 
   // 로드맵 편집기의 "데이터베이스 편집기에서 열기"(#/db?open=<id>)
   const openKey = open && kb ? `${data.status === 'ready' ? data.data.bundleId : ''}:${open}` : null;
@@ -257,13 +371,57 @@ export function DbEditor({ open, edit = false }: { open: string | null; edit?: b
   const isEditing = editing && editReason === null;
   const activeBundle = appState.bundles.find((item) => item.id === appState.activeBundleId) ?? null;
   const draftHere = page && activeBundle ? appState.drafts.some((draft) => draft.bundleId === activeBundle.id && draft.path === page.path) : false;
+  const modeName = settings.mode === 'live' ? '실시간 미리보기' : '원문 모드';
   const toggleEdit = () => {
     if (editReason) onDisabled('편집', editReason);
     else {
       setEditing(!isEditing);
-      announce(isEditing ? '읽기 보기로 바꿨습니다.' : '편집(원문 모드)으로 바꿨습니다.');
+      announce(isEditing ? '읽기 보기로 바꿨습니다.' : `편집(${modeName})으로 바꿨습니다.`);
     }
   };
+  const updateSettings = (patch: Partial<DbSettings>) => setStored({ ...settings, ...patch });
+  const editorSettings: PageEditorSettings = { mode: settings.mode, split: settings.split, dark: settings.previewDark, width: settings.previewWidth };
+  const onEditorSettings = (patch: Partial<PageEditorSettings>) =>
+    updateSettings({
+      ...(patch.mode ? { mode: patch.mode } : {}),
+      ...(patch.split !== undefined ? { split: patch.split } : {}),
+      ...(patch.dark !== undefined ? { previewDark: patch.dark } : {}),
+      ...(patch.width ? { previewWidth: patch.width } : {}),
+    });
+  const noBundle = workspace?.bundle ? null : '편집 묶음을 먼저 만드세요. 편집 보기(Mod+E)나 편집 묶음 화면에서 만듭니다.';
+  const pageOpReason = noKb ?? (!page ? '열린 페이지가 없습니다.' : page.root !== 'content/kb' || page.isIndex ? '지식 베이스의 개요가 아닌 페이지에만 씁니다.' : noBundle);
+  const editOnlyReason = isEditing ? null : '편집 보기(Mod+E)에서 씁니다.';
+
+  // 미리보기·자동완성 링크 열기(V-7): 있는 페이지는 새 편집기 탭, 없는 대상은 새 페이지 창
+  const openById = useCallback(
+    (id: string, _anchor: string | null, inNewTab: boolean) => {
+      const target = kb?.byId.get(id) ?? kb?.resolve(id) ?? null;
+      if (target) openPage(target, inNewTab);
+      else setDialog({ kind: 'new', id });
+    },
+    [kb, openPage],
+  );
+  const openMissing = useCallback((id: string) => setDialog({ kind: 'new', id }), []);
+  const openUrl = useCallback(
+    (url: string) => {
+      const [path] = url.split('#') as [string];
+      const target = kb?.pages.find((item) => `/${item.path.replace(/^content\//, '').replace(/\.mdx?$/, '').replace(/\/index$/, '')}` === path.replace(/\/$/, ''));
+      if (target) openPage(target, true);
+      else if (active) window.open(`${librarySiteUrl(active.repo)}${path.replace(/^\//, '')}`, '_blank', 'noopener');
+    },
+    [kb, openPage, active],
+  );
+  const deprecate = () => {
+    setDialog(null);
+    if (!isEditing) setEditing(true);
+    window.setTimeout(() => {
+      editorRef.current?.patch({ status: 'deprecated' });
+      editorRef.current?.focusProperties();
+      appStore.toast('info', '폐기 예정(deprecated)으로 바꿨습니다. 속성의 "대신할 페이지(replaced_by)"에 이 페이지를 대신할 id를 고르세요.');
+    }, isEditing ? 0 : 400);
+  };
+  const replacePath = (from: string, to: string) => setTabs((current) => current.map((item) => ({ ...item, history: item.history.map((path) => (path === from ? to : path)) })));
+
   const commands: Command[] = [
     { id: 'switcher', group: '탐색', label: '빠른 전환(페이지 찾아 열기)', keys: 'Mod+O', disabledReason: noKb, run: () => setSwitcherOpen(true) },
     { id: 'palette', group: '탐색', label: '명령 팔레트', keys: 'Mod+P', run: () => setPaletteOpen(true) },
@@ -284,13 +442,33 @@ export function DbEditor({ open, edit = false }: { open: string | null; edit?: b
     { id: 'outline', group: '화면', label: '개요 보기', run: () => setLayout({ ...layout, right: true, rightView: 'outline' }) },
     { id: 'links', group: '화면', label: '연결(백링크) 보기', run: () => setLayout({ ...layout, right: true, rightView: 'links' }) },
     { id: 'collapse', group: '화면', label: '탐색기 폴더 모두 접기', run: () => setExpanded(new Set()) },
-    { id: 'page.new', group: '페이지', label: '새 페이지', disabledReason: STAGE4_REASON, run: () => undefined },
-    { id: 'page.rename', group: '페이지', label: 'id 바꾸기', disabledReason: STAGE4_REASON, run: () => undefined },
-    { id: 'page.delete', group: '페이지', label: '페이지 지우기', disabledReason: STAGE4_REASON, run: () => undefined },
-    { id: 'page.property', group: '페이지', label: '속성 더하기', disabledReason: STAGE4_REASON, run: () => undefined },
+    { id: 'view.raw', group: '화면', label: '읽기 보기에서 저장소 원문 보이기', checked: raw, disabledReason: isEditing ? '읽기 보기에서 씁니다.' : null, run: () => setRaw(!raw) },
+    { id: 'settings', group: '화면', label: '편집기 설정(밝기, 처음 편집 보기)', run: () => setDialog({ kind: 'settings' }) },
+    { id: 'page.new', group: '페이지', label: '새 페이지', keys: 'Mod+Alt+N', disabledReason: noKb ?? noBundle, run: () => setDialog({ kind: 'new', id: '' }) },
+    { id: 'page.rename', group: '페이지', label: 'id 바꾸기·폴더 옮기기', keys: 'F2', disabledReason: pageOpReason, run: () => setDialog({ kind: 'rename' }) },
+    { id: 'page.delete', group: '페이지', label: '페이지 지우기', disabledReason: pageOpReason, run: () => setDialog({ kind: 'delete' }) },
+    { id: 'page.deprecate', group: '페이지', label: '폐기로 표시(status: deprecated, replaced_by)', disabledReason: pageOpReason, run: deprecate },
     { id: 'page.edit', group: '페이지', label: '편집과 읽기 바꾸기', keys: 'Mod+E', checked: isEditing, disabledReason: editReason, run: toggleEdit },
-    { id: 'page.livePreview', group: '페이지', label: '실시간 미리보기', disabledReason: LIVE_PREVIEW_REASON, run: () => undefined },
-    { id: 'page.insertTable', group: '페이지', label: '표 넣기', disabledReason: STAGE4_REASON, run: () => undefined },
+    { id: 'page.property', group: '페이지', label: '속성 칸으로 가기', disabledReason: editOnlyReason, run: () => editorRef.current?.focusProperties() },
+    {
+      id: 'page.livePreview',
+      group: '페이지',
+      label: '실시간 미리보기(끄면 원문 모드)',
+      checked: settings.mode === 'live',
+      run: () => {
+        updateSettings({ mode: settings.mode === 'live' ? 'source' : 'live' });
+        announce(settings.mode === 'live' ? '원문 모드로 바꿨습니다.' : '실시간 미리보기로 바꿨습니다.');
+      },
+    },
+    { id: 'page.split', group: '페이지', label: '빠른 미리보기 나란히 보기', checked: settings.split, run: () => updateSettings({ split: !settings.split }) },
+    { id: 'page.insertImage', group: '페이지', label: '이미지 넣기', disabledReason: editOnlyReason, run: () => editorRef.current?.openImagePicker() },
+    {
+      id: 'page.insertTable',
+      group: '페이지',
+      label: '표 넣기',
+      disabledReason: editOnlyReason,
+      run: () => editorRef.current?.insertText('\n| 머리 1 | 머리 2 |\n| --- | --- |\n|  |  |\n'),
+    },
     ...helpDocs('db-editor').map((doc) => ({ id: `help.${doc.id}`, group: '도움말', label: `도움말: ${doc.title}`, description: doc.summary, run: () => openHelp(doc.id) })),
     { id: 'bundle.open', group: '편집 묶음', label: '편집 묶음 화면 열기(내보내기, 검사 보고서)', run: () => navigate('/bundle') },
     { id: 'go.roadmap', group: '편집기', label: '로드맵 편집기로 바꾸기', run: () => navigate('/roadmap') },
@@ -309,7 +487,7 @@ export function DbEditor({ open, edit = false }: { open: string | null; edit?: b
       if (event.defaultPrevented || dialogsOpen) return;
       const typing = isTypingTarget(event.target);
       for (const command of commandsRef.current) {
-        if (!command.keys || (typing && !command.keys.startsWith('Mod+'))) continue;
+        if (!command.keys || (typing && !/^(Mod\+|F\d)/.test(command.keys))) continue;
         if (!matchesKeys(event, command.keys)) continue;
         event.preventDefault();
         if (isEnabled(command)) command.run();
@@ -353,7 +531,7 @@ export function DbEditor({ open, edit = false }: { open: string | null; edit?: b
     : [];
 
   const helpButton = (
-    <Tooltip label="도움말" description="글·표·코드·수식 쓰는 법" side="right">
+    <Tooltip label="도움말" description="글·표·코드·수식, 편집 화면 쓰는 법" side="right">
       {(trigger) => (
         <button {...trigger} type="button" className="obs-help-button" aria-label="도움말 보기" data-testid="db-help-button" onClick={() => openHelp()}>
           ?
@@ -379,12 +557,16 @@ export function DbEditor({ open, edit = false }: { open: string | null; edit?: b
         </div>
       );
     }
+    if (!page && opening) return <p className="obs-hint p-4">새 페이지를 여는 중…</p>;
     if (!page) {
       const shortcuts = kb.roots[0]?.folders.filter((folder) => folder.index) ?? [];
       return (
         <div className="obs-empty-state">
-          <p className="obs-empty-title">열린 페이지가 없습니다</p>
+          <p className="obs-empty-title">{activePath ? '이 페이지는 지금 묶음에서 지웠거나 옮겼습니다' : '열린 페이지가 없습니다'}</p>
           <div className="flex flex-wrap justify-center gap-2">
+            <button type="button" className="obs-button" aria-disabled={noBundle ? true : undefined} onClick={() => (noBundle ? onDisabled('새 페이지', noBundle) : setDialog({ kind: 'new', id: '' }))}>
+              새 페이지 <kbd>{formatKeys('Mod+Alt+N')}</kbd>
+            </button>
             <button type="button" className="obs-button" onClick={() => setSwitcherOpen(true)}>
               페이지 찾아 열기 <kbd>{formatKeys('Mod+O')}</kbd>
             </button>
@@ -413,25 +595,51 @@ export function DbEditor({ open, edit = false }: { open: string | null; edit?: b
       );
     }
     if (isEditing) {
-      return <EditPane page={page} active={active} state={appState} onOpen={() => setEditing(true)} />;
+      return (
+        <EditPane
+          page={page}
+          active={active}
+          state={appState}
+          workspace={workspace}
+          settings={editorSettings}
+          onSettings={onEditorSettings}
+          editorRef={editorRef}
+          outlineJump={scrollTo}
+          onOpen={() => setEditing(true)}
+          onOpenPage={openById}
+          onMissingPage={openMissing}
+          onOpenUrl={openUrl}
+        />
+      );
     }
+    const basePage = baseKb?.byPath.get(page.path) ?? page;
     return (
       <>
         {draftHere && activeBundle ? (
           <p className="obs-draft-note" data-testid="draft-note">
-            이 페이지에는 편집 묶음 "{activeBundle.name}"의 초안이 있습니다. 아래는 저장소 파일입니다.{' '}
+            이 페이지에는 편집 묶음 "{activeBundle.name}"의 초안이 있습니다. {raw ? '아래는 저장소 파일입니다.' : '아래는 초안을 겹친 미리보기입니다.'}{' '}
             <button type="button" className="obs-link-button" onClick={toggleEdit}>
               편집에서 이어 고치기
             </button>
           </p>
         ) : null}
-        <NoteView key={page.path} page={page} kb={kb} onOpen={(target, inNewTab) => openPage(target, inNewTab)} scrollTo={scrollTo} />
+        <ReadPane
+          page={raw ? basePage : page}
+          workspace={workspace}
+          settings={settings}
+          raw={raw}
+          scrollTo={scrollTo}
+          onOpenPage={openById}
+          onMissingPage={openMissing}
+          onOpenUrl={openUrl}
+          onOpen={(target, inNewTab) => openPage(target, inNewTab ?? false)}
+        />
       </>
     );
   })();
 
   return (
-    <div className="obs-root" data-testid="db-editor">
+    <div className={`obs-root${settings.theme === 'system' ? '' : ` theme-${settings.theme}`}`} data-testid="db-editor">
       <h1 id="main-heading" tabIndex={-1} className="sr-only">
         데이터베이스 편집기
       </h1>
@@ -446,7 +654,7 @@ export function DbEditor({ open, edit = false }: { open: string | null; edit?: b
           <RibbonButton label="명령 팔레트" keys="Mod+P" description="이 편집기의 모든 명령을 찾아 실행합니다." onClick={() => setPaletteOpen(true)}>
             <CommandIcon className="size-[18px]" aria-hidden="true" />
           </RibbonButton>
-          <RibbonButton label="새 페이지" description="템플릿으로 새 페이지를 만듭니다." reason={STAGE4_REASON} onClick={() => onDisabled('새 페이지', STAGE4_REASON)}>
+          <RibbonButton label="새 페이지" keys="Mod+Alt+N" description="템플릿으로 새 페이지를 만듭니다." reason={noKb ?? noBundle} onClick={() => (noKb ?? noBundle ? onDisabled('새 페이지', (noKb ?? noBundle)!) : setDialog({ kind: 'new', id: '' }))}>
             <Plus className="size-[18px]" aria-hidden="true" />
           </RibbonButton>
           <RibbonButton label="편집 묶음" description="고친 페이지를 반영 zip으로 내보내고 검사 보고서를 넣습니다." onClick={() => navigate('/bundle')}>
@@ -459,6 +667,9 @@ export function DbEditor({ open, edit = false }: { open: string | null; edit?: b
             <House className="size-[18px]" aria-hidden="true" />
           </RibbonButton>
           <div className="flex-1" />
+          <RibbonButton label="편집기 설정" description="화면 밝기, 처음 여는 편집 보기, 미리보기" onClick={() => setDialog({ kind: 'settings' })}>
+            <Settings className="size-[18px]" aria-hidden="true" />
+          </RibbonButton>
           {!layout.left ? helpButton : null}
         </nav>
         {layout.left ? (
@@ -561,7 +772,7 @@ export function DbEditor({ open, edit = false }: { open: string | null; edit?: b
               <span className="font-medium">{page?.title ?? ''}</span>
             </p>
             {page ? (
-              <Tooltip label={isEditing ? '읽기 보기로' : '편집(원문 모드)으로'} keys="Mod+E" reason={editReason}>
+              <Tooltip label={isEditing ? '읽기 보기로' : `편집(${modeName})으로`} keys="Mod+E" reason={editReason}>
                 {(trigger) => (
                   <button
                     {...trigger}
@@ -578,16 +789,21 @@ export function DbEditor({ open, edit = false }: { open: string | null; edit?: b
                       </>
                     ) : isEditing ? (
                       <>
-                        <Pencil className="size-3.5" aria-hidden="true" /> 편집 · 원문 모드
+                        <Pencil className="size-3.5" aria-hidden="true" /> 편집 · {modeName}
                       </>
                     ) : (
                       <>
-                        <BookOpen className="size-3.5" aria-hidden="true" /> 읽기 · 저장소 원문
+                        <BookOpen className="size-3.5" aria-hidden="true" /> {raw ? '읽기 · 저장소 원문' : '읽기 · 미리보기'}
                       </>
                     )}
                   </button>
                 )}
               </Tooltip>
+            ) : null}
+            {page && !isEditing ? (
+              <button type="button" className="obs-icon-tab" aria-pressed={raw} aria-label="저장소 원문 보이기" title="저장소 원문 보이기" onClick={() => setRaw(!raw)} data-testid="toggle-raw">
+                <FileCode2 className="size-4" aria-hidden="true" />
+              </button>
             ) : null}
           </div>
           <div className="obs-view" data-testid="db-note">
@@ -653,12 +869,61 @@ export function DbEditor({ open, edit = false }: { open: string | null; edit?: b
         open={paletteOpen}
         title="명령 팔레트"
         placeholder="명령 이름이나 초성으로 찾기"
+        // commandItems는 명령의 run을 부르지 않고 감싸기만 합니다(편집기 ref는 누를 때 읽음).
+        // eslint-disable-next-line react-hooks/refs
         items={commandItems(commands)}
         emptyText="맞는 명령이 없습니다."
         onClose={() => setPaletteOpen(false)}
         theme="auto"
       />
       <HelpDialog open={helpOpen} topic={helpTopic} onTopic={setHelpTopic} onClose={() => setHelpOpen(false)} />
+      {dialog?.kind === 'new' && workspace ? (
+        <NewPageDialog
+          open
+          workspace={workspace}
+          initialId={dialog.id}
+          onCreated={(path) => {
+            setDialog(null);
+            setEditing(true);
+            openPath(path, true);
+          }}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {dialog?.kind === 'rename' && workspace && page ? (
+        <RenameDialog
+          open
+          page={page}
+          workspace={workspace}
+          onBeforeRename={async () => {
+            await editorRef.current?.flush();
+          }}
+          onDone={(path) => {
+            setDialog(null);
+            replacePath(page.path, path);
+          }}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {dialog?.kind === 'delete' && workspace && page ? (
+        <DeleteDialog
+          open
+          page={page}
+          workspace={workspace}
+          onOpen={(target, line) => {
+            setDialog(null);
+            openPage(target, true, line);
+          }}
+          onDeprecate={deprecate}
+          onDeleted={() => {
+            setDialog(null);
+            setEditing(false);
+            closeTab(activeTab);
+          }}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+      <SettingsDialog open={dialog?.kind === 'settings'} settings={settings} onChange={setStored} onClose={() => setDialog(null)} />
     </div>
   );
 }

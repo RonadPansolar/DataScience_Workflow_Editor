@@ -37,6 +37,9 @@ export type EditorErrorCode =
   | 'edit.blocked'
   | 'edit.no-changes'
   | 'report.invalid'
+  | 'image.unsupported'
+  | 'image.too-large'
+  | 'page.invalid'
   | 'store.unavailable'
   | 'store.quota'
   | 'store.missing';

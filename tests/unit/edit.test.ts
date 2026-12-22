@@ -124,7 +124,7 @@ describe('반영 zip 내보내기(정책 12.1, 12.9)', () => {
     const { db, loaded, lib, bundle, canonical, fileSha } = await setup();
     const source = `${canonical.replace(/\n*$/, '')}\n\n편집기에서 더한 문단입니다.\n`;
     await saveDraft(db, { bundleId: bundle.id, path: PAGE, source, baseSha256: fileSha, isNew: false });
-    const plan = await planBundle(await listDrafts(db, bundle.id), loaded.bundle, lib.read, lib.library, { today: TODAY });
+    const plan = await planBundle({ drafts: await listDrafts(db, bundle.id), source: loaded.bundle, read: lib.read, library: lib.library, today: TODAY });
     expect(plan.checks.errors).toBe(0);
     expect(plan.files).toEqual([expect.objectContaining({ action: 'modify', path: PAGE })]);
     expect(plan.pages[0]).toMatchObject({ unchanged: false, normalizedOnly: false, conflict: false });
@@ -143,13 +143,13 @@ describe('반영 zip 내보내기(정책 12.1, 12.9)', () => {
   it('바꾼 것이 없으면 내보내지 않고, 차단이 있으면 검토용 zip만 만듭니다', async () => {
     const { db, loaded, lib, bundle, canonical, fileSha } = await setup();
     await saveDraft(db, { bundleId: bundle.id, path: PAGE, source: canonical, baseSha256: fileSha, isNew: false });
-    const same = await planBundle(await listDrafts(db, bundle.id), loaded.bundle, lib.read, lib.library, { today: TODAY });
+    const same = await planBundle({ drafts: await listDrafts(db, bundle.id), source: loaded.bundle, read: lib.read, library: lib.library, today: TODAY });
     expect(same.pages[0]).toMatchObject({ unchanged: true });
     expect(same.files).toEqual([]);
     expect(await codeOf(exportBundle({ bundle, plan: same, source: loaded.bundle, editorVersion: '1.0.0', applicable: true }))).toBe('edit.no-changes');
 
     await saveDraft(db, { bundleId: bundle.id, path: PAGE, source: `${canonical}\n[[없는-페이지]]\n`, baseSha256: fileSha, isNew: false });
-    const broken = await planBundle(await listDrafts(db, bundle.id), loaded.bundle, lib.read, lib.library, { today: TODAY });
+    const broken = await planBundle({ drafts: await listDrafts(db, bundle.id), source: loaded.bundle, read: lib.read, library: lib.library, today: TODAY });
     expect(broken.checks.errors).toBe(1);
     expect(broken.checks.items[0]).toMatchObject({ level: 'error', rule: 'L-2', path: PAGE });
     expect(await codeOf(exportBundle({ bundle, plan: broken, source: loaded.bundle, editorVersion: '1.0.0', applicable: true }))).toBe('edit.blocked');
@@ -169,7 +169,7 @@ describe('반영 zip 내보내기(정책 12.1, 12.9)', () => {
     const page = lib.data.kb.byPath.get(PAGE)!;
     const canonical = reversePage(page.text, { fileId: 'data-types', index: lib.library.index }).source;
     await saveDraft(db, { bundleId: bundle.id, path: PAGE, source: canonical, baseSha256: loaded.bundle.files.find((file) => file.path === PAGE)!.sha256, isNew: false });
-    const plan = await planBundle(await listDrafts(db, bundle.id), loaded.bundle, lib.read, lib.library, { today: TODAY });
+    const plan = await planBundle({ drafts: await listDrafts(db, bundle.id), source: loaded.bundle, read: lib.read, library: lib.library, today: TODAY });
     expect(plan.pages[0]).toMatchObject({ unchanged: false, normalizedOnly: true });
     const written = await exportBundle({ bundle, plan, source: loaded.bundle, editorVersion: '1.0.0', applicable: true, now: NOW });
     expect(written.manifest.pullRequest.body).toContain(`\`${PAGE}\` (정규화만)`);
@@ -179,7 +179,7 @@ describe('반영 zip 내보내기(정책 12.1, 12.9)', () => {
   it('초안의 기준이 묶음의 기준과 다르면 충돌로 막습니다(정책 12.3)', async () => {
     const { db, loaded, lib, bundle, canonical } = await setup();
     await saveDraft(db, { bundleId: bundle.id, path: PAGE, source: `${canonical}\n더함\n`, baseSha256: '0'.repeat(64), isNew: false });
-    const plan = await planBundle(await listDrafts(db, bundle.id), loaded.bundle, lib.read, lib.library, { today: TODAY });
+    const plan = await planBundle({ drafts: await listDrafts(db, bundle.id), source: loaded.bundle, read: lib.read, library: lib.library, today: TODAY });
     expect(plan.pages[0]?.conflict).toBe(true);
     expect(plan.checks.items[0]).toMatchObject({ rule: '12.3', level: 'error' });
     db.close();
@@ -191,7 +191,7 @@ describe('합쳐짐과 보관 원문(정책 2절, 12.1)', () => {
     const { db, loaded, lib, bundle, canonical, fileSha } = await setup();
     const source = `${canonical.replace(/\n*$/, '')}\n\n합칠 문단입니다.\n`;
     await saveDraft(db, { bundleId: bundle.id, path: PAGE, source, baseSha256: fileSha, isNew: false });
-    const plan = await planBundle(await listDrafts(db, bundle.id), loaded.bundle, lib.read, lib.library, { today: TODAY });
+    const plan = await planBundle({ drafts: await listDrafts(db, bundle.id), source: loaded.bundle, read: lib.read, library: lib.library, today: TODAY });
     const written = await exportBundle({ bundle, plan, source: loaded.bundle, editorVersion: '1.0.0', applicable: true, now: NOW });
     const files = written.manifest.files.flatMap((file) => (file.action === 'delete' ? [] : [{ path: file.path, sha256: file.sha256 }]));
     await recordExport(db, bundle, { branch: written.manifest.branch, files, originals: plan.originals, converter: '1.0.0' });
@@ -220,7 +220,7 @@ describe('다시 가져오기와 검사 보고서(정책 11절, 12.9, 12.10)', (
     const { db, loaded, lib, bundle, canonical, fileSha } = await setup();
     const source = `${canonical}\n되살릴 문단\n`;
     await saveDraft(db, { bundleId: bundle.id, path: PAGE, source, baseSha256: fileSha, isNew: false });
-    const plan = await planBundle(await listDrafts(db, bundle.id), loaded.bundle, lib.read, lib.library, { today: TODAY });
+    const plan = await planBundle({ drafts: await listDrafts(db, bundle.id), source: loaded.bundle, read: lib.read, library: lib.library, today: TODAY });
     const written = await exportBundle({ bundle, plan, source: loaded.bundle, editorVersion: '1.0.0', applicable: true, now: NOW });
     const read = await readChangeBundle(written.bytes, '1.0.0');
 
@@ -297,7 +297,7 @@ describe('기준 옮기기와 내보내기 직전 main 확인(정책 12.3, 로�
 });
 
 describe('원문 보관소 판 올리기', () => {
-  it('1판(1·2단계) 저장소를 2판으로 올려도 원본 묶음과 설정이 남고 편집 저장소가 생깁니다', async () => {
+  it('1판(1·2단계) 저장소를 3판으로 올려도 원본 묶음과 설정이 남고 편집·이미지·스냅숏 저장소가 생깁니다', async () => {
     const name = `dsl-editor-upgrade-${Math.random().toString(36).slice(2)}`;
     const loaded = await loadFixture();
     const v1 = await openDB(name, 1, {
@@ -311,20 +311,20 @@ describe('원문 보관소 판 올리기', () => {
     await v1.put('settings', { key: 'activeSourceId', value: loaded.bundle.id });
     v1.close();
     const db = await openEditorDB({ name });
-    expect(db.version).toBe(2);
-    expect([...db.objectStoreNames].sort()).toEqual(['blobs', 'bundles', 'drafts', 'originals', 'settings', 'sources']);
+    expect(db.version).toBe(3);
+    expect([...db.objectStoreNames].sort()).toEqual(['assets', 'blobs', 'bundles', 'drafts', 'originals', 'settings', 'snapshots', 'sources']);
     expect((await listSources(db)).map((source) => source.id)).toEqual([loaded.bundle.id]);
     expect((await db.get('settings', 'activeSourceId'))?.value).toBe(loaded.bundle.id);
     db.close();
   });
 });
 
-describe('작업 보관 파일 2판과 초안 알림(정책 12.2)', () => {
+describe('작업 보관 파일 3판과 초안 알림(정책 12.2)', () => {
   it('편집 묶음, 초안, 보관 원문을 담아 옮기고, 1판 파일도 그대로 가져옵니다', async () => {
     const { db, bundle, canonical, fileSha } = await setup();
     await saveDraft(db, { bundleId: bundle.id, path: PAGE, source: `${canonical}\n옮길 초안\n`, baseSha256: fileSha, isNew: false });
     const exported = await exportWorkArchive(db, '1.0.0', NOW);
-    expect(exported.manifest).toMatchObject({ schemaVersion: 2, counts: { bundles: 1, drafts: 1, originals: 0 } });
+    expect(exported.manifest).toMatchObject({ schemaVersion: 3, counts: { bundles: 1, drafts: 1, originals: 0, assets: 0 } });
     const content = await parseWorkArchive(exported.bytes, '1.0.0');
     const other = await freshDb();
     await replaceWithWorkArchive(other, content);
@@ -339,6 +339,7 @@ describe('작업 보관 파일 2판과 초안 알림(정책 12.2)', () => {
     delete manifest.counts.bundles;
     delete manifest.counts.drafts;
     delete manifest.counts.originals;
+    delete manifest.counts.assets;
     const settings = (JSON.parse(decodeUtf8(files.get('stores/settings.json')!)) as { key: string }[]).filter((record) => record.key !== 'activeBundleId');
     manifest.counts.settings = settings.length;
     const v1 = writeZip([

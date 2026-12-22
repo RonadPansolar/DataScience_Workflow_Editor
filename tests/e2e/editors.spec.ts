@@ -72,11 +72,11 @@ test('데이터베이스 편집기: 파일 탐색기, 속성, 개요, 찾기, �
   await page.locator('#obs-search-input').fill('이름');
   await expect(editor.locator('.obs-search-results')).toContainText('데이터 유형');
 
-  // 아주 작은 도움말 단추 → 글·표·코드·수식 도움말
+  // 아주 작은 도움말 단추 → 글·표·코드·수식, 편집 화면 도움말
   await page.getByTestId('db-help-button').click();
   const help = page.getByRole('dialog', { name: '데이터베이스 편집기 도움말' });
   await expect(help).toBeVisible();
-  await expect(help.getByRole('navigation', { name: '도움말 차례' }).getByRole('button')).toHaveText([/글 작성/, /표 작성/, /코드 작성/, /수식 작성/]);
+  await expect(help.getByRole('navigation', { name: '도움말 차례' }).getByRole('button')).toHaveText([/글 작성/, /표 작성/, /코드 작성/, /수식 작성/, /편집 화면 쓰기/]);
   await expect(help.getByRole('heading', { name: '글 작성', level: 3 })).toBeVisible();
   await expectNoAxeViolations(page);
   await help.getByRole('button', { name: /수식 작성/ }).click();

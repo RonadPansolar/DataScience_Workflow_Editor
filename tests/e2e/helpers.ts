@@ -60,3 +60,26 @@ export async function openRepoZip(page: Page, file = fixtureZip()): Promise<void
   await page.goto('./#/load');
   await page.getByTestId('repo-zip-drop').locator('input[type=file]').setInputFiles(file);
 }
+
+/**
+ * CodeMirror 편집기의 글. 원문 모드에서는 줄마다 글이 그대로 보이므로 .cm-line을 모읍니다(짧은 시험 페이지는 모두 그려짐).
+ * 실시간 미리보기에서는 숨긴 기호가 빠지니, 정확한 글이 필요하면 먼저 원문 모드로 바꿉니다.
+ */
+export async function editorText(page: Page): Promise<string> {
+  return page.getByTestId('page-editor-text').evaluate((element) => [...element.querySelectorAll('.cm-line')].map((line) => line.textContent ?? '').join('\n'));
+}
+
+/** 편집기의 글을 통째로 바꿉니다(모두 고르기 + 글 넣기). */
+export async function setEditorText(page: Page, text: string): Promise<void> {
+  const content = page.getByTestId('page-editor-text');
+  await content.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText(text);
+}
+
+/** 원문 모드로 바꾸고 글이 그려질 때까지 기다립니다. */
+export async function sourceMode(page: Page): Promise<void> {
+  await page.getByTestId('mode-source').click();
+  await expect(page.getByTestId('mode-source')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('page-editor-text').locator('.cm-line').first()).toBeVisible();
+}

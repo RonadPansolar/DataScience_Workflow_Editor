@@ -416,7 +416,9 @@ export function convertInline(text: string, env: InlineEnv): string {
     if (c === '\\' && i + 1 < s.length && ASCII_PUNCT.test(s[i + 1]!)) {
       const n = s[i + 1]!;
       const lineStart = i === 0 || prev === '\n';
-      if (n === '=' || n === '%' || (n === '#' && !lineStart)) {
+      // 줄 앞의 \#는 제목이 될 때(# 뒤에 공백)만 남기고, 그 밖의 #는 글자로 씁니다(MDX에서 같은 글자).
+      const headingLike = lineStart && /^#*(?:[ \t]|$)/.test(s.slice(i + 2));
+      if (n === '=' || n === '%' || (n === '#' && !headingLike)) {
         txt(n);
         report.norm('I-4');
       } else out(`\\${n}`);

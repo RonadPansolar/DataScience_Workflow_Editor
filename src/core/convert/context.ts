@@ -180,7 +180,11 @@ export function buildConvertLibrary(files: LibraryFiles): ConvertLibrary {
   return { index: buildLinkIndex(pages, assets, notebooks), templateOrder, tags };
 }
 
-export function contextFor(library: ConvertLibrary, path: string, options: { isNew?: boolean; today: string; checkMath?: ConvertContext['checkMath'] }): ConvertContext {
+export function contextFor(
+  library: ConvertLibrary,
+  path: string,
+  options: { isNew?: boolean; today: string; checkMath?: ConvertContext['checkMath']; checkMermaid?: ConvertContext['checkMermaid'] },
+): ConvertContext {
   return {
     path,
     fileId: fileIdOf(path),
@@ -191,5 +195,6 @@ export function contextFor(library: ConvertLibrary, path: string, options: { isN
     index: library.index,
     today: options.today,
     ...(options.checkMath ? { checkMath: options.checkMath } : {}),
+    ...(options.checkMermaid ? { checkMermaid: options.checkMermaid } : {}),
   };
 }

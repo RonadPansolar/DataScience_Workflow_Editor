@@ -4,9 +4,9 @@ import { propertyText } from '../../core/kb/front-matter.ts';
 import type { KbIndex, KbPage } from '../../core/kb/kb-index.ts';
 import { parseWikiTarget } from '../../core/kb/scan.ts';
 
-// 노트 보기: Obsidian처럼 맨 위에 제목, 그 아래 속성, 그 아래 본문 원문입니다.
-// 이 판은 저장소 원문(MDX)을 읽기 전용으로 보여 주고, 제목·코드·인용·표 줄에 모양만 입힙니다.
-// 편집 원문(Obsidian 표기)으로 바꾸는 역변환과 편집은 4단계에서 더해집니다.
+// 노트 보기: Obsidian처럼 맨 위에 제목, 그 아래 속성, 그 아래 본문입니다.
+// 읽기 보기의 본문은 빠른 미리보기(PreviewFrame)이고, "저장소 원문 보이기"를 켜면 이 파일의 NoteView가
+// 저장소 원문(MDX)을 읽기 전용으로 보여 주며 제목·코드·인용·표 줄에 모양만 입힙니다.
 
 type LineKind = 'blank' | 'heading' | 'fence' | 'code' | 'math' | 'quote' | 'callout' | 'list' | 'table' | 'jsx' | 'hr' | 'text';
 
@@ -154,23 +154,11 @@ interface NoteViewProps {
   readonly scrollTo: { line: number; nonce: number } | null;
 }
 
-export function NoteView({ page, kb, onOpen, scrollTo }: NoteViewProps) {
-  const lines = useMemo(() => classifyLines(page.body, page.bodyLine), [page]);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!scrollTo) return;
-    const element = containerRef.current?.querySelector<HTMLElement>(`[data-line="${scrollTo.line}"]`);
-    if (!element) return;
-    element.scrollIntoView({ block: 'center' });
-    element.classList.remove('obs-line-flash');
-    void element.offsetWidth;
-    element.classList.add('obs-line-flash');
-  }, [scrollTo]);
-
+/** 노트 머리: 제목과 속성(읽기 보기의 미리보기 위, Obsidian처럼 속성을 늘 보임 — 정책 3.4) */
+export function NoteHeader({ page, kb, onOpen }: { page: KbPage; kb: KbIndex; onOpen: (page: KbPage, newTab?: boolean) => void }) {
   const entries = page.data ? Object.entries(page.data) : [];
   return (
-    <div ref={containerRef} className="obs-note">
+    <>
       <h2 className="obs-inline-title">{page.title}</h2>
       <section aria-label="속성" className="obs-props">
         <p className="obs-props-heading">속성</p>
@@ -193,6 +181,27 @@ export function NoteView({ page, kb, onOpen, scrollTo }: NoteViewProps) {
           })}
         </dl>
       </section>
+    </>
+  );
+}
+
+export function NoteView({ page, kb, onOpen, scrollTo }: NoteViewProps) {
+  const lines = useMemo(() => classifyLines(page.body, page.bodyLine), [page]);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!scrollTo) return;
+    const element = containerRef.current?.querySelector<HTMLElement>(`[data-line="${scrollTo.line}"]`);
+    if (!element) return;
+    element.scrollIntoView({ block: 'center' });
+    element.classList.remove('obs-line-flash');
+    void element.offsetWidth;
+    element.classList.add('obs-line-flash');
+  }, [scrollTo]);
+
+  return (
+    <div ref={containerRef} className="obs-note">
+      <NoteHeader page={page} kb={kb} onOpen={onOpen} />
       <div className="obs-source" aria-label="본문 원문(읽기 전용)" role="group">
         {lines.map((line) => (
           <div key={line.no} data-line={line.no} className={`obs-line obs-line-${line.kind} ${line.level ? `obs-line-h${line.level}` : ''}`}>

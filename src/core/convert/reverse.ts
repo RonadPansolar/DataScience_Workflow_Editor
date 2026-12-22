@@ -550,6 +550,12 @@ export function reverseInline(line: string, state: State | { ctx: ReverseContext
       i += all.length;
       continue;
     }
+    // 낱말 앞의 #는 Obsidian에서 태그가 되므로 글자로 남기려면 이스케이프합니다(R-13, T-6).
+    if (c === '#' && (i === 0 || /\s/.test(line[i - 1]!)) && /[\p{L}\p{N}_/-]/u.test(line[i + 1] ?? '')) {
+      out += '\\#';
+      i++;
+      continue;
+    }
     out += c;
     i++;
   }

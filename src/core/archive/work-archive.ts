@@ -2,7 +2,18 @@ import { z } from 'zod';
 import { base64ToBytes, bytesToBase64, decodeUtf8, utf8 } from '../bytes.ts';
 import { EditorError } from '../errors.ts';
 import { sha256Hex } from '../hash.ts';
-import { draftSchema, editBundleSchema, keptOriginalSchema, type Draft, type EditBundle, type KeptOriginal } from '../edit/types.ts';
+import {
+  draftAssetSchema,
+  draftSchema,
+  editBundleSchema,
+  keptOriginalSchema,
+  snapshotSchema,
+  type Draft,
+  type DraftAsset,
+  type EditBundle,
+  type KeptOriginal,
+  type Snapshot,
+} from '../edit/types.ts';
 import { sourceBundleSchema, type SourceBundle } from '../source/types.ts';
 import type { EditorDB, SettingRecord } from '../store/db.ts';
 import { BROWSER_LOCAL_SETTINGS, isSettingKey, SETTING_SCHEMAS } from '../store/settings.ts';
@@ -13,7 +24,8 @@ import { writeZip } from '../zip/write.ts';
 
 // 작업 보관 파일: 원문 보관소 전체를 zip 하나로 내보내고 가져옵니다(데이터베이스 편집기 정책 12.2).
 // 다른 기기·브라우저로 옮길 때와 백업에 씁니다. 1판은 설정, 원본 묶음, 파일 내용이고,
-// 2판(3단계)은 편집 묶음, 초안, 보관 원문을 더합니다. 1판 파일도 그대로 가져옵니다.
+// 2판(3단계)은 편집 묶음, 초안, 보관 원문을, 3판(4단계)은 이미지 초안과 지난 상태(정책 12.2 "5분마다")를 더합니다.
+// 1·2판 파일도 그대로 가져옵니다.
 //
 // dsl-work-archive-<날짜>.zip
 // ├─ archive.json          kind, schemaVersion, 편집기 판, 만든 시각, 개수
@@ -22,10 +34,12 @@ import { writeZip } from '../zip/write.ts';
 // ├─ stores/blobs.json     [{ sha256, base64 }]   파일 내용. 가져올 때 SHA-256을 다시 계산해 확인합니다.
 // ├─ stores/bundles.json   [편집 묶음]            (2판)
 // ├─ stores/drafts.json    [초안]                 (2판)
-// └─ stores/originals.json [보관 원문]            (2판)
+// ├─ stores/originals.json [보관 원문]            (2판)
+// ├─ stores/assets.json    [이미지 초안, base64]  (3판) 가져올 때 SHA-256을 다시 계산해 확인합니다.
+// └─ stores/snapshots.json [지난 상태]            (3판)
 
 export const WORK_ARCHIVE_KIND = 'dsl.work-archive';
-export const WORK_ARCHIVE_SCHEMA_VERSION = 2;
+export const WORK_ARCHIVE_SCHEMA_VERSION = 3;
 
 const FILES = {
   manifest: 'archive.json',
@@ -38,12 +52,14 @@ const EDIT_FILES = {
   drafts: 'stores/drafts.json',
   originals: 'stores/originals.json',
 } as const;
-const ALLOWED = new Set<string>([...Object.values(FILES), ...Object.values(EDIT_FILES), 'stores/']);
+const ASSET_FILE = 'stores/assets.json';
+const SNAPSHOT_FILE = 'stores/snapshots.json';
+const ALLOWED = new Set<string>([...Object.values(FILES), ...Object.values(EDIT_FILES), ASSET_FILE, SNAPSHOT_FILE, 'stores/']);
 
 const countSchema = z.number().int().nonnegative();
 export const workArchiveManifestSchema = z.strictObject({
   kind: z.literal(WORK_ARCHIVE_KIND),
-  schemaVersion: z.union([z.literal(1), z.literal(2)]),
+  schemaVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   editor: z.strictObject({ version: z.string().regex(VERSION_PATTERN) }),
   createdAt: z.iso.datetime(),
   counts: z.strictObject({
@@ -53,12 +69,16 @@ export const workArchiveManifestSchema = z.strictObject({
     bundles: countSchema.optional(),
     drafts: countSchema.optional(),
     originals: countSchema.optional(),
+    assets: countSchema.optional(),
+    snapshots: countSchema.optional(),
   }),
 });
 export type WorkArchiveManifest = z.infer<typeof workArchiveManifestSchema>;
 
 const settingRecordSchema = z.strictObject({ key: z.string(), value: z.unknown() });
 const blobEntrySchema = z.strictObject({ sha256: z.string().regex(/^[0-9a-f]{64}$/), base64: z.string() });
+/** 이미지 초안을 JSON에 담는 모양: 바이트는 base64 */
+const assetEntrySchema = draftAssetSchema.omit({ data: true }).extend({ base64: z.string() });
 
 export interface WorkArchiveContent {
   readonly manifest: WorkArchiveManifest;
@@ -68,6 +88,8 @@ export interface WorkArchiveContent {
   readonly bundles: readonly EditBundle[];
   readonly drafts: readonly Draft[];
   readonly originals: readonly KeptOriginal[];
+  readonly assets: readonly DraftAsset[];
+  readonly snapshots: readonly Snapshot[];
   readonly warnings: readonly string[];
 }
 
@@ -93,14 +115,16 @@ export async function exportWorkArchive(
   editorVersion: string,
   now: Date = new Date(),
 ): Promise<{ bytes: Uint8Array<ArrayBuffer>; fileName: string; manifest: WorkArchiveManifest }> {
-  const tx = db.transaction(['settings', 'sources', 'blobs', 'bundles', 'drafts', 'originals'], 'readonly');
-  const [settings, sources, blobs, bundles, drafts, originals] = await Promise.all([
+  const tx = db.transaction(['settings', 'sources', 'blobs', 'bundles', 'drafts', 'originals', 'assets', 'snapshots'], 'readonly');
+  const [settings, sources, blobs, bundles, drafts, originals, assets, snapshots] = await Promise.all([
     tx.objectStore('settings').getAll(),
     tx.objectStore('sources').getAll(),
     tx.objectStore('blobs').getAll(),
     tx.objectStore('bundles').getAll(),
     tx.objectStore('drafts').getAll(),
     tx.objectStore('originals').getAll(),
+    tx.objectStore('assets').getAll(),
+    tx.objectStore('snapshots').getAll(),
   ]);
   await tx.done;
   const byKey = <T,>(key: (item: T) => string) => (a: T, b: T) => (key(a) < key(b) ? -1 : 1);
@@ -122,6 +146,8 @@ export async function exportWorkArchive(
       bundles: bundles.length,
       drafts: drafts.length,
       originals: originals.length,
+      assets: assets.length,
+      snapshots: snapshots.length,
     },
   };
   const bytes = writeZip([
@@ -132,6 +158,13 @@ export async function exportWorkArchive(
     { path: EDIT_FILES.bundles, data: json([...bundles].sort(byKey((item: EditBundle) => item.id))) },
     { path: EDIT_FILES.drafts, data: json([...drafts].sort(byKey((item: Draft) => item.key))) },
     { path: EDIT_FILES.originals, data: json([...originals].sort(byKey((item: KeptOriginal) => item.path))) },
+    {
+      path: ASSET_FILE,
+      data: json(
+        [...assets].sort(byKey((item: DraftAsset) => item.key)).map(({ data, ...rest }) => ({ ...rest, base64: bytesToBase64(data) })),
+      ),
+    },
+    { path: SNAPSHOT_FILE, data: json([...snapshots].sort(byKey((item: Snapshot) => item.id))) },
   ]);
   return { bytes, fileName: workArchiveFileName(now), manifest };
 }
@@ -260,13 +293,43 @@ export async function parseWorkArchive(input: Uint8Array, editorVersion: string)
   const orphan = drafts.filter((draft) => !bundleIds.has(draft.bundleId));
   if (orphan.length > 0) throw invalid('묶음이 없는 초안이 들어 있습니다.', orphan.slice(0, 10).map((draft) => draft.key));
 
+  // 이미지 초안(3판): 바이트의 SHA-256을 다시 계산해 기록과 맞는지 봅니다.
+  const assets: DraftAsset[] = [];
+  const assetEntry = byName.get(ASSET_FILE);
+  if (!assetEntry && manifest.schemaVersion >= 3) throw invalid('작업 보관 파일에 빠진 파일이 있습니다.', [ASSET_FILE]);
+  if (assetEntry) {
+    const result = z.array(assetEntrySchema).safeParse(readJson(readZipEntry(input, assetEntry), ASSET_FILE));
+    if (!result.success) throw invalid('이미지 초안 목록의 모양이 틀립니다.', zodDetails(result.error, ASSET_FILE));
+    for (const { base64, ...rest } of result.data) {
+      let data: Uint8Array;
+      try {
+        data = base64ToBytes(base64);
+      } catch {
+        throw invalid('이미지 초안을 읽지 못했습니다(base64 아님).', [rest.key]);
+      }
+      if ((await sha256Hex(data)) !== rest.sha256 || data.byteLength !== rest.size) {
+        throw new EditorError('archive.integrity', '작업 보관 파일 안의 이미지 초안이 바뀌었거나 손상되었습니다.', { details: [rest.path] });
+      }
+      if (!bundleIds.has(rest.bundleId)) throw invalid('묶음이 없는 이미지 초안이 들어 있습니다.', [rest.key]);
+      assets.push(draftAssetSchema.parse({ ...rest, data }));
+    }
+  }
+
+  // 지난 상태(3판). 묶음이 없는 것은 받지 않습니다.
+  const snapshots = byName.has(SNAPSHOT_FILE) || manifest.schemaVersion >= 3 ? readStore(SNAPSHOT_FILE, snapshotSchema, '지난 상태') : [];
+  const orphanSnapshots = snapshots.filter((snapshot) => !bundleIds.has(snapshot.bundleId));
+  if (orphanSnapshots.length > 0) throw invalid('묶음이 없는 지난 상태가 들어 있습니다.', orphanSnapshots.slice(0, 10).map((snapshot) => snapshot.id));
+
   const counts = { settings: settings.length + skippedLocal, sources: sources.length, blobs: blobs.size };
   if (counts.settings !== manifest.counts.settings || counts.sources !== manifest.counts.sources || counts.blobs !== manifest.counts.blobs) {
     throw invalid('작업 보관 파일의 개수 기록이 내용과 다릅니다.', [JSON.stringify(manifest.counts), JSON.stringify(counts)]);
   }
   if (
     manifest.schemaVersion >= 2 &&
-    (manifest.counts.bundles !== bundles.length || manifest.counts.drafts !== drafts.length || manifest.counts.originals !== originals.length)
+    (manifest.counts.bundles !== bundles.length ||
+      manifest.counts.drafts !== drafts.length ||
+      manifest.counts.originals !== originals.length ||
+      (manifest.schemaVersion >= 3 && (manifest.counts.assets !== assets.length || (manifest.counts.snapshots ?? 0) !== snapshots.length)))
   ) {
     throw invalid('작업 보관 파일의 개수 기록이 내용과 다릅니다.', [JSON.stringify(manifest.counts)]);
   }
@@ -284,12 +347,12 @@ export async function parseWorkArchive(input: Uint8Array, editorVersion: string)
     settings.splice(activeIndex, 1);
     warnings.push('기준 원본 묶음 설정이 없는 묶음을 가리켜 뺐습니다.');
   }
-  return { manifest, settings, sources, blobs, bundles, drafts, originals, warnings };
+  return { manifest, settings, sources, blobs, bundles, drafts, originals, assets, snapshots, warnings };
 }
 
 /** 검사를 마친 작업 보관 파일로 이 브라우저의 원문 보관소를 모두 바꿉니다(한 트랜잭션). 이 브라우저에만 뜻이 있는 설정은 지킵니다. */
 export async function replaceWithWorkArchive(db: EditorDB, content: WorkArchiveContent): Promise<void> {
-  const tx = db.transaction(['settings', 'sources', 'blobs', 'bundles', 'drafts', 'originals'], 'readwrite');
+  const tx = db.transaction(['settings', 'sources', 'blobs', 'bundles', 'drafts', 'originals', 'assets', 'snapshots'], 'readwrite');
   const settings = tx.objectStore('settings');
   const sources = tx.objectStore('sources');
   const blobs = tx.objectStore('blobs');
@@ -298,12 +361,23 @@ export async function replaceWithWorkArchive(db: EditorDB, content: WorkArchiveC
     const record = await settings.get(key);
     if (record) local.push(record);
   }
-  await Promise.all([settings.clear(), sources.clear(), blobs.clear(), tx.objectStore('bundles').clear(), tx.objectStore('drafts').clear(), tx.objectStore('originals').clear()]);
+  await Promise.all([
+    settings.clear(),
+    sources.clear(),
+    blobs.clear(),
+    tx.objectStore('bundles').clear(),
+    tx.objectStore('drafts').clear(),
+    tx.objectStore('originals').clear(),
+    tx.objectStore('assets').clear(),
+    tx.objectStore('snapshots').clear(),
+  ]);
   for (const record of [...content.settings, ...local]) await settings.put(record);
   for (const bundle of content.sources) await sources.put(bundle);
   for (const [sha256, bytes] of content.blobs) await blobs.put({ sha256, bytes });
   for (const bundle of content.bundles) await tx.objectStore('bundles').put(bundle);
   for (const draft of content.drafts) await tx.objectStore('drafts').put(draft);
   for (const original of content.originals) await tx.objectStore('originals').put(original);
+  for (const asset of content.assets) await tx.objectStore('assets').put(asset);
+  for (const snapshot of content.snapshots) await tx.objectStore('snapshots').put(snapshot);
   await tx.done;
 }

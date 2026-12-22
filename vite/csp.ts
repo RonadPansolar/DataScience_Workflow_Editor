@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import type { Plugin } from 'vite';
+import { FRAME_SCRIPT, FRAME_STYLE } from '../src/core/preview/frame.ts';
 
 /**
  * 편집기 웹앱의 콘텐츠 보안 정책(CSP)입니다(데이터베이스 편집기 정책 12.11).
@@ -7,15 +9,22 @@ import type { Plugin } from 'vite';
  * - 인라인 스크립트와 인라인 스타일을 받지 않고, 다른 틀(iframe)과 양식 보내기를 막습니다.
  * - GitHub Pages는 응답 헤더를 바꿀 수 없어 `<meta>`로 넣습니다.
  *   그래서 `frame-ancestors`(다른 사이트가 편집기를 틀 안에 넣는 것 막기)는 걸 수 없습니다.
- * - 미리보기 틀(정책 V-10)을 만드는 4단계에서 `frame-src`를 다시 정합니다.
+ * - 빠른 미리보기 틀(정책 V-10)은 srcdoc iframe이라 이 CSP를 물려받습니다. 틀의 스크립트와 스타일
+ *   (src/core/preview/frame.ts) 두 개만 해시로 허용하므로, 페이지 글에 든 스크립트·이벤트 속성·인라인 스타일은 틀 안에서도 막힙니다.
+ *   틀은 주소를 불러오지 않으므로 `frame-src`는 그대로 'none'입니다.
  */
 export const GITHUB_API_ORIGIN = 'https://api.github.com';
 export const GITHUB_RAW_ORIGIN = 'https://raw.githubusercontent.com';
 
+/** CSP 해시 값('sha256-…') */
+export function cspHash(text: string): string {
+  return `'sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}'`;
+}
+
 export const CSP_DIRECTIVES: Readonly<Record<string, readonly string[]>> = {
   'default-src': ["'none'"],
-  'script-src': ["'self'"],
-  'style-src': ["'self'"],
+  'script-src': ["'self'", cspHash(FRAME_SCRIPT)],
+  'style-src': ["'self'", cspHash(FRAME_STYLE)],
   'img-src': ["'self'", 'data:', 'blob:'],
   'font-src': ["'self'"],
   'connect-src': ["'self'", GITHUB_API_ORIGIN, GITHUB_RAW_ORIGIN],

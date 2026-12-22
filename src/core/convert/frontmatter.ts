@@ -4,9 +4,9 @@ import { Reporter } from './types.ts';
 
 // 속성(P 규칙, 정책 4.2)과 속성 태그(T-1~T-4). 값의 형식은 라이브러리 lib/kb-schema.ts를 따릅니다.
 
-type FieldType = 'string' | 'id' | 'enum' | 'int' | 'bool' | 'date' | 'list' | 'idlist' | 'sources';
+export type FieldType = 'string' | 'id' | 'enum' | 'int' | 'bool' | 'date' | 'list' | 'idlist' | 'sources';
 
-interface FieldSpec {
+export interface FieldSpec {
   readonly type: FieldType;
   readonly required?: boolean;
 }
