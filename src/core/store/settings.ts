@@ -10,6 +10,8 @@ export const SETTING_SCHEMAS = {
   sourceTarget: sourceTargetSchema,
   /** 마지막으로 작업 보관 파일을 내보낸 시각 */
   lastArchiveExportAt: z.iso.datetime(),
+  /** 지금 고치는 편집 묶음(3단계) */
+  activeBundleId: z.string().regex(/^bnd-[0-9A-HJKMNP-TV-Z]{26}$/),
   /** 영구 저장을 요청한 기록 */
   persistence: z.strictObject({ requestedAt: z.iso.datetime(), granted: z.boolean().nullable() }),
 } as const;

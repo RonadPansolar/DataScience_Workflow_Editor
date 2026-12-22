@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-// 주소의 # 뒤를 화면 경로로 씁니다(#/load, #/source/…, #/bundle, #/db?open=<페이지 id>, #/roadmap?focus=<노드 id>). 정적 호스팅 어디서나 새로고침해도 같은 화면이 열립니다.
+// 주소의 # 뒤를 화면 경로로 씁니다(#/load, #/source/…, #/bundle, #/db?open=<페이지 id>[&edit=1], #/roadmap?focus=<노드 id>). 정적 호스팅 어디서나 새로고침해도 같은 화면이 열립니다.
 
 export type Route =
   | { name: 'home' }
@@ -9,7 +9,7 @@ export type Route =
   | { name: 'archive' }
   | { name: 'bundle' }
   | { name: 'about' }
-  | { name: 'db'; open: string | null }
+  | { name: 'db'; open: string | null; edit: boolean }
   | { name: 'roadmap'; focus: string | null }
   | { name: 'not-found'; path: string };
 
@@ -36,7 +36,7 @@ export function parseRoute(path: string): Route {
   if (clean === '/archive') return { name: 'archive' };
   if (clean === '/bundle') return { name: 'bundle' };
   if (clean === '/about') return { name: 'about' };
-  if (clean === '/db') return { name: 'db', open: query.get('open') };
+  if (clean === '/db') return { name: 'db', open: query.get('open'), edit: query.get('edit') === '1' };
   if (clean === '/roadmap') return { name: 'roadmap', focus: query.get('focus') };
   if (clean === '/source') return { name: 'source', id: null };
   const match = /^\/source\/(src-[0-9A-HJKMNP-TV-Z]{26})$/.exec(clean);

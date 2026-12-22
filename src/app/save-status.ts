@@ -7,13 +7,26 @@ import type { StorageStatus } from '../core/store/persist.ts';
 export const ARCHIVE_REMIND_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface DraftBacklog {
-  /** 마지막 작업 보관 파일 뒤에 바뀐(내보내지 않은) 초안 수. 초안은 3단계부터 생깁니다. */
+  /** 마지막 작업 보관 파일 뒤에 바뀐(내보내지 않은) 초안 수 */
   readonly unexported: number;
   /** 그 초안 가운데 가장 먼저 바뀐 시각 */
   readonly oldestAt: string | null;
 }
 
 export const NO_DRAFTS: DraftBacklog = { unexported: 0, oldestAt: null };
+
+/** 마지막 작업 보관 파일 뒤에 바뀐 초안을 셉니다(합쳐진 묶음의 초안은 지워지므로 세지 않음). */
+export function draftBacklog(drafts: readonly { readonly updatedAt: string }[], lastArchiveExportAt: string | null): DraftBacklog {
+  const since = lastArchiveExportAt ? Date.parse(lastArchiveExportAt) : Number.NEGATIVE_INFINITY;
+  let unexported = 0;
+  let oldestAt: string | null = null;
+  for (const draft of drafts) {
+    if (!(Date.parse(draft.updatedAt) > since)) continue;
+    unexported += 1;
+    if (oldestAt === null || draft.updatedAt < oldestAt) oldestAt = draft.updatedAt;
+  }
+  return { unexported, oldestAt };
+}
 
 export interface ArchiveReminder {
   /** 작업 보관 파일을 권할 때인가 */

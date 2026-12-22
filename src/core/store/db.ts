@@ -1,13 +1,14 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { EditorError } from '../errors.ts';
+import type { Draft, EditBundle, KeptOriginal } from '../edit/types.ts';
 import type { SourceBundle } from '../source/types.ts';
 
 // 원문 보관소(브라우저 IndexedDB)입니다(데이터베이스 편집기 정책 2절, 12.2).
 // 이름을 dsl-editor로 두어, 같은 출처(github.io)를 쓰는 라이브러리 사이트의 저장 키(dsl:roadmap:*)와 겹치지 않게 합니다.
-// 1단계는 원본 묶음, 파일 내용, 설정을 둡니다. 초안·보관 원문·편집 묶음은 3·4단계에서 판을 올려 더합니다.
+// 1판(1단계): 원본 묶음, 파일 내용, 설정. 2판(3단계): 편집 묶음, 초안, 보관 원문(정책 2절 "원문 보관 규칙", 12.1, 12.2).
 
 export const DB_NAME = 'dsl-editor';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 export interface SettingRecord {
   readonly key: string;
@@ -24,11 +25,14 @@ export interface EditorDBSchema extends DBSchema {
   sources: { key: string; value: SourceBundle; indexes: { loadedAt: string } };
   blobs: { key: string; value: BlobRecord };
   settings: { key: string; value: SettingRecord };
+  bundles: { key: string; value: EditBundle };
+  drafts: { key: string; value: Draft; indexes: { bundleId: string; path: string } };
+  originals: { key: string; value: KeptOriginal };
 }
 
 export type EditorDB = IDBPDatabase<EditorDBSchema>;
-export type StoreName = 'sources' | 'blobs' | 'settings';
-export const STORE_NAMES: readonly StoreName[] = ['sources', 'blobs', 'settings'];
+export type StoreName = 'sources' | 'blobs' | 'settings' | 'bundles' | 'drafts' | 'originals';
+export const STORE_NAMES: readonly StoreName[] = ['sources', 'blobs', 'settings', 'bundles', 'drafts', 'originals'];
 
 export interface OpenOptions {
   readonly name?: string;
@@ -48,6 +52,13 @@ export async function openEditorDB(options: OpenOptions = {}): Promise<EditorDB>
           sources.createIndex('loadedAt', 'loadedAt');
           database.createObjectStore('blobs', { keyPath: 'sha256' });
           database.createObjectStore('settings', { keyPath: 'key' });
+        }
+        if (oldVersion < 2) {
+          database.createObjectStore('bundles', { keyPath: 'id' });
+          const drafts = database.createObjectStore('drafts', { keyPath: 'key' });
+          drafts.createIndex('bundleId', 'bundleId');
+          drafts.createIndex('path', 'path');
+          database.createObjectStore('originals', { keyPath: 'path' });
         }
       },
       blocking() {

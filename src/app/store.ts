@@ -5,7 +5,26 @@ import {
   replaceWithWorkArchive,
   type WorkArchiveContent,
 } from '../core/archive/work-archive.ts';
-import { describeError } from '../core/errors.ts';
+import type { ReadChangeBundle } from '../core/bundle/read.ts';
+import { bundleFromChangeZip } from '../core/edit/restore.ts';
+import {
+  closeMergedBundles,
+  createBundle,
+  deleteBundle,
+  getDraft,
+  getOriginal,
+  listBundles,
+  listDrafts,
+  putRestoredBundle,
+  rebaseBundle,
+  removeDraft,
+  saveDraft,
+  setActiveBundle,
+  setReport,
+  updateBundle,
+} from '../core/edit/store.ts';
+import type { CheckReport, Draft, EditBundle, KeptOriginal } from '../core/edit/types.ts';
+import { describeError, EditorError } from '../core/errors.ts';
 import { compareWithGitHubTree, fetchCommitSha, isFullMatch, loadFromGitHub } from '../core/source/github.ts';
 import { loadFromRepoZip } from '../core/source/repo-zip.ts';
 import {
@@ -34,7 +53,10 @@ import { saveBytes } from './format.ts';
 
 // 편집기 화면의 상태와 동작을 한곳에 둡니다. React 밖의 작은 저장소이고, 화면은 useAppState로 읽습니다.
 
-export type TaskKind = 'github' | 'zip' | 'verify' | 'check-main' | 'archive-export' | 'archive-import';
+export type TaskKind = 'github' | 'zip' | 'verify' | 'check-main' | 'archive-export' | 'archive-import' | 'bundle-export' | 'bundle-import';
+
+/** 화면이 들고 있는 초안 정보(본문은 편집 화면이 따로 읽음) */
+export type DraftInfo = Pick<Draft, 'key' | 'bundleId' | 'path' | 'updatedAt' | 'isNew' | 'baseSha256'>;
 
 export interface Task {
   readonly kind: TaskKind;
@@ -75,6 +97,10 @@ export interface AppState {
   readonly lastLoad: LoadResult | null;
   readonly toasts: readonly Toast[];
   readonly versionChanged: boolean;
+  /** 편집 묶음(정책 12.1), 새것부터 */
+  readonly bundles: readonly EditBundle[];
+  readonly activeBundleId: string | null;
+  readonly drafts: readonly DraftInfo[];
 }
 
 const MAX_TOASTS = 3;
@@ -93,7 +119,14 @@ const initialState: AppState = {
   lastLoad: null,
   toasts: [],
   versionChanged: false,
+  bundles: [],
+  activeBundleId: null,
+  drafts: [],
 };
+
+function draftInfo(draft: Draft): DraftInfo {
+  return { key: draft.key, bundleId: draft.bundleId, path: draft.path, updatedAt: draft.updatedAt, isNew: draft.isNew, baseSha256: draft.baseSha256 };
+}
 
 class AppStore {
   private state: AppState = initialState;
@@ -141,11 +174,14 @@ class AppStore {
 
   async reload(): Promise<void> {
     const db = this.requireDb();
-    const [sources, activeId, target, lastArchiveExportAt] = await Promise.all([
+    const [sources, activeId, target, lastArchiveExportAt, bundles, activeBundleId, drafts] = await Promise.all([
       listSources(db),
       getActiveSourceId(db),
       getSetting(db, 'sourceTarget'),
       getSetting(db, 'lastArchiveExportAt'),
+      listBundles(db),
+      getSetting(db, 'activeBundleId'),
+      db.getAll('drafts'),
     ]);
     const validActive = activeId && sources.some((source) => source.id === activeId) ? activeId : (sources[0]?.id ?? null);
     this.set({
@@ -153,6 +189,9 @@ class AppStore {
       activeId: validActive,
       target: target ?? { ...DEFAULT_SOURCE_TARGET },
       lastArchiveExportAt: lastArchiveExportAt ?? null,
+      bundles,
+      activeBundleId: activeBundleId && bundles.some((bundle) => bundle.id === activeBundleId) ? activeBundleId : null,
+      drafts: drafts.map(draftInfo),
     });
   }
 
@@ -255,7 +294,12 @@ class AppStore {
   private async storeLoaded(loaded: LoadedSource, via: 'github' | 'zip'): Promise<void> {
     const db = this.requireDb();
     await saveLoadedSource(db, loaded);
+    // 내보낸 출력이 모두 들어온 main이면 편집 묶음을 "합쳐짐"으로 닫습니다(정책 12.1).
+    const merged = await closeMergedBundles(db, loaded.bundle);
     await this.reload();
+    for (const item of merged) {
+      this.toast('success', `main에 합쳐진 편집 묶음("${item.name}")을 닫았습니다. 보관 원문을 "반영됨"으로 확정했습니다.`);
+    }
     const { bundle } = loaded;
     const verified = bundle.verification.method === 'git-tree';
     const title = verified
@@ -297,6 +341,167 @@ class AppStore {
 
   cancelTask(): void {
     this.state.task?.cancel?.();
+  }
+
+  /** 오래 걸리는 일을 하나씩 돌립니다. 실패하면 알림을 띄우고 null을 돌려줍니다. */
+  async runTask<T>(kind: TaskKind, label: string, run: () => Promise<T>, failPrefix?: string): Promise<T | null> {
+    if (!this.beginTask(kind, label)) return null;
+    try {
+      return await run();
+    } catch (error) {
+      this.fail(error, failPrefix);
+      return null;
+    } finally {
+      this.endTask();
+    }
+  }
+
+  get database(): EditorDB {
+    return this.requireDb();
+  }
+
+  // ---------- 편집 묶음과 초안(정책 12.1, 12.2) ----------
+
+  /** 새 편집 묶음을 지금 기준 원본 묶음 위에 만들고 지금 묶음으로 정합니다. */
+  async createEditBundle(name: string, summary: string): Promise<EditBundle | null> {
+    const source = this.state.sources.find((item) => item.id === this.state.activeId);
+    try {
+      if (!source) throw new EditorError('edit.blocked', '먼저 라이브러리를 불러오세요. 편집 묶음은 불러온 기준 위에 만듭니다.');
+      const bundle = await createBundle(this.requireDb(), { name, summary, source });
+      await this.reload();
+      this.toast('success', `편집 묶음("${bundle.name}")을 만들었습니다. 이제 고친 페이지는 이 묶음의 초안으로 저장됩니다.`);
+      return bundle;
+    } catch (error) {
+      this.fail(error, '편집 묶음을 만들지 못했습니다.');
+      return null;
+    }
+  }
+
+  async updateEditBundle(id: string, patch: { name?: string; summary?: string; prNumber?: number | null }): Promise<boolean> {
+    try {
+      await updateBundle(this.requireDb(), id, patch);
+      await this.reload();
+      return true;
+    } catch (error) {
+      this.fail(error, '편집 묶음을 고치지 못했습니다.');
+      return false;
+    }
+  }
+
+  async selectBundle(id: string | null): Promise<void> {
+    try {
+      await setActiveBundle(this.requireDb(), id);
+      await this.reload();
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  /** 편집 묶음과 그 초안을 지웁니다(정책 12.1 "버릴 때", 확인은 화면에서 받음). */
+  async discardBundle(id: string): Promise<void> {
+    const bundle = this.state.bundles.find((item) => item.id === id);
+    try {
+      await deleteBundle(this.requireDb(), id);
+      await this.reload();
+      this.toast('info', `편집 묶음("${bundle?.name ?? id}")과 그 초안을 지웠습니다.`);
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  /** 기준을 새로 불러온 원본 묶음으로 옮깁니다(정책 12.3). */
+  async rebaseEditBundle(id: string, targetId: string, acceptConflicts = false): Promise<boolean> {
+    const target = this.state.sources.find((item) => item.id === targetId);
+    try {
+      if (!target) throw new EditorError('store.missing', '옮겨 갈 원본 묶음을 찾지 못했습니다.');
+      const { conflicts } = await rebaseBundle(this.requireDb(), id, target, { acceptConflicts });
+      await this.reload();
+      this.toast(
+        conflicts.length ? 'warning' : 'success',
+        conflicts.length
+          ? `기준을 옮겼습니다. main에서 바뀐 파일 ${conflicts.length}개는 새 main의 글을 보며 초안을 맞추세요.`
+          : `기준을 ${target.commit ? target.commit.slice(0, 7) : '새 묶음'}으로 옮겼습니다.`,
+        { details: conflicts },
+      );
+      return true;
+    } catch (error) {
+      this.fail(error, '기준을 옮기지 못했습니다.');
+      return false;
+    }
+  }
+
+  /** 초안 저장(자동 저장이 부름). 실패하면 알림을 띄우고 예외를 다시 던집니다. */
+  async saveDraft(input: { bundleId: string; path: string; source: string; baseSha256: string | null; isNew: boolean }): Promise<Draft> {
+    try {
+      const draft = await saveDraft(this.requireDb(), input);
+      const drafts = [...this.state.drafts.filter((item) => item.key !== draft.key), draftInfo(draft)];
+      const bundles = this.state.bundles.map((item) =>
+        item.id === draft.bundleId ? { ...item, updatedAt: draft.updatedAt, status: item.status === 'exported' ? ('editing' as const) : item.status } : item,
+      );
+      this.set({ drafts, bundles });
+      return draft;
+    } catch (error) {
+      this.fail(error, '초안을 저장하지 못했습니다.');
+      throw error;
+    }
+  }
+
+  async discardDraft(bundleId: string, path: string): Promise<void> {
+    try {
+      await removeDraft(this.requireDb(), bundleId, path);
+      this.set({ drafts: this.state.drafts.filter((item) => !(item.bundleId === bundleId && item.path === path)) });
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  async readDraft(bundleId: string, path: string): Promise<Draft | undefined> {
+    return getDraft(this.requireDb(), bundleId, path);
+  }
+
+  async bundleDrafts(bundleId: string): Promise<Draft[]> {
+    return listDrafts(this.requireDb(), bundleId);
+  }
+
+  async readOriginal(path: string): Promise<KeptOriginal | undefined> {
+    return getOriginal(this.requireDb(), path);
+  }
+
+  async setBundleReport(id: string, report: CheckReport): Promise<void> {
+    await setReport(this.requireDb(), id, report);
+    await this.reload();
+  }
+
+  /**
+   * 검사를 마친 반영 zip을 편집 묶음으로 다시 가져옵니다(정책 12.9 "다시 가져오기").
+   * 기준 커밋의 원본 묶음이 있어야 합니다. 없으면 그 커밋을 불러오라고 알립니다.
+   */
+  async restoreChangeZip(read: ReadChangeBundle): Promise<EditBundle | null> {
+    const { manifest } = read;
+    const source = this.state.sources.find(
+      (item) => item.commit === manifest.base.commit && `${item.repo.owner}/${item.repo.name}` === manifest.base.repo,
+    );
+    if (!source) {
+      const [owner = '', name = ''] = manifest.base.repo.split('/');
+      this.toast('warning', `이 반영 zip의 기준 커밋(${manifest.base.commit.slice(0, 7)})을 먼저 불러와야 편집 묶음으로 가져올 수 있습니다.`, {
+        action: { label: '그 커밋 불러오기', run: () => void this.loadFromGitHub({ owner, name, ref: manifest.base.commit }) },
+      });
+      return null;
+    }
+    try {
+      const { bundle, drafts, skipped } = bundleFromChangeZip(read, source.id);
+      const result = await putRestoredBundle(this.requireDb(), bundle, drafts);
+      await this.reload();
+      if (result.existed) this.toast('info', `같은 편집 묶음("${result.bundle.name}")이 이미 있어 그 묶음을 지금 묶음으로 골랐습니다.`);
+      else
+        this.toast('success', `편집 묶음("${bundle.name}")을 가져왔습니다(초안 ${drafts.length}개).`, {
+          details: skipped.map((path) => `편집 원문이 없거나 지우기·옮기기라 초안으로 만들지 않음: ${path}`),
+        });
+      return result.bundle;
+    } catch (error) {
+      this.fail(error, '편집 묶음으로 가져오지 못했습니다.');
+      return null;
+    }
   }
 
   // ---------- 원본 묶음 ----------
@@ -397,7 +602,7 @@ class AppStore {
       await this.reload();
       this.toast(
         'success',
-        `작업 보관 파일을 내보냈습니다: ${fileName} (원본 묶음 ${manifest.counts.sources}개, 파일 내용 ${manifest.counts.blobs}개)`,
+        `작업 보관 파일을 내보냈습니다: ${fileName} (원본 묶음 ${manifest.counts.sources}개, 편집 묶음 ${manifest.counts.bundles ?? 0}개, 초안 ${manifest.counts.drafts ?? 0}개)`,
       );
     } catch (error) {
       this.fail(error, '작업 보관 파일을 내보내지 못했습니다.');
@@ -424,7 +629,9 @@ class AppStore {
     try {
       await replaceWithWorkArchive(this.requireDb(), content);
       await this.reload();
-      this.toast('success', `작업 보관 파일을 가져왔습니다(원본 묶음 ${content.sources.length}개).`, { details: content.warnings });
+      this.toast('success', `작업 보관 파일을 가져왔습니다(원본 묶음 ${content.sources.length}개, 편집 묶음 ${content.bundles.length}개, 초안 ${content.drafts.length}개).`, {
+        details: content.warnings,
+      });
       return true;
     } catch (error) {
       this.fail(error, '작업 보관 파일을 가져오지 못했습니다.');

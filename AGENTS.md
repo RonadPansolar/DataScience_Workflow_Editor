@@ -38,6 +38,14 @@
 - 적용 도구는 라이브러리 복제본에 브랜치와 커밋만 만듭니다. 올리기, Pull Request 열기, 합치기를 도구에 넣지 않습니다. `git`은 `execFileSync`에 인자 배열로만 부릅니다(셸 문자열 금지).
 - 반영 zip을 적용해 달라는 부탁을 받으면 claude.ai 프로젝트 문서 `plan/새-세션-시작-프롬프트.md`의 "반영 zip 적용 프롬프트"를 따릅니다.
 
+## 변환기와 편집 묶음
+
+- 변환 규칙의 기준은 데이터베이스 편집기 정책 4~9절입니다. 규칙을 바꾸면 `CONVERTER_VERSION`(`src/core/convert/types.ts`)을 올리고 규칙 표본(`tests/unit/convert-rules.test.ts`), 역변환·왕복 시험, `samples/all-syntax*.md`를 함께 고칩니다. 실제 라이브러리 왕복은 `pnpm test:live`가 봅니다.
+- 편집 묶음·초안·보관 원문은 `src/core/edit/`에 있습니다. 반영 zip은 편집기 화면이 아니라 `planBundle`·`exportBundle`이 만들고, 내려받기 전에 `readChangeBundle`로 다시 읽어 검사합니다.
+- 원문 보관소 판(`DB_VERSION`)을 올릴 때는 upgrade에서 앞 판의 저장소를 지우지 않고, 작업 보관 파일의 `schemaVersion`과 앞 판 파일 읽기를 함께 고칩니다.
+- 브라우저가 GitHub API를 부르는 곳은 불러오기, 최신 main 확인, 내보내기 직전 main 확인, 브랜치로 Pull Request 찾기입니다. 새 호출을 더하면 README의 횟수 안내와 정책을 함께 고치고 관리자의 결정을 받습니다.
+- 시험용 라이브러리(`tests/helpers/fixture-library.ts`)의 지식 베이스 페이지는 변환기의 정규형으로 써 둡니다. 고치지 않은 페이지의 출력이 파일과 같아야 "바꾼 것 없음" 시험이 맞습니다.
+
 ## 올리기 전에
 
 ```sh

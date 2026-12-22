@@ -32,6 +32,11 @@ export type EditorErrorCode =
   | 'bundle.invalid'
   | 'bundle.newer-editor'
   | 'bundle.integrity'
+  | 'edit.locked'
+  | 'edit.closed'
+  | 'edit.blocked'
+  | 'edit.no-changes'
+  | 'report.invalid'
   | 'store.unavailable'
   | 'store.quota'
   | 'store.missing';
