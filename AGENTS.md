@@ -55,6 +55,14 @@
 - Mermaid는 문법 검사에만 쓰고 처음 쓸 때 내려받습니다. `vite/lazy-chunks.ts`가 Mermaid 묶음을 PWA 미리 저장에서 빼므로, 새로 늦게 불러오는 큰 부품도 같은 방식으로 뺍니다.
 - 같은 페이지는 한 탭에서만 고칩니다(`src/app/edit-lock.ts`, Web Locks). 초안을 쓰는 코드는 잠금을 잡은 탭에서만 돌게 합니다.
 
+## 로드맵 편집기(5단계)
+
+- 로드맵 스키마·저장소 검사 규칙·배치 계산은 라이브러리의 공용 부품(`@dsl/schema`, `@dsl/validate`, `@dsl/roadmap-ui`)을 씁니다. 사본은 `vendor/dsl/`에 있고 `package.json`의 `link:` 의존으로 붙습니다. 사본을 손으로 고치지 않습니다. 라이브러리에서 고친 뒤 `pnpm dsl:sync <커밋>`으로 받고, `pnpm check`가 사본과 `dsl-packages.json`을 견줍니다. 부품은 편집기와 같은 엄격한 타입 설정으로 검사됩니다(라이브러리 `packages/tsconfig.json`).
+- 로드맵 초안은 편집 묶음의 글 초안(`content/roadmap/crisp-dm.json`, `kind: 'text'`)입니다. 쓰기는 `src/core/roadmap/write.ts`(정책안 21.2) 하나로만 하고, main 파일을 읽어 그대로 쓰면 바이트가 같아야 합니다(`tests/unit/roadmap-edit.test.ts`, `pnpm test:live`). main과 같아지면 초안을 지웁니다.
+- 순서 바꾸기는 작업 단계 페이지를 `order:` 줄만 바꾼 글 초안으로 같은 묶음에 넣습니다(정책안 4.2, 21.2의 10). 데이터베이스 편집기에서 그 페이지를 열면 역변환해 편집 원문으로 보이고, 고치면 페이지 초안이 됩니다.
+- 판과 CHANGELOG는 편집할 때가 아니라 내보낼 때 main 기준으로 정합니다(`src/core/roadmap/prepare.ts`, 정책안 11절). CHANGELOG 한 줄을 고치면 CHANGELOG.md 글 초안에 그 줄을 둡니다.
+- 검사 규칙은 저장소 검사와 같은 것(12.6)은 `@dsl/validate`의 결과와 문장을 그대로 쓰고, 나머지 N·E·G·H는 `src/core/roadmap/rules.ts`에 둡니다. 규칙 번호를 더하거나 바꾸면 도움말의 규칙 설명(정책안 20.4)도 함께 고칩니다. 확장 규칙(S·M·K·Q)은 6단계입니다.
+
 ## 올리기 전에
 
 ```sh

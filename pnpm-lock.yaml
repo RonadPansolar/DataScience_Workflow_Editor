@@ -32,6 +32,12 @@ importers:
       '@codemirror/view':
         specifier: 6.44.3
         version: 6.44.3
+      '@dsl/schema':
+        specifier: link:vendor/dsl/schema
+        version: link:vendor/dsl/schema
+      '@dsl/validate':
+        specifier: link:vendor/dsl/validate
+        version: link:vendor/dsl/validate
       '@lezer/highlight':
         specifier: 1.2.5
         version: 1.2.5

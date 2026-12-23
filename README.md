@@ -58,7 +58,7 @@ pnpm build      # dist/ 에 정적 파일이 생깁니다
 
 - **로그인과 토큰이 없고, 저장소에 쓰지 않습니다.** 편집한 결과는 반영 zip으로 내려받고, 처음에는 Claude 세션이, 익숙해지면 관리자가 GitHub 웹으로 라이브러리 저장소에 Pull Request를 엽니다. 합치기는 관리자만 합니다.
 - **작업은 이 브라우저에만 저장합니다.** 원문 보관소는 브라우저 IndexedDB(`dsl-editor`)이고 어디에도 보내지 않습니다. 다른 기기나 브라우저로 옮길 때는 작업 보관 파일을 씁니다.
-- **네트워크로 나가는 곳은 두 곳뿐입니다.** `https://api.github.com`(로그인 없이 시간당 60번 한도: 불러오기 한 번에 두 번, 반영 zip을 내보내기 직전의 main 확인 한두 번, 브랜치로 Pull Request 찾기 한 번. 내보낸 묶음을 편집 묶음 화면에서 열면 인터넷이 될 때 세션마다 한 번 저절로 찾음)과 `https://raw.githubusercontent.com`(파일 받기). 콘텐츠 보안 정책(CSP)이 그 밖의 연결과 인라인 스크립트를 막고, 분석·광고 스크립트는 없습니다.
+- **네트워크로 나가는 곳은 두 곳뿐입니다.** `https://api.github.com`(로그인 없이 시간당 60번 한도: 불러오기 한 번에 두 번, 반영 zip을 내보내기 직전의 main 확인 한두 번, 브랜치로 Pull Request 찾기 한 번. 내보낸 묶음을 편집 묶음 화면에서 열면 인터넷이 될 때 세션마다 한 번 저절로 찾음. 로드맵 묶음의 반영 zip을 내보내기 직전에는 열린 로드맵 Pull Request 확인(H-4)으로 열린 Pull Request 목록 한 번과 그 Pull Request마다 파일 목록 한 번)과 `https://raw.githubusercontent.com`(파일 받기). 콘텐츠 보안 정책(CSP)이 그 밖의 연결과 인라인 스크립트를 막고, 분석·광고 스크립트는 없습니다.
 - **들어오는 파일은 믿지 않고 검사합니다.** zip은 풀기 전에 항목 수(500개)와 풀린 크기(200MB) 상한, `..`·절대 경로·Windows에서 못 쓰는 이름, 같은 이름, 링크, 암호화, 겹친 자료를 확인하고, 풀 때 CRC를 맞춥니다.
 
 GitHub Pages의 편집기와 라이브러리 사이트는 같은 주소(`ronadpansolar.github.io`)를 쓰므로 브라우저 저장소의 출처가 같습니다. 편집기는 저장 이름을 `dsl-editor`로 나눠 라이브러리의 `dsl:roadmap:*` 저장 키와 겹치지 않게 했습니다. GitHub Pages는 응답 헤더를 바꿀 수 없어 CSP를 `<meta>`로 넣으므로, 다른 사이트가 편집기를 틀 안에 넣는 것을 막는 `frame-ancestors`는 걸 수 없습니다.
@@ -84,7 +84,9 @@ GitHub Pages의 편집기와 라이브러리 사이트는 같은 주소(`ronadpa
 | `pnpm test:e2e` | 브라우저 시험. 먼저 `pnpm build`와 `pnpm exec playwright install chromium firefox webkit` |
 | `pnpm test:live` | 실제 라이브러리 main을 불러오는 추적 시험(인터넷 필요) |
 | `pnpm tips:check`, `pnpm tips:links` | 토막상식 스키마 검사, 링크 점검 |
-| `pnpm check` | lint, 타입, 단위 시험, 토막상식 검사를 한 번에 |
+| `pnpm check` | lint, 타입, 단위 시험, 토막상식 검사, 공용 부품 사본 확인을 한 번에 |
+| `pnpm dsl:sync <커밋>` | 라이브러리 공용 부품(`packages/schema`·`validate`·`roadmap-ui`)을 그 커밋으로 받아 `vendor/dsl/`과 `dsl-packages.json`을 새로 씀(로드맵 편집기 정책안 24.7). `--check`는 사본이 잠금과 같은지만 봄 |
+| `node tests/library/build-roadmap-sample.ts --repo <라이브러리 복제본>` | 로드맵 표본(판단 노드와 갈래 둘, 작업 순서 바꾸기)의 반영 zip을 만들어 적용. 그다음 복제본에서 `pnpm index`와 `pnpm build` |
 
 ### 폴더
 
@@ -93,9 +95,11 @@ src/core/        브라우저 로직(화면과 무관): zip/(검사 층), source
                  bundle/(반영 zip: manifest 스키마, 쓰기, 다시 읽기, diff.patch, README),
                  convert/(변환기·역변환기: 편집 원문 ↔ 저장소 MDX, 규칙 P·B·I·L·C·T·A·X·U·R),
                  edit/(편집 묶음·초안·보관 원문, 내보내기 전 검사와 반영 zip, 다시 가져오기, 검사 보고서, main 확인),
-                 kb/(속성 블록·본문 훑기·페이지 색인·구조 요약), roadmap/(로드맵 스키마·배치·검사·개요), library/(두 편집기가 쓰는 자료 만들기)
+                 kb/(속성 블록·본문 훑기·페이지 색인·구조 요약), roadmap/(로드맵 편집: 쓰기 규칙 write.ts, 조작 edit.ts, 검사 N·E·G·H rules.ts,
+                 판과 바뀐 점 changes.ts, CHANGELOG·order 줄 files.ts, 내보내기 준비 prepare.ts, 배치·개요), library/(두 편집기가 쓰는 자료 만들기)
 src/app/         상태 저장소, 주소(#/…) 처리, 표시 도우미, 편집기 자료 캐시, 저장 상태와 작업 보관 알림(save-status.ts),
-                 변환기 색인과 KaTeX 수식 검사(convert-library.ts), 내보내기·검사 보고서·Pull Request 찾기(edit-actions.ts)
+                 변환기 색인과 KaTeX 수식 검사(convert-library.ts), 내보내기(단계·진행률·취소)·검사 보고서·Pull Request 찾기(edit-actions.ts),
+                 로드맵 초안 저장과 순서 바꾸기(roadmap-actions.ts)
 src/components/  위쪽 막대, 상태 표시줄, 알림, 확인 창, 토막상식 카드, 저장 상태 카드 등 화면 부품.
                  home/(첫 화면의 로드맵 개요와 데이터베이스 구조 요약, 늦게 불러옴)
 src/screens/     첫 화면, 불러오기, 원본 묶음, 작업 보관, 편집 묶음(반영 zip 확인 포함), 정보
@@ -107,8 +111,10 @@ data/tips.json   오늘의 토막상식 60개
 vite/            빌드 플러그인(CSP, 토막상식 검사, 부품 라이선스, 도움말)
 tests/           unit/(Vitest), e2e/(Playwright), live/(라이브러리 추적), library/(라이브러리 빌드 시험 준비),
                  helpers/(시험용 라이브러리와 zip 만들기)
-samples/         변환기의 모든 표기 표본과 기대 출력, Obsidian 표기 범위 표본, types/(유형별 표본 7개와 그림)
-scripts/         토막상식 검사와 링크 점검, Shiki 언어 목록 만들기(gen-shiki-languages.ts)
+samples/         변환기의 모든 표기 표본과 기대 출력, Obsidian 표기 범위 표본, types/(유형별 표본 7개와 그림),
+                 roadmap/(라이브러리 f1d89ff의 crisp-dm.json·CHANGELOG.md, 저장소 검사 조건 표본)
+scripts/         토막상식 검사와 링크 점검, Shiki 언어 목록 만들기(gen-shiki-languages.ts), 공용 부품 받기(dsl-sync.ts)
+vendor/dsl/      라이브러리 공용 부품(@dsl/schema, @dsl/validate, @dsl/roadmap-ui)의 고정 사본. 손으로 고치지 않음(dsl-packages.json)
 tools/           apply-bundle/(반영 zip 적용 도구. Node에서 돌고, 웹앱에는 들어가지 않음)
 ```
 

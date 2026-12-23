@@ -13,11 +13,11 @@ const STEPS: Record<'github' | 'zip', { step: LoadStep; label: string }[]> = {
   ],
 };
 
-/** 오래 걸리는 불러오기의 단계와 진행률(로드맵 편집기 정책안 18.6). */
+/** 오래 걸리는 불러오기·내보내기의 단계와 진행률, 취소(로드맵 편집기 정책안 18.6). 일이 단계 목록을 넘기면 그것을 씁니다. */
 export function ProgressPanel({ task, onCancel }: { task: Task; onCancel: () => void }) {
   const kind = task.kind === 'github' || task.kind === 'zip' ? task.kind : null;
-  const steps = kind ? STEPS[kind] : [];
-  const currentIndex = steps.findIndex((item) => item.step === task.progress?.step);
+  const steps: readonly { step: string; label: string }[] = task.progress?.steps ?? (kind ? STEPS[kind] : []);
+  const currentIndex = task.progress?.step === 'done' ? steps.length : steps.findIndex((item) => item.step === task.progress?.step);
   const done = task.progress?.done;
   const total = task.progress?.total;
 
@@ -27,7 +27,7 @@ export function ProgressPanel({ task, onCancel }: { task: Task; onCancel: () => 
         <h2 id="progress-title" className="text-lg font-semibold">
           {task.label} 중
         </h2>
-        {task.cancel ? (
+        {task.cancel && task.progress?.step !== 'save' && task.progress?.step !== 'done' ? (
           <button type="button" className="btn btn-secondary" onClick={onCancel}>
             취소
           </button>

@@ -9,6 +9,9 @@ import { roadmapOverview } from '../../src/core/roadmap/overview.ts';
 import { fetchCommitSha, fetchTree, loadFromGitHub } from '../../src/core/source/github.ts';
 import { loadFromRepoZip } from '../../src/core/source/repo-zip.ts';
 import baseline from './library-baseline.json' with { type: 'json' };
+import dslLock from '../../dsl-packages.json' with { type: 'json' };
+import { checkRoadmapRules } from '../../src/core/roadmap/rules.ts';
+import { writeRoadmap } from '../../src/core/roadmap/write.ts';
 
 // 매일 라이브러리 main을 추적하는 시험입니다(계획 8.3, 데이터베이스 편집기 정책 13.2의 불러오기·라이브러리 추적).
 // LIBRARY_COMMIT: 시험할 커밋(없으면 main). LIBRARY_ZIP: 같은 커밋의 GitHub 저장소 zip 경로(없으면 zip 비교를 건너뜀).
@@ -96,6 +99,28 @@ describe('라이브러리 main 추적', () => {
     for (const phase of overview.phases) {
       expect(stepPages.filter((page) => page.data?.phase === phase.phase).length, phase.phase).toBe(phase.tasks);
     }
+  });
+
+  it('로드맵 편집기: main의 crisp-dm.json은 쓰기 규칙의 정규형이고(왕복 바이트 같음, 정책안 21.2의 7), 편집기 검사에 오류·경고가 없습니다', async () => {
+    const commit = await targetCommit();
+    const loaded = await loadFromGitHub({ repo, ref: commit, fetch: testFetch });
+    const data = await loadLibraryData(loaded.bundle, async (sha256) => loaded.contents.get(sha256));
+    const file = data.roadmap!.file;
+    const text = new TextDecoder().decode(loaded.contents.get(loaded.bundle.files.find((item) => item.path === 'content/roadmap/crisp-dm.json')!.sha256)!);
+    expect(writeRoadmap(file)).toBe(text);
+    const issues = checkRoadmapRules({ raw: JSON.parse(text), base: file, kb: data.kb }).issues;
+    expect(issues.filter((issue) => issue.level !== 'notice')).toEqual([]);
+  });
+
+  it(`고정한 공용 부품(dsl-packages.json ${dslLock.commit.slice(0, 7)})이 라이브러리의 그 커밋과 같고, main에 부품이 있으면 main과도 같습니다(정책안 24.7)`, async () => {
+    const pinned = await fetchTree(repo, dslLock.commit, { fetch: testFetch });
+    const inPackages = (path: string) => dslLock.packages.some((name) => path === `packages/${name}/package.json` || path.startsWith(`packages/${name}/src/`));
+    const at = (tree: readonly { path: string; sha: string; type: string }[]) =>
+      Object.fromEntries(tree.filter((entry) => entry.type === 'blob' && inPackages(entry.path)).map((entry) => [entry.path, entry.sha]));
+    expect(at(pinned)).toEqual(dslLock.files);
+    const main = at(await fetchTree(repo, await targetCommit(), { fetch: testFetch }));
+    if (Object.keys(main).length === 0) return; // 라이브러리 main이 아직 공용 부품을 받지 않음(5-1 전)
+    expect(main, '라이브러리 main의 공용 부품이 고정한 커밋과 다릅니다. node scripts/dsl-sync.ts <main 커밋>으로 올리고 편집기 시험을 돌리세요.').toEqual(dslLock.files);
   });
 
   it('변환기 왕복: 모든 페이지를 역변환해 다시 변환하면 차단 오류가 없고, 한 번 더 돌려도 같습니다(정책 9.3, 13.2)', async () => {

@@ -23,7 +23,8 @@
     "tips:links": "node scripts/check-tip-links.ts",
     "apply-bundle": "node tools/apply-bundle/apply.ts",
     "languages": "node scripts/gen-shiki-languages.ts",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm tips:check && pnpm languages --check"
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm tips:check && pnpm languages --check && node scripts/dsl-sync.ts --check",
+    "dsl:sync": "node scripts/dsl-sync.ts"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",
@@ -34,6 +35,8 @@
     "@codemirror/search": "6.7.3",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.3",
+    "@dsl/schema": "link:vendor/dsl/schema",
+    "@dsl/validate": "link:vendor/dsl/validate",
     "@lezer/highlight": "1.2.5",
     "@lezer/markdown": "1.8.3",
     "fflate": "0.8.4",

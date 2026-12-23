@@ -131,7 +131,7 @@ export const PageEditor = forwardRef<PageEditorHandle, PageEditorProps>(function
     async (item: { text: string }) => {
       const base = loadedRef.current;
       if (!base) return;
-      return appStore.saveDraft({ bundleId: bundle.id, path: page.path, source: item.text, baseSha256: base.baseSha256, isNew: base.isNew, baseSource: base.baseSource });
+      return appStore.saveDraft({ bundleId: bundle.id, path: page.path, source: item.text, baseSha256: base.baseSha256, isNew: base.isNew, baseSource: base.baseSource, kind: 'page' });
     },
     [bundle.id, page.path],
   );

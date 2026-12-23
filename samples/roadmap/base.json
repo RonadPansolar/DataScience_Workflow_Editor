@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "id": "crisp-dm",
+  "title": "CRISP-DM 데이터 분석 로드맵",
+  "grid": 20,
+  "nodes": [
+    { "id": "phase-bu", "type": "phase", "phase": "bu", "title": "비즈니스 이해" },
+    { "id": "phase-du", "type": "phase", "phase": "du", "title": "데이터 이해" },
+    { "id": "phase-dp", "type": "phase", "phase": "dp", "title": "데이터 준비" },
+    { "id": "phase-mo", "type": "phase", "phase": "mo", "title": "모델링" },
+    { "id": "phase-ev", "type": "phase", "phase": "ev", "title": "평가" },
+    { "id": "phase-de", "type": "phase", "phase": "de", "title": "배포" },
+
+    { "id": "bu-determine-business-objectives", "type": "task", "parent": "phase-bu" },
+    { "id": "bu-assess-situation", "type": "task", "parent": "phase-bu" },
+    { "id": "bu-determine-data-mining-goals", "type": "task", "parent": "phase-bu" },
+    { "id": "bu-produce-project-plan", "type": "task", "parent": "phase-bu" },
+
+    { "id": "du-collect-initial-data", "type": "task", "parent": "phase-du" },
+    { "id": "du-describe-data", "type": "task", "parent": "phase-du" },
+    { "id": "du-explore-data", "type": "task", "parent": "phase-du" },
+    { "id": "du-verify-data-quality", "type": "task", "parent": "phase-du" },
+    {
+      "id": "dec-data-ok",
+      "type": "decision",
+      "parent": "phase-du",
+      "title": "데이터가 분석에 충분한가?",
+      "description": "데이터 품질 보고서를 보고 판단합니다. 목표에 필요한 변수가 있고 결측·오류가 고칠 수 있는 수준이면 데이터 준비로 넘어갑니다. 아니면 데이터를 더 모으고, 목표 자체를 바꿔야 하면 비즈니스 이해로 돌아갑니다."
+    },
+
+    { "id": "dp-select-data", "type": "task", "parent": "phase-dp" },
+    { "id": "dp-clean-data", "type": "task", "parent": "phase-dp" },
+    { "id": "dp-construct-data", "type": "task", "parent": "phase-dp" },
+    { "id": "dp-integrate-data", "type": "task", "parent": "phase-dp", "optional": true },
+    { "id": "dp-format-data", "type": "task", "parent": "phase-dp", "optional": true },
+
+    { "id": "mo-select-modeling-techniques", "type": "task", "parent": "phase-mo" },
+    { "id": "mo-generate-test-design", "type": "task", "parent": "phase-mo" },
+    { "id": "mo-build-model", "type": "task", "parent": "phase-mo" },
+    { "id": "mo-assess-model", "type": "task", "parent": "phase-mo" },
+    {
+      "id": "dec-model-ok",
+      "type": "decision",
+      "parent": "phase-mo",
+      "title": "모델이 성공 기준을 넘는가?",
+      "description": "분석 목표를 정할 때 세운 성공 기준(예: 재현율 0.7 이상)과 검토 결과를 비교합니다. 넘으면 평가로 넘어가고, 못 넘으면 파라미터나 기법을 바꿔 다시 만듭니다. 데이터가 원인이면 데이터 준비로 돌아갑니다."
+    },
+
+    { "id": "ev-evaluate-results", "type": "task", "parent": "phase-ev" },
+    { "id": "ev-review-process", "type": "task", "parent": "phase-ev" },
+    { "id": "ev-determine-next-steps", "type": "task", "parent": "phase-ev" },
+
+    { "id": "de-plan-deployment", "type": "task", "parent": "phase-de" },
+    { "id": "de-plan-monitoring-maintenance", "type": "task", "parent": "phase-de" },
+    { "id": "de-produce-final-report", "type": "task", "parent": "phase-de" },
+    { "id": "de-review-project", "type": "task", "parent": "phase-de" },
+
+    {
+      "id": "deliv-final-report",
+      "type": "deliverable",
+      "title": "최종 보고서",
+      "description": "목표, 데이터, 방법, 결과, 한계, 다음 할 일을 정리한 보고서와 발표 자료입니다."
+    },
+    {
+      "id": "deliv-deployed-model",
+      "type": "deliverable",
+      "title": "운영 중인 결과물",
+      "description": "현업에 적용된 모델·대시보드·규칙과 모니터링 계획입니다. 운영 지표가 기준 아래로 떨어지면 다음 사이클을 시작합니다."
+    }
+  ],
+  "edges": [
+    { "id": "s-bu-1", "type": "sequence", "from": "bu-determine-business-objectives", "to": "bu-assess-situation" },
+    { "id": "s-bu-2", "type": "sequence", "from": "bu-assess-situation", "to": "bu-determine-data-mining-goals" },
+    { "id": "s-bu-3", "type": "sequence", "from": "bu-determine-data-mining-goals", "to": "bu-produce-project-plan" },
+    { "id": "p-bu-du", "type": "sequence", "from": "phase-bu", "to": "phase-du" },
+
+    { "id": "s-du-1", "type": "sequence", "from": "du-collect-initial-data", "to": "du-describe-data" },
+    { "id": "s-du-2", "type": "sequence", "from": "du-describe-data", "to": "du-explore-data" },
+    { "id": "s-du-3", "type": "sequence", "from": "du-explore-data", "to": "du-verify-data-quality" },
+    { "id": "s-du-4", "type": "sequence", "from": "du-verify-data-quality", "to": "dec-data-ok" },
+    { "id": "b-data-yes", "type": "branch", "from": "dec-data-ok", "to": "phase-dp", "label": "예" },
+    { "id": "b-data-no", "type": "branch", "from": "dec-data-ok", "to": "du-collect-initial-data", "label": "아니오" },
+
+    { "id": "s-dp-1", "type": "sequence", "from": "dp-select-data", "to": "dp-clean-data" },
+    { "id": "s-dp-2", "type": "sequence", "from": "dp-clean-data", "to": "dp-construct-data" },
+    { "id": "s-dp-3", "type": "sequence", "from": "dp-construct-data", "to": "dp-integrate-data" },
+    { "id": "s-dp-4", "type": "sequence", "from": "dp-integrate-data", "to": "dp-format-data" },
+    { "id": "p-dp-mo", "type": "sequence", "from": "phase-dp", "to": "phase-mo" },
+
+    { "id": "s-mo-1", "type": "sequence", "from": "mo-select-modeling-techniques", "to": "mo-generate-test-design" },
+    { "id": "s-mo-2", "type": "sequence", "from": "mo-generate-test-design", "to": "mo-build-model" },
+    { "id": "s-mo-3", "type": "sequence", "from": "mo-build-model", "to": "mo-assess-model" },
+    { "id": "s-mo-4", "type": "sequence", "from": "mo-assess-model", "to": "dec-model-ok" },
+    { "id": "b-model-yes", "type": "branch", "from": "dec-model-ok", "to": "phase-ev", "label": "예" },
+    { "id": "b-model-no", "type": "branch", "from": "dec-model-ok", "to": "mo-build-model", "label": "아니오" },
+
+    { "id": "s-ev-1", "type": "sequence", "from": "ev-evaluate-results", "to": "ev-review-process" },
+    { "id": "s-ev-2", "type": "sequence", "from": "ev-review-process", "to": "ev-determine-next-steps" },
+    { "id": "p-ev-de", "type": "sequence", "from": "phase-ev", "to": "phase-de" },
+
+    { "id": "s-de-1", "type": "sequence", "from": "de-plan-deployment", "to": "de-plan-monitoring-maintenance" },
+    { "id": "s-de-2", "type": "sequence", "from": "de-plan-monitoring-maintenance", "to": "de-produce-final-report" },
+    { "id": "s-de-3", "type": "sequence", "from": "de-produce-final-report", "to": "de-review-project" },
+    { "id": "d-report", "type": "sequence", "from": "phase-de", "to": "deliv-final-report" },
+    { "id": "d-model", "type": "sequence", "from": "phase-de", "to": "deliv-deployed-model" },
+
+    { "id": "f-du-bu", "type": "feedback", "from": "phase-du", "to": "phase-bu", "label": "목표 조정" },
+    { "id": "f-mo-dp", "type": "feedback", "from": "phase-mo", "to": "phase-dp", "label": "데이터 재준비" },
+    { "id": "f-ev-bu", "type": "feedback", "from": "phase-ev", "to": "phase-bu", "label": "목표 재검토" },
+    { "id": "f-de-bu", "type": "feedback", "from": "phase-de", "to": "phase-bu", "label": "다음 사이클" }
+  ]
+}

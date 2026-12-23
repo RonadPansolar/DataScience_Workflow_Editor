@@ -1,6 +1,6 @@
 import { bytesEqual, utf8 } from '../bytes.ts';
 import { branchName, contentCommitMessage, writeChangeBundle, type BundleFileInput, type WrittenBundle } from '../bundle/write.ts';
-import type { CheckItem } from '../bundle/manifest.ts';
+import { ROADMAP_ROOT, type CheckItem } from '../bundle/manifest.ts';
 import type { ConvertLibrary } from '../convert/context.ts';
 import { contextFor } from '../convert/context.ts';
 import { convertPage } from '../convert/convert.ts';
@@ -262,13 +262,25 @@ function localDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-/** 묶음의 반영 zip(applicable) 또는 검토용 zip을 만듭니다. */
+/** 로드맵 묶음의 내보내기 정보(로드맵 편집기 정책안 21.1~21.4, src/core/roadmap/prepare.ts가 정함) */
+export interface RoadmapExportInfo {
+  readonly from: number;
+  readonly to: number;
+  readonly changelog: string | null;
+  readonly commit: string;
+  readonly changeReport: string;
+  readonly roadmapEditor: string;
+  readonly pullRequestLines: readonly string[];
+}
+
+/** 묶음의 반영 zip(applicable) 또는 검토용 zip을 만듭니다. content/roadmap/을 바꾸면 로드맵 묶음(roadmap/ 브랜치, roadmap 라벨)입니다. */
 export async function exportBundle(input: {
   readonly bundle: EditBundle;
   readonly plan: BundlePlan;
   readonly source: SourceBundle;
   readonly editorVersion: string;
   readonly applicable: boolean;
+  readonly roadmap?: RoadmapExportInfo | null;
   readonly now?: Date;
 }): Promise<WrittenBundle> {
   const { bundle, plan, source } = input;
@@ -278,10 +290,16 @@ export async function exportBundle(input: {
     throw new EditorError('edit.blocked', `차단 오류 ${plan.checks.errors}개가 남아 반영 zip을 만들 수 없습니다. 고치거나 검토용 zip을 내려받으세요.`);
   }
   if (!source.commit) throw new EditorError('edit.blocked', '기준 원본 묶음에 커밋이 없어 반영 zip을 만들 수 없습니다. GitHub에서 불러오거나 커밋이 적힌 저장소 zip을 여세요.');
-  const branch = branchName('content', now, bundle.summary);
-  const commit = contentCommitMessage(plan.files, bundle.summary, CONVERTER_VERSION);
+  const touchesRoadmap = plan.files.some((file) => file.path.startsWith(ROADMAP_ROOT));
+  const roadmap = touchesRoadmap ? (input.roadmap ?? null) : null;
+  if (touchesRoadmap && !roadmap) throw new EditorError('edit.blocked', '로드맵의 판과 CHANGELOG를 정하지 못해 반영 zip을 만들 수 없습니다. 편집 묶음 화면을 다시 여세요.');
+  // 같은 로드맵 묶음을 다시 내보내면 같은 브랜치에 고친 커밋을 더합니다(정책안 3절 5).
+  const branch = roadmap && bundle.branch?.startsWith('roadmap/') ? bundle.branch : branchName(touchesRoadmap ? 'roadmap' : 'content', now, bundle.summary);
+  const commit = roadmap ? roadmap.commit : contentCommitMessage(plan.files, bundle.summary, CONVERTER_VERSION);
   const title = commit.split('\n')[0]!;
-  const lines = [`편집기 웹앱의 편집 묶음("${bundle.name}")을 반영합니다.`, '', `- 기준 커밋: \`${source.commit.slice(0, 7)}\`(${bundle.repo})`, `- 변환기: ${CONVERTER_VERSION}`, '', '바뀐 파일', ''];
+  const lines = [`편집기 웹앱의 편집 묶음("${bundle.name}")을 반영합니다.`, '', `- 기준 커밋: \`${source.commit.slice(0, 7)}\`(${bundle.repo})`, `- 변환기: ${CONVERTER_VERSION}`];
+  if (roadmap) lines.push(`- 로드맵 편집기: ${roadmap.roadmapEditor}`, ...roadmap.pullRequestLines);
+  lines.push('', '바뀐 파일', '');
   for (const file of plan.files) {
     const page = plan.pages.find((item) => item.path === file.path);
     const isPage = /\.mdx?$/.test(file.path);
@@ -294,20 +312,22 @@ export async function exportBundle(input: {
     lines.push('', '편집기 검사의 경고·알림', '');
     for (const item of notable.slice(0, 40)) lines.push(`- ${item.level === 'warning' ? '경고' : '알림'}${item.rule ? ` [${item.rule}]` : ''} \`${item.path}${item.line ? `:${item.line}` : ''}\` ${item.message}`);
   }
+  if (roadmap) lines.push('', '변경 그림은 저장소 검사의 변경 보고서가 댓글로 붙입니다.');
   lines.push('', '합치기는 관리자가 합니다. 저장소 검사 결과는 이 Pull Request의 검사와 댓글에서 확인합니다.');
   return writeChangeBundle({
     id: bundle.id,
     name: bundle.name,
     base: { repo: bundle.repo, ref: source.ref, commit: source.commit, loadedAt: source.loadedAt },
-    editor: { version: input.editorVersion, converter: CONVERTER_VERSION, roadmapEditor: null },
+    editor: { version: input.editorVersion, converter: CONVERTER_VERSION, roadmapEditor: roadmap?.roadmapEditor ?? null },
     branch,
     commit,
     pullRequest: { title, body: lines.join('\n') },
-    labels: plan.files.some((file) => file.path.startsWith('notebooks/')) ? ['run-notebooks'] : [],
+    labels: [...(plan.files.some((file) => file.path.startsWith('notebooks/')) ? (['run-notebooks'] as const) : []), ...(roadmap ? (['roadmap'] as const) : [])],
     files: plan.files,
     originals: plan.originals.map((item) => ({ path: item.path, data: utf8(item.source) })),
     checks: plan.checks,
-    roadmap: null,
+    roadmap: roadmap ? { from: roadmap.from, to: roadmap.to, changelog: roadmap.changelog } : null,
+    ...(roadmap ? { changeReport: roadmap.changeReport } : {}),
     applicable: input.applicable && plan.checks.errors === 0,
     createdAt: now,
   });

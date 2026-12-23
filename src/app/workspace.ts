@@ -67,6 +67,11 @@ export async function editingSourceOf(input: { source: SourceBundle; files: Sour
   const { source, files, bundleId, path } = input;
   const draft = bundleId ? await appStore.readDraft(bundleId, path) : undefined;
   const fileSha = source.files.find((file) => file.path === path)?.sha256 ?? null;
+  if (draft && draftKind(draft) === 'text' && /\.mdx?$/.test(path)) {
+    // 로드맵 편집기가 순서만 바꾼 작업 단계 페이지(저장소 글 그대로): 역변환해 편집 원문으로 엽니다. 고치면 페이지 초안이 됩니다.
+    const reversed = reversePage(draft.source, { fileId: fileIdOf(path), index: files.library.index });
+    return { text: reversed.source, origin: 'draft', baseSha256: draft.baseSha256, baseSource: reversed.source, isNew: draft.isNew, notes: reversed.diagnostics };
+  }
   if (draft && draftKind(draft) !== 'delete') {
     return { text: draft.source, origin: 'draft', baseSha256: draft.baseSha256, baseSource: draft.baseSource ?? draft.source, isNew: draft.isNew, notes: [] };
   }

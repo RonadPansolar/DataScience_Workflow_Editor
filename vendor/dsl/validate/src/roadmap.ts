@@ -1,0 +1,489 @@
+/**
+ * 로드맵 검사와 배치 계산 (라이브러리 scripts/build-index.ts의 buildRoadmap에서 옮김, 구축 5-1)
+ *
+ * 파일 시스템과 네트워크를 쓰지 않는 순수 함수입니다. 검사 스크립트, 사이트, 편집기 웹앱이 같은 코드를 씁니다
+ * (로드맵 편집기 정책안 24.2 @dsl/validate). 저장소 검사의 판정과 문장을 바꾸지 않기 위해
+ * 검사 순서와 메시지는 옮기기 전과 한 글자도 다르지 않게 둡니다. 규칙 번호는 정책안 12.6의 대응표를 따릅니다.
+ */
+import {
+  LAYOUT,
+  GRID as GRID_SIZE,
+  PHASES,
+  PHASE_INFO,
+  STEP_FOLDER,
+  roadmapSchema,
+  type Phase,
+  type RoadmapFile,
+  type RoadmapFileNode,
+  type RoadmapView,
+  type Side,
+  type ViewEdge,
+  type ViewNode,
+  type ViewTaskNode,
+} from '@dsl/schema';
+
+/** 로드맵 검사 결과 한 건 */
+export interface RoadmapFinding {
+  /** 로드맵 편집기 정책안 12.6의 규칙 번호(N-1, E-7 등) */
+  readonly rule: string;
+  readonly level: 'error' | 'warning';
+  readonly message: string;
+  /** 문제가 난 노드나 엣지 id(있을 때) */
+  readonly target?: string;
+  /** 로드맵 파일이 아니라 페이지 파일의 문제일 때 그 파일(저장소 루트 기준 경로) */
+  readonly file?: string;
+}
+
+/**
+ * 로드맵이 읽는 지식 베이스 페이지. 검사 스크립트의 색인 페이지(lib/kb-index.ts의 IndexPage)가 그대로 맞고,
+ * 편집기는 같은 모양으로 만들어 넘깁니다.
+ */
+export interface RoadmapPage {
+  readonly id: string;
+  readonly type: string;
+  readonly title: string;
+  readonly description: string;
+  readonly url: string;
+  readonly file: string;
+  readonly status: 'draft' | 'review' | 'published' | 'deprecated';
+  readonly level?: 'beginner' | 'intermediate' | 'advanced';
+  readonly aliases: readonly string[];
+  readonly props: Readonly<Record<string, unknown>>;
+  readonly relations: Readonly<Record<string, readonly string[]>>;
+  readonly reverse: Readonly<Record<string, readonly string[]>>;
+}
+
+export interface RoadmapBuildResult {
+  /** 스키마를 통과하지 못하면 없음 */
+  readonly view?: RoadmapView;
+  readonly findings: readonly RoadmapFinding[];
+}
+
+type Rect = { x: number; y: number; width: number; height: number };
+
+/**
+ * 로드맵 JSON(파싱한 값)과 지식 베이스 페이지로 검사하고 화면 데이터(.generated/roadmap-view.json)를 만듭니다.
+ * 검사 결과는 저장소 검사가 내던 순서 그대로입니다.
+ */
+export function buildRoadmapView(input: unknown, pages: Readonly<Record<string, RoadmapPage>>): RoadmapBuildResult {
+  const findings: RoadmapFinding[] = [];
+  const err = (rule: string, message: string, target?: string, file?: string) =>
+    findings.push({ rule, level: 'error', message, ...(target ? { target } : {}), ...(file ? { file } : {}) });
+  const warn = (rule: string, message: string, target?: string) =>
+    findings.push({ rule, level: 'warning', message, ...(target ? { target } : {}) });
+
+  const parsed = roadmapSchema.safeParse(input);
+  if (!parsed.success) {
+    for (const i of parsed.error.issues) err('N-1', `${i.path.join('.')} — ${i.message}`);
+    return { findings };
+  }
+  const roadmap: RoadmapFile = parsed.data;
+
+  const nodeById = new Map<string, RoadmapFileNode>();
+  for (const n of roadmap.nodes) {
+    if (nodeById.has(n.id)) err('N-2', `노드 ID "${n.id}"가 두 번 있습니다`, n.id);
+    nodeById.set(n.id, n);
+  }
+  const edgeIds = new Set<string>();
+  for (const e of roadmap.edges) {
+    if (edgeIds.has(e.id)) err('N-2', `엣지 ID "${e.id}"가 두 번 있습니다`, e.id);
+    edgeIds.add(e.id);
+    if (!nodeById.has(e.from)) err('E-1', `엣지 "${e.id}"의 from "${e.from}" 노드가 없습니다`, e.id);
+    if (!nodeById.has(e.to)) err('E-1', `엣지 "${e.id}"의 to "${e.to}" 노드가 없습니다`, e.id);
+  }
+
+  // 단계 노드
+  const phaseNodes = roadmap.nodes.filter((n) => n.type === 'phase');
+  const phaseIdOf = new Map<Phase, string>();
+  for (const n of phaseNodes) {
+    if (n.type !== 'phase') continue;
+    if (phaseIdOf.has(n.phase)) err('N-3', `단계 "${n.phase}"의 phase 노드가 두 개입니다`, n.id);
+    phaseIdOf.set(n.phase, n.id);
+  }
+  for (const ph of PHASES) if (!phaseIdOf.has(ph)) err('N-3', `단계 "${ph}"의 phase 노드가 없습니다`);
+
+  // 작업 노드 ↔ 작업 단계 페이지 (정책: 상호 검증)
+  const stepPages = Object.values(pages).filter((p) => p.type === 'step');
+  const taskNodes = roadmap.nodes.filter((n) => n.type === 'task');
+  for (const t of taskNodes) {
+    if (t.type !== 'task') continue;
+    const page = pages[t.id];
+    if (!page || page.type !== 'step') {
+      err('N-5', `작업 노드 "${t.id}"에 해당하는 작업 단계 페이지가 없습니다`, t.id);
+      continue;
+    }
+    const parent = nodeById.get(t.parent);
+    if (!parent || parent.type !== 'phase') {
+      err('N-6', `작업 노드 "${t.id}"의 parent "${t.parent}"가 phase 노드가 아닙니다`, t.id);
+      continue;
+    }
+    if (parent.phase !== page.props.phase) {
+      err('N-7', `작업 노드 "${t.id}"는 ${parent.phase} 단계에 있지만 페이지의 phase는 ${String(page.props.phase)}입니다`, t.id);
+    }
+  }
+  for (const page of stepPages) {
+    const count = taskNodes.filter((t) => t.id === page.id).length;
+    if (count === 0) err('N-5', '로드맵에 이 작업 단계 노드가 없습니다', page.id, page.file);
+  }
+  // 같은 단계 안 order 중복
+  for (const ph of PHASES) {
+    const orders = stepPages.filter((p) => p.props.phase === ph).map((p) => p.props.order as number);
+    const dup = orders.filter((o, i) => orders.indexOf(o) !== i);
+    if (dup.length) err('N-8', `단계 "${ph}" 안에서 order ${[...new Set(dup)].join(', ')}가 겹칩니다`, phaseIdOf.get(ph));
+  }
+
+  // 좌표 계산 (정책: 격자 규칙). JSON에 좌표가 있으면 그것을 우선합니다.
+  const pos = layoutRoadmap(roadmap, (id) => pages[id]?.props.order as number | undefined, phaseIdOf);
+
+  // 겹침과 단계 상자 밖 검사
+  const children = new Map<string, string[]>();
+  for (const n of roadmap.nodes) {
+    if (n.type === 'task' || n.type === 'decision') {
+      (children.get(n.parent) ?? children.set(n.parent, []).get(n.parent)!).push(n.id);
+    }
+  }
+  for (const [parentId, kids] of children) {
+    const parent = pos.get(parentId);
+    if (!parent) continue;
+    for (const id of kids) {
+      const r = pos.get(id)!;
+      if (r.x < 0 || r.y < 48 || r.x + r.width > parent.width || r.y + r.height > parent.height) {
+        err('G-1', `노드 "${id}"가 단계 상자 "${parentId}" 밖으로 나갑니다`, id);
+      }
+    }
+    for (let i = 0; i < kids.length; i++) {
+      for (let j = i + 1; j < kids.length; j++) {
+        const ki = kids[i]!;
+        const kj = kids[j]!;
+        const a = pos.get(ki)!;
+        const b = pos.get(kj)!;
+        const overlap = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+        if (overlap) err('G-2', `노드 "${ki}"와 "${kj}"가 겹칩니다`, kj);
+      }
+    }
+  }
+
+  // sequence 엣지만으로 순환이 생기면 안 됨
+  if (hasSequenceCycle(roadmap)) {
+    err('E-6', 'sequence 엣지만으로 순환이 생깁니다 (되돌아가기는 feedback으로 표현합니다)');
+  }
+
+  // 판단 노드: 라벨 붙은 branch 2개 이상
+  for (const n of roadmap.nodes) {
+    if (n.type !== 'decision') continue;
+    const out = roadmap.edges.filter((e) => e.from === n.id && e.type === 'branch' && e.label);
+    if (out.length < 2) err('N-9', `판단 노드 "${n.id}"에서 라벨 붙은 branch 엣지가 2개 이상 나가야 합니다`, n.id);
+  }
+
+  // 도달 가능성 (경고): 첫 단계에서 sequence·branch로 닿지 않는 작업
+  const reached = reachableFromStart(roadmap, pos, children, nodeById, phaseIdOf);
+  for (const t of taskNodes) {
+    if (!reached.has(t.id)) warn('E-7', `작업 "${t.id}"는 첫 단계에서 진행 흐름으로 닿지 않습니다`, t.id);
+  }
+
+  const viewEdges = routeEdges(roadmap, nodeById, phaseIdOf);
+
+  // 노드 정보 합치기 (지식 베이스 속성)
+  const link = (id: string) => ({ id, title: pages[id]?.title ?? id, url: pages[id]?.url ?? '#' });
+  const feedbackInCount = new Map<string, number>();
+  for (const e of roadmap.edges) {
+    if (e.type === 'feedback') feedbackInCount.set(e.to, (feedbackInCount.get(e.to) ?? 0) + 1);
+  }
+  const viewNodes: ViewNode[] = [];
+  const ordered = [
+    ...roadmap.nodes.filter((n) => n.type === 'phase'),
+    ...roadmap.nodes.filter((n) => n.type === 'task' || n.type === 'decision'),
+    ...roadmap.nodes.filter((n) => n.type === 'deliverable'),
+  ];
+  for (const n of ordered) {
+    const p = pos.get(n.id);
+    if (!p) continue;
+    if (n.type === 'phase') {
+      const info = PHASE_INFO[n.phase];
+      const hub = Object.values(pages).find((pg) => pg.type === 'hub' && pg.id === n.id);
+      viewNodes.push({
+        type: 'phase',
+        id: n.id,
+        ...p,
+        phase: n.phase,
+        title: n.title,
+        en: info.en,
+        color: info.color,
+        description: n.description ?? hub?.description ?? info.summary,
+        url: hub?.url ?? `/kb/${STEP_FOLDER}/${info.folder}`,
+        taskIds: (children.get(n.id) ?? []).filter((id) => nodeById.get(id)?.type === 'task'),
+        feedbackInHandles: Math.max(1, feedbackInCount.get(n.id) ?? 0),
+      });
+    } else if (n.type === 'task') {
+      const page = pages[n.id];
+      const parent = nodeById.get(n.parent);
+      if (!page || !parent || parent.type !== 'phase') continue;
+      const errorIds = page.reverse['error.steps'] ?? [];
+      const node: ViewTaskNode = {
+        type: 'task',
+        id: n.id,
+        ...p,
+        parent: n.parent,
+        phase: parent.phase,
+        color: PHASE_INFO[parent.phase].color,
+        order: page.props.order as number,
+        title: page.title,
+        description: page.description,
+        url: page.url,
+        crispTask: page.props.crisp_task as string,
+        outputs: page.props.outputs as string[],
+        level: page.level,
+        status: page.status,
+        optional: n.optional ?? false,
+        theories: (page.relations.theories ?? []).map(link),
+        code: (page.relations.code ?? []).map(link),
+        errorsTotal: errorIds.length,
+        errorsOpen: errorIds.filter((id) => pages[id]?.props.resolved === false).length,
+        aliases: [...page.aliases],
+      };
+      viewNodes.push(node);
+    } else if (n.type === 'decision') {
+      const parent = nodeById.get(n.parent);
+      if (!parent || parent.type !== 'phase') continue;
+      viewNodes.push({
+        type: 'decision',
+        id: n.id,
+        ...p,
+        parent: n.parent,
+        phase: parent.phase,
+        color: PHASE_INFO[parent.phase].color,
+        title: n.title,
+        description: n.description,
+      });
+    } else {
+      viewNodes.push({ type: 'deliverable', id: n.id, ...p, title: n.title, description: n.description });
+    }
+  }
+
+  return {
+    view: {
+      id: roadmap.id,
+      title: roadmap.title,
+      version: roadmap.version,
+      grid: roadmap.grid,
+      nodes: viewNodes,
+      edges: viewEdges,
+      taskCount: taskNodes.length,
+    },
+    findings,
+  };
+}
+
+/**
+ * 좌표와 크기 계산(정책안 6.1, 명세 1.1의 격자 규칙). JSON에 좌표가 있으면 그것을 우선합니다.
+ * 작업 노드의 기본 자리는 작업 단계 페이지의 order로 정하므로 order를 읽는 함수를 받습니다.
+ * 단계 상자는 모두 같은 높이로, 가장 아래 자식 노드 + 여백 20까지 늘어납니다.
+ */
+export function layoutRoadmap(
+  roadmap: RoadmapFile,
+  orderOf: (taskId: string) => number | undefined,
+  phaseIdOf: ReadonlyMap<Phase, string> = phaseIds(roadmap),
+): Map<string, Rect> {
+  const L = LAYOUT;
+  const pos = new Map<string, Rect>();
+  const phaseNodes = roadmap.nodes.filter((n) => n.type === 'phase');
+  for (const n of phaseNodes) {
+    if (n.type !== 'phase') continue;
+    const i = PHASES.indexOf(n.phase);
+    pos.set(n.id, {
+      x: n.x ?? i * (L.phaseWidth + L.phaseGap),
+      y: n.y ?? 0,
+      width: n.width ?? L.phaseWidth,
+      height: n.height ?? L.phaseHeight,
+    });
+  }
+  const maxOrder: Record<string, number> = {};
+  for (const n of roadmap.nodes) {
+    if (n.type !== 'task') continue;
+    const order = orderOf(n.id) ?? 1;
+    maxOrder[n.parent] = Math.max(maxOrder[n.parent] ?? 0, order);
+    pos.set(n.id, {
+      x: n.x ?? L.taskInsetX,
+      y: n.y ?? L.taskTop + (order - 1) * L.taskStep,
+      width: L.taskWidth,
+      height: L.taskHeight,
+    });
+  }
+  const decisionsSeen: Record<string, number> = {};
+  for (const n of roadmap.nodes) {
+    if (n.type !== 'decision') continue;
+    const slot = (maxOrder[n.parent] ?? 0) + (decisionsSeen[n.parent] ?? 0);
+    decisionsSeen[n.parent] = (decisionsSeen[n.parent] ?? 0) + 1;
+    pos.set(n.id, {
+      x: n.x ?? L.taskInsetX,
+      y: n.y ?? L.taskTop + slot * L.taskStep,
+      width: L.taskWidth,
+      height: L.taskHeight,
+    });
+  }
+  // 단계 상자 높이 자동 조정 (명세 1.1): 가장 아래 자식 노드 + 여백 20. 모든 단계 상자를 같은 높이로 맞춥니다.
+  // JSON에 height가 적혀 있어도 필요한 높이보다 작으면 필요한 높이를 씁니다.
+  const bottomPad = L.phaseHeight - (L.taskTop + 4 * L.taskStep + L.taskHeight); // 기본 5칸일 때 640이 되도록 (20)
+  let uniformHeight: number = L.phaseHeight;
+  for (const n of phaseNodes) {
+    if (n.type !== 'phase') continue;
+    const kids = roadmap.nodes.filter((c) => (c.type === 'task' || c.type === 'decision') && c.parent === n.id);
+    const lowest = Math.max(
+      0,
+      ...kids.map((c) => {
+        const r = pos.get(c.id);
+        return r ? r.y + r.height : 0;
+      }),
+    );
+    const needed = Math.ceil((lowest + bottomPad) / GRID_SIZE) * GRID_SIZE;
+    uniformHeight = Math.max(uniformHeight, needed);
+  }
+  for (const n of phaseNodes) {
+    if (n.type !== 'phase') continue;
+    const r = pos.get(n.id)!;
+    r.height = Math.max(n.height ?? 0, uniformHeight);
+  }
+
+  const deployPhase = pos.get(phaseIdOf.get('de') ?? '');
+  let dk = 0;
+  for (const n of roadmap.nodes) {
+    if (n.type !== 'deliverable') continue;
+    pos.set(n.id, {
+      x: n.x ?? (deployPhase?.x ?? 0) + dk * (L.deliverableWidth + L.deliverableGap),
+      y: n.y ?? (deployPhase?.y ?? 0) + (deployPhase?.height ?? 0) + L.deliverableTop,
+      width: L.deliverableWidth,
+      height: L.deliverableHeight,
+    });
+    dk++;
+  }
+  return pos;
+}
+
+/** 단계 → 단계 노드 id. 같은 단계의 노드가 둘이면 뒤의 것(검사 스크립트와 같음) */
+export function phaseIds(roadmap: RoadmapFile): Map<Phase, string> {
+  const map = new Map<Phase, string>();
+  for (const n of roadmap.nodes) if (n.type === 'phase') map.set(n.phase, n.id);
+  return map;
+}
+
+/** sequence 엣지만으로 도는 고리가 있는지(E-6) */
+export function hasSequenceCycle(roadmap: RoadmapFile): boolean {
+  const seqAdj = new Map<string, string[]>();
+  for (const e of roadmap.edges) {
+    if (e.type === 'sequence') (seqAdj.get(e.from) ?? seqAdj.set(e.from, []).get(e.from)!).push(e.to);
+  }
+  const state = new Map<string, 0 | 1 | 2>();
+  const dfs = (id: string): boolean => {
+    state.set(id, 1);
+    for (const next of seqAdj.get(id) ?? []) {
+      const s = state.get(next);
+      if (s === 1) return true;
+      if (s === undefined && dfs(next)) return true;
+    }
+    state.set(id, 2);
+    return false;
+  };
+  for (const id of seqAdj.keys()) {
+    if (!state.has(id) && dfs(id)) return true;
+  }
+  return false;
+}
+
+/**
+ * 비즈니스 이해 단계에서 sequence·branch를 따라 닿는 노드(정책안 5.4, E-7).
+ * 단계에 닿으면 그 단계의 맨 위 작업(화면 y가 가장 작은 작업)으로 들어갑니다. feedback은 넣지 않습니다.
+ */
+export function reachableFromStart(
+  roadmap: RoadmapFile,
+  pos: ReadonlyMap<string, Rect>,
+  children: ReadonlyMap<string, readonly string[]>,
+  nodeById: ReadonlyMap<string, RoadmapFileNode>,
+  phaseIdOf: ReadonlyMap<Phase, string>,
+): Set<string> {
+  const firstTaskOf = new Map<string, string>();
+  for (const [parentId, kids] of children) {
+    const sorted = kids.filter((id) => nodeById.get(id)?.type === 'task').sort((a, b) => pos.get(a)!.y - pos.get(b)!.y);
+    if (sorted[0]) firstTaskOf.set(parentId, sorted[0]);
+  }
+  const forward = new Map<string, string[]>();
+  for (const e of roadmap.edges) {
+    if (e.type === 'feedback') continue;
+    (forward.get(e.from) ?? forward.set(e.from, []).get(e.from)!).push(e.to);
+  }
+  const startPhase = phaseIdOf.get('bu');
+  const reached = new Set<string>();
+  const queue = startPhase ? [startPhase] : [];
+  while (queue.length) {
+    const id = queue.shift()!;
+    if (reached.has(id)) continue;
+    reached.add(id);
+    const first = firstTaskOf.get(id);
+    if (first) queue.push(first);
+    for (const next of forward.get(id) ?? []) queue.push(next);
+  }
+  return reached;
+}
+
+/**
+ * 엣지의 손잡이와 경로 꺾임 거리(정책안 5.2의 기본 손잡이). 파일에는 손잡이(fromSide·toSide)만 적고,
+ * 비워 두면 여기서 기본값을 고릅니다. feedback은 도착 단계 위쪽 손잡이를 나눠 쓰고, 먼 곳에서 오는 선이 왼쪽입니다.
+ */
+export function routeEdges(
+  roadmap: RoadmapFile,
+  nodeById: ReadonlyMap<string, RoadmapFileNode>,
+  phaseIdOf: ReadonlyMap<Phase, string>,
+): ViewEdge[] {
+  const columnOf = (id: string) => {
+    const n = nodeById.get(id);
+    if (!n) return 0;
+    const phaseNodeId = n.type === 'phase' ? n.id : n.type === 'deliverable' ? phaseIdOf.get('de')! : n.parent;
+    const ph = nodeById.get(phaseNodeId);
+    return ph && ph.type === 'phase' ? PHASES.indexOf(ph.phase) : 0;
+  };
+  const feedbackByTarget = new Map<string, typeof roadmap.edges>();
+  for (const e of roadmap.edges) {
+    if (e.type === 'feedback') (feedbackByTarget.get(e.to) ?? feedbackByTarget.set(e.to, []).get(e.to)!).push(e);
+  }
+  const feedbackSlot = new Map<string, number>();
+  for (const [target, list] of feedbackByTarget) {
+    // 가장 먼 곳에서 오는 선이 가장 왼쪽 손잡이로 (선끼리 교차하지 않게)
+    const sorted = [...list].sort(
+      (a, b) => Math.abs(columnOf(b.from) - columnOf(target)) - Math.abs(columnOf(a.from) - columnOf(target)),
+    );
+    sorted.forEach((e, i) => feedbackSlot.set(e.id, i));
+  }
+
+  const defaultSides = (e: (typeof roadmap.edges)[number]): [Side, Side] => {
+    const a = nodeById.get(e.from);
+    const b = nodeById.get(e.to);
+    if (e.type === 'feedback') return ['top', 'top'];
+    if (a?.type === 'phase' && b?.type === 'phase') return ['right', 'left'];
+    if (a?.type === 'phase' && b?.type === 'deliverable') return ['bottom', 'top'];
+    if (e.type === 'branch') return [e.label?.startsWith('예') ? 'right' : 'left', 'left'];
+    return ['bottom', 'top'];
+  };
+
+  return roadmap.edges.map((e) => {
+    const [ds, dt] = defaultSides(e);
+    const fromSide = e.fromSide ?? ds;
+    const toSide = e.toSide ?? dt;
+    let targetHandle = `${toSide}-in`;
+    let offset: number | undefined;
+    if (e.type === 'feedback') {
+      targetHandle = `top-in-${feedbackSlot.get(e.id) ?? 0}`;
+      offset = 30 * Math.max(1, Math.abs(columnOf(e.from) - columnOf(e.to)));
+    } else if (e.type === 'branch') {
+      offset = fromSide === 'left' ? 10 : 30;
+    }
+    return {
+      id: e.id,
+      type: e.type,
+      source: e.from,
+      target: e.to,
+      sourceHandle: `${fromSide}-out`,
+      targetHandle,
+      label: e.label,
+      offset,
+    };
+  });
+}
