@@ -34,13 +34,13 @@ const REPO = { owner: 'RonadPansolar', name: 'DataScience_Workflow_Library' };
 const SAMPLES = new URL('../../samples/types/', import.meta.url);
 const BUNDLE_ID = 'bnd-01M9SAMP1E5W8B9G3K7R2Q4D6N';
 
-/** 표본 편집 원문과 라이브러리 경로. 새 페이지는 .md, 기존 페이지(작업 단계, 개요)는 원래 경로입니다(정책 12.4, 14.2). */
+/** 표본 편집 원문과 라이브러리 경로. 새 페이지는 .mdx(B-0e), 기존 페이지(작업 단계, 개요)는 원래 경로입니다(정책 12.4, 14.2). */
 const PAGES = [
-  { file: 'theory.md', path: 'content/kb/theory/statistics/variance-and-standard-deviation.md' },
-  { file: 'code.md', path: 'content/kb/code/pandas/pandas-value-counts.md' },
-  { file: 'error.md', path: 'content/kb/errors/pandas/pandas-valueerror-length-mismatch.md' },
-  { file: 'term.md', path: 'content/kb/glossary/term-variance.md' },
-  { file: 'guide.md', path: 'content/kb/guides/guide-customer-data-quality.md' },
+  { file: 'theory.md', path: 'content/kb/theory/statistics/variance-and-standard-deviation.mdx' },
+  { file: 'code.md', path: 'content/kb/code/pandas/pandas-value-counts.mdx' },
+  { file: 'error.md', path: 'content/kb/errors/pandas/pandas-valueerror-length-mismatch.mdx' },
+  { file: 'term.md', path: 'content/kb/glossary/term-variance.mdx' },
+  { file: 'guide.md', path: 'content/kb/guides/guide-customer-data-quality.mdx' },
   { file: 'step.md', path: 'content/kb/steps/data-understanding/du-explore-data.mdx' },
   { file: 'overview.md', path: 'content/kb/theory/index.mdx' },
 ] as const;

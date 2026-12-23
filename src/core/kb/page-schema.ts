@@ -198,9 +198,12 @@ export function defaultSubFolder(kind: PageKind, id: string): string {
   return '';
 }
 
-/** 새 페이지 경로. 파일은 .md입니다(정책 12.4) */
+/**
+ * 새 페이지 경로. 파일은 .mdx입니다(정책 B-0e, 12.4. 2026-12-23 고침).
+ * 라이브러리 사이트(fumadocs-mdx)는 .md를 MDX가 아닌 Markdown으로 읽어, 변환기 출력의 Block 컴포넌트와 MDX 주석이 깨집니다.
+ */
 export function newPagePath(kind: Exclude<PageKind, 'hub'>, id: string, sub: string): string {
-  return ['content/kb', TYPE_FOLDER[kind], sub, `${id}.md`].filter(Boolean).join('/');
+  return ['content/kb', TYPE_FOLDER[kind], sub, `${id}.mdx`].filter(Boolean).join('/');
 }
 
 /** 하위 폴더 이름의 문제(코드·에러의 라이브러리 폴더) */

@@ -130,9 +130,11 @@ jobs:
         working-directory: library
         run: pnpm index --report .generated/check-report.json
 
-      - name: 라이브러리 사이트 빌드
+      - name: 라이브러리 사이트 빌드와 새 페이지 확인
         working-directory: library
-        run: pnpm exec next build
+        run: |
+          pnpm exec next build
+          node ../editor/tests/library/check-built-site.ts --site out
 
       - name: 결과 요약
         if: always()

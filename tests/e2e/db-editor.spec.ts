@@ -11,7 +11,7 @@ import { editorText, expectNoAxeViolations, openRepoZip, routeGitHub, setEditorT
 // 이미지가 든 새 이론 페이지 한 쪽을 편집기로 만들어 반영 zip으로 내보내고, id 바꾸기·미리보기 격리·탭 잠금·3-way 합치기를 봅니다.
 
 const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
-const NEW_PAGE = 'content/kb/theory/preprocessing/feature-scaling.md';
+const NEW_PAGE = 'content/kb/theory/preprocessing/feature-scaling.mdx';
 const NEW_IMAGE = 'content/kb/theory/preprocessing/_assets/feature-scaling/feature-scaling--scale-chart.png';
 
 async function start(page: Page, bundleName: string, summary: string): Promise<void> {
@@ -37,7 +37,7 @@ test('이미지가 든 새 이론 페이지를 편집기로 만들어 반영 zip
   const watcher = await watchPage(page);
   await start(page, '특성 스케일링 새 페이지', 'feature-scaling');
 
-  // 새 페이지(정책 12.4): 템플릿을 역변환한 편집 원문으로 시작, 파일은 .md
+  // 새 페이지(정책 12.4): 템플릿을 역변환한 편집 원문으로 시작, 파일은 .mdx(B-0e)
   await page.goto('./#/db');
   await page.getByRole('navigation', { name: '리본' }).getByRole('button', { name: '새 페이지' }).click();
   const dialog = page.getByTestId('new-page-dialog');

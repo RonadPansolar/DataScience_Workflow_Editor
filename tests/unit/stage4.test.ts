@@ -198,12 +198,12 @@ describe('새 페이지 규칙과 속성 칸(정책 12.4, 3.1)', () => {
     expect(idProblem('scaling', 'guide', taken)).toMatch('guide-');
     expect(idProblem('feature-scaling', 'theory', taken)).toBeNull();
   });
-  it('폴더와 경로: 이론은 분야, 코드·에러는 라이브러리, 파일은 .md', () => {
+  it('폴더와 경로: 이론은 분야, 코드·에러는 라이브러리, 파일은 .mdx(B-0e)', () => {
     expect(defaultSubFolder('theory', 'x')).toBe('statistics');
     expect(defaultSubFolder('code', 'pandas-fillna')).toBe('pandas');
-    expect(newPagePath('theory', 'feature-scaling', 'preprocessing')).toBe('content/kb/theory/preprocessing/feature-scaling.md');
-    expect(newPagePath('term', 'term-mean', '')).toBe('content/kb/glossary/term-mean.md');
-    expect(newPagePath('error', 'pandas-key-error', 'pandas')).toBe('content/kb/errors/pandas/pandas-key-error.md');
+    expect(newPagePath('theory', 'feature-scaling', 'preprocessing')).toBe('content/kb/theory/preprocessing/feature-scaling.mdx');
+    expect(newPagePath('term', 'term-mean', '')).toBe('content/kb/glossary/term-mean.mdx');
+    expect(newPagePath('error', 'pandas-key-error', 'pandas')).toBe('content/kb/errors/pandas/pandas-key-error.mdx');
   });
   it('속성 칸: 고른 값, 관계 대상, 잠긴 칸', () => {
     const fields = propertyFields('theory');
@@ -221,7 +221,7 @@ describe('겹친 색인과 내보내기(정책 V-2, 12.4, 7.3)', () => {
     const loaded = await loadFixture();
     const lib = await libraryOf(loaded);
     const now = new Date().toISOString();
-    const newPath = 'content/kb/theory/preprocessing/feature-scaling.md';
+    const newPath = 'content/kb/theory/preprocessing/feature-scaling.mdx';
     const image = 'content/kb/theory/preprocessing/_assets/feature-scaling/feature-scaling--chart.png';
     const draft = (path: string, source: string, extra: object = {}) => ({ key: `${BUNDLE}|${path}`, bundleId: BUNDLE, path, source, baseSha256: null, isNew: true, updatedAt: now, ...extra });
     const drafts = [
