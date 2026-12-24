@@ -80,6 +80,8 @@ test('키보드만으로 판단 하나와 갈래 둘을 더하고, 순서를 바
     await expect(bottom.getByRole('img', { name: '경고' })).toHaveCount(0);
   };
   await noBlocking();
+  // 고친 뒤에도 캔버스에 엣지가 모두 그려집니다(노드를 새로 만들 때 잰 크기를 넘김, 2026-12-25 관리자 제보)
+  await expect(editor.locator('.react-flow__edge')).toHaveCount(36);
   // 남는 것은 알림뿐: 판이 오름(H-6), 화면이 바뀌는 작업 단계 페이지(H-7)
   await expect(bottom).toContainText('[H-6]');
   await expect(page.getByTestId('roadmap-version-status')).toHaveText('v1 → v2 예정');

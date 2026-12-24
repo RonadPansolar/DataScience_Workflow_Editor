@@ -19,6 +19,7 @@ import {
   type NodeTypes,
   type OnSelectionChangeParams,
 } from '@xyflow/react';
+import { keepMeasured } from './measured.ts';
 import { DecisionNode, DeliverableNode, PHASE_HEX, PhaseNode, TaskNode, nodeIndex, toFlowEdge, toFlowNode, type RoadmapFlowNode } from '@dsl/roadmap-ui';
 import type { RoadmapView as SiteView, ViewNode as SiteNode } from '@dsl/schema';
 import { memo, useEffect, useMemo, useRef, useState, type ComponentType, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
@@ -229,7 +230,7 @@ function FlowInner(props: FlowCanvasProps) {
 
   // 끄는 동안의 자리는 React Flow가 바꾼 노드 목록으로 그립니다. 파일이 바뀌면 다시 받습니다(렌더 중 비교, effect 없이).
   const [state, setState] = useState<{ source: RoadmapFlowNode[]; nodes: RoadmapFlowNode[] }>({ source: derived, nodes: derived });
-  if (state.source !== derived) setState({ source: derived, nodes: derived });
+  if (state.source !== derived) setState({ source: derived, nodes: keepMeasured(derived, state.nodes) });
   const nodes = state.source === derived ? state.nodes : derived;
 
   const edges = useMemo((): BuiltInEdge[] => {
