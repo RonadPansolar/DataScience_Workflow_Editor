@@ -1,0 +1,737 @@
+import { Maximize, Minus, Plus } from 'lucide-react';
+import {
+  Background,
+  BackgroundVariant,
+  ConnectionMode,
+  Handle,
+  MiniMap,
+  NodeResizer,
+  Panel,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  ViewportPortal,
+  useReactFlow,
+  type BuiltInEdge,
+  type Connection,
+  NodeChangeset,
+  type NodeProps,
+  type NodeTypes,
+  type OnSelectionChangeParams,
+} from '@xyflow/react';
+import { DecisionNode, DeliverableNode, PHASE_HEX, PhaseNode, TaskNode, nodeIndex, toFlowEdge, toFlowNode, type RoadmapFlowNode } from '@dsl/roadmap-ui';
+import type { RoadmapView as SiteView, ViewNode as SiteNode } from '@dsl/schema';
+import { memo, useEffect, useMemo, useRef, useState, type ComponentType, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
+import type { RoadmapView } from '../../core/roadmap/view.ts';
+import { Tooltip } from '../shared/Tooltip.tsx';
+import { nodeNameParts, type ViewMode, type Viewport } from './Canvas.tsx';
+import type { ToolId } from './tools.ts';
+
+/** 캔버스 위 바로 고치기(정책안 15.9) */
+export interface InlineEdit {
+  readonly id: string;
+  readonly kind: 'node' | 'edge';
+  readonly value: string;
+}
+
+/** 비교 모드(14.3, 19.5)에서 노드·엣지에 붙이는 표시 */
+export type CompareMark = 'added' | 'changed' | 'moved';
+
+export interface CompareInfo {
+  readonly marks: ReadonlyMap<string, CompareMark>;
+  /** main에만 있는(지운) 노드: 자리를 흐린 테두리로 */
+  readonly removedNodes: readonly { id: string; title: string; x: number; y: number; width: number; height: number }[];
+  readonly removedEdges: readonly string[];
+}
+
+export interface FlowCanvasProps {
+  readonly siteView: SiteView | null;
+  /** 편집기 화면 데이터(절대 좌표, 엣지 라벨 자리) */
+  readonly view: RoadmapView | null;
+  readonly empty: ReactNode;
+  readonly tool: ToolId;
+  readonly panning: boolean;
+  readonly mode: ViewMode;
+  readonly editable: boolean;
+  readonly viewport: Viewport;
+  readonly onViewport: (viewport: Viewport) => void;
+  readonly onResize: (size: { width: number; height: number }) => void;
+  readonly selection: ReadonlySet<string>;
+  readonly onSelectionChange: (ids: ReadonlySet<string>) => void;
+  readonly onActivate: (id: string) => void;
+  readonly onDoubleClick: (id: string, kind: 'node' | 'edge') => void;
+  readonly flow: { nodes: ReadonlySet<string>; edges: ReadonlySet<string> } | null;
+  readonly onFlow: (id: string | null) => void;
+  readonly showGrid: boolean;
+  readonly showMinimap: boolean;
+  readonly problemsByTarget: ReadonlyMap<string, number>;
+  readonly arrowsMoveSelection: boolean;
+  readonly onZoomStep: (direction: 1 | -1) => void;
+  readonly onZoomReset: () => void;
+  readonly onFit: () => void;
+  /** 끌어 옮긴 노드(부모 단계 상자 기준 좌표, 단계·최종 산출물은 캔버스 좌표). 받아들이지 않으면 까닭 */
+  readonly onMoveNodes: (moves: readonly { id: string; x: number; y: number }[]) => void;
+  readonly onResizePhase: (id: string, width: number, height: number) => void;
+  /** 출발·도착으로 엣지를 만들 수 있는지. 안 되면 까닭 */
+  readonly connectReason: (from: string, to: string) => string | null;
+  readonly onConnectNodes: (from: string, to: string) => void;
+  /** 판단·최종 산출물 도구로 누른 자리(캔버스 좌표)와 그 자리의 단계 상자 */
+  readonly onPlace: (at: { x: number; y: number }, phaseId: string | null) => void;
+  /** 잇기 도구·E 키로 고른 출발(정책안 16.3) */
+  readonly connectFrom: string | null;
+  readonly onConnectStart: (id: string) => void;
+  readonly onConnectCancel: () => void;
+  readonly inline: InlineEdit | null;
+  readonly onInlineCommit: (edit: InlineEdit, value: string) => void;
+  readonly onInlineCancel: () => void;
+  readonly compare: CompareInfo | null;
+  readonly onRejected: (reason: string) => void;
+}
+
+type EditorNodeData = {
+  readonly node: SiteNode;
+  readonly highlighted?: boolean;
+  readonly problems: number;
+  /** 화면 낭독기가 읽는 이름의 앞뒤(17.2). 보이는 글은 그대로 이름에 들어갑니다(WCAG 2.5.3) */
+  readonly namePrefix: string;
+  readonly nameSuffix: string;
+  readonly editHandles: boolean;
+  readonly resizable: boolean;
+  readonly onResizeEnd?: (width: number, height: number) => void;
+};
+
+/** 미니맵 색: 최종 산출물은 배포 단계 색 */
+function phaseKey(node: SiteNode): string {
+  return node.type === 'deliverable' ? 'de' : node.phase;
+}
+
+const SIDES = [
+  ['top', Position.Top],
+  ['right', Position.Right],
+  ['bottom', Position.Bottom],
+  ['left', Position.Left],
+] as const;
+
+/** 공용 노드 부품 위에 편집용 표시(문제 수, 잇기 손잡이, 상자 크기 손잡이)를 얹습니다(정책안 14.3의 편집 모드). */
+function withEditing(component: unknown) {
+  const Inner = component as ComponentType<NodeProps>;
+  return memo(function EditorNode(props: NodeProps) {
+    const data = props.data as unknown as EditorNodeData;
+    return (
+      <>
+        {data.resizable ? (
+          <NodeResizer
+            minWidth={220}
+            minHeight={240}
+            isVisible={props.selected}
+            lineClassName="rm-resize-line"
+            handleClassName="rm-resize-handle"
+            onResizeEnd={(_, params) => data.onResizeEnd?.(params.width, params.height)}
+          />
+        ) : null}
+        <span className="sr-only">{data.namePrefix}</span>
+        <Inner {...props} />
+        <span className="sr-only">{data.nameSuffix}</span>
+        {data.problems ? (
+          <span className="rm-badge" aria-hidden="true">
+            {data.problems}
+          </span>
+        ) : null}
+        {data.editHandles
+          ? SIDES.map(([side, position]) => (
+              <Handle key={side} type="source" id={`edit-${side}`} position={position} isConnectable className="rm-edit-handle" />
+            ))
+          : null}
+      </>
+    );
+  });
+}
+
+const NODE_TYPES = {
+  phase: withEditing(PhaseNode),
+  task: withEditing(TaskNode),
+  decision: withEditing(DecisionNode),
+  deliverable: withEditing(DeliverableNode),
+} as unknown as NodeTypes;
+
+/** 정책안 17.2의 흐름 순서: 단계 → 그 단계의 작업(순서대로) → 판단, 마지막에 최종 산출물. 부모가 자식보다 앞에 옵니다. */
+function ordered(view: SiteView): SiteNode[] {
+  const result: SiteNode[] = [];
+  const phases = view.nodes.filter((node) => node.type === 'phase');
+  for (const phase of phases) {
+    result.push(phase);
+    const kids = view.nodes.filter((node) => (node.type === 'task' || node.type === 'decision') && node.parent === phase.id);
+    result.push(...kids.filter((node) => node.type === 'task').sort((a, b) => (a.type === 'task' && b.type === 'task' ? a.order - b.order : 0)));
+    result.push(...kids.filter((node) => node.type === 'decision').sort((a, b) => a.y - b.y));
+  }
+  for (const node of view.nodes) if (!result.includes(node)) result.push(node);
+  return result;
+}
+
+const ARIA_LABELS = {
+  'node.a11yDescription.default': 'Tab으로 노드 사이를 흐름 순서대로 옮기고, Enter로 속성을 엽니다.',
+  'node.a11yDescription.keyboardDisabled': 'Tab으로 노드 사이를 흐름 순서대로 옮기고, Enter로 속성을 엽니다. Space는 고르기, 고른 노드는 화살표로 옮깁니다.',
+  'edge.a11yDescription.default': '엣지를 고르면 속성 패널에서 고칩니다.',
+  'minimap.ariaLabel': '미니맵: 누르면 그 자리로 화면을 옮깁니다',
+};
+
+function FlowInner(props: FlowCanvasProps) {
+  const { siteView, view, mode, tool, selection, flow, compare, connectFrom, inline } = props;
+  const flowApi = useReactFlow();
+  const editing = mode === 'edit' && props.editable;
+  const byId = useMemo(() => (siteView ? nodeIndex(siteView) : new Map<string, SiteNode>()), [siteView]);
+  const absolute = useMemo(() => new Map((view?.nodes ?? []).map((node) => [node.id, node])), [view]);
+  const phaseTitle = useMemo(() => new Map((view?.nodes ?? []).filter((node) => node.type === 'phase').map((node) => [node.id, node.title])), [view]);
+  const taskCount = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const node of view?.nodes ?? []) if (node.type === 'task' && node.parent) map.set(node.parent, (map.get(node.parent) ?? 0) + 1);
+    return map;
+  }, [view]);
+
+  const derived = useMemo((): RoadmapFlowNode[] => {
+    if (!siteView) return [];
+    return ordered(siteView).map((node) => {
+      const base = toFlowNode(node, { draggable: editing && tool === 'select' && !props.panning, highlighted: false });
+      const editorNode = absolute.get(node.id);
+      const problems = props.problemsByTarget.get(node.id) ?? 0;
+      const parts = editorNode
+        ? nodeNameParts(editorNode, editorNode.parent ? (phaseTitle.get(editorNode.parent) ?? null) : null, problems, taskCount.get(node.id) ?? 0)
+        : { prefix: '', suffix: '' };
+      const candidate = connectFrom && connectFrom !== node.id && props.connectReason(connectFrom, node.id) === null;
+      const classes = [
+        flow && !flow.nodes.has(node.id) ? 'is-dimmed' : '',
+        connectFrom ? (candidate ? 'is-candidate' : node.id === connectFrom ? 'is-connect-from' : 'is-dimmed') : '',
+        compare?.marks.get(node.id) ? `is-${compare.marks.get(node.id)}` : '',
+      ].filter(Boolean);
+      const data: EditorNodeData = {
+        node,
+        problems,
+        namePrefix: parts.prefix,
+        nameSuffix: parts.suffix,
+        editHandles: editing && node.type !== 'phase',
+        resizable: editing && node.type === 'phase',
+        onResizeEnd: (width, height) => props.onResizePhase(node.id, width, height),
+      };
+      return {
+        ...base,
+        data: data as never,
+        selected: selection.has(node.id),
+        className: classes.join(' '),
+        connectable: editing && node.type !== 'phase',
+        ariaLabel: undefined,
+        ariaRole: 'button',
+        domAttributes: { 'data-node': node.id, 'aria-pressed': selection.has(node.id) } as never,
+      } as RoadmapFlowNode;
+    });
+    // props.connectReason·onResizePhase는 렌더마다 새로 만들어지지만 결과는 connectFrom과 파일에만 기댑니다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [siteView, absolute, phaseTitle, taskCount, selection, flow, compare, connectFrom, editing, tool, props.problemsByTarget]);
+
+  // 끄는 동안의 자리는 React Flow가 바꾼 노드 목록으로 그립니다. 파일이 바뀌면 다시 받습니다(렌더 중 비교, effect 없이).
+  const [state, setState] = useState<{ source: RoadmapFlowNode[]; nodes: RoadmapFlowNode[] }>({ source: derived, nodes: derived });
+  if (state.source !== derived) setState({ source: derived, nodes: derived });
+  const nodes = state.source === derived ? state.nodes : derived;
+
+  const edges = useMemo((): BuiltInEdge[] => {
+    if (!siteView) return [];
+    return siteView.edges.map((edge) => {
+      const built = toFlowEdge(edge, byId);
+      const classes = [
+        built.className ?? '',
+        flow && !flow.edges.has(edge.id) ? 'is-dimmed' : '',
+        selection.has(edge.id) ? 'is-selected' : '',
+        compare?.marks.get(edge.id) ? `is-${compare.marks.get(edge.id)}` : '',
+      ].filter(Boolean);
+      return {
+        ...built,
+        selected: selection.has(edge.id),
+        selectable: mode !== 'preview',
+        interactionWidth: 14,
+        className: classes.join(' '),
+        domAttributes: { 'data-node': edge.id } as never,
+      } as BuiltInEdge;
+    });
+  }, [siteView, byId, flow, selection, compare, mode]);
+
+  const dragStart = useRef<Map<string, { x: number; y: number }> | null>(null);
+  const cancelDrag = useRef(false);
+  const [guides, setGuides] = useState<{ x: number[]; y: number[] }>({ x: [], y: [] });
+
+  // 선택은 위에서 정하므로 자리·크기 바꿈만 받아 그립니다.
+  const onNodesChange = (changes: NodeChangeset<RoadmapFlowNode>) => {
+    const moving = new NodeChangeset<RoadmapFlowNode>(changes.toArray().filter((change) => change.type === 'position' || change.type === 'dimensions'));
+    if (!moving.isEmpty()) setState((current) => ({ source: current.source, nodes: moving.applyTo(current.nodes) }));
+  };
+
+  /** 같은 단계 안 이웃과 맞는 선(15.8 보조선) */
+  const alignGuides = (dragged: RoadmapFlowNode) => {
+    const parentId = dragged.parentId;
+    const siblings = nodes.filter((node) => node.id !== dragged.id && node.parentId === parentId && node.type !== 'phase');
+    const box = (node: RoadmapFlowNode) => ({ x: node.position.x, y: node.position.y, w: node.width ?? 0, h: node.height ?? 0 });
+    const me = box(dragged);
+    const xs = new Set<number>();
+    const ys = new Set<number>();
+    for (const sibling of siblings) {
+      const s = box(sibling);
+      for (const a of [me.x, me.x + me.w / 2, me.x + me.w]) for (const b of [s.x, s.x + s.w / 2, s.x + s.w]) if (a === b) xs.add(a);
+      for (const a of [me.y, me.y + me.h / 2, me.y + me.h]) for (const b of [s.y, s.y + s.h / 2, s.y + s.h]) if (a === b) ys.add(a);
+    }
+    const parent = parentId ? nodes.find((node) => node.id === parentId) : null;
+    const ox = parent?.position.x ?? 0;
+    const oy = parent?.position.y ?? 0;
+    setGuides({ x: [...xs].map((x) => x + ox), y: [...ys].map((y) => y + oy) });
+  };
+
+  /** 놓을 수 없는 자리의 까닭(16.2, G-1·G-2) */
+  const dropReason = (dragged: RoadmapFlowNode): string | null => {
+    if (dragged.type !== 'task' && dragged.type !== 'decision') return null;
+    if (dragged.position.y < 48) return '단계 상자의 제목줄과 겹칩니다(G-1).';
+    const me = { x: dragged.position.x, y: dragged.position.y, w: dragged.width ?? 0, h: dragged.height ?? 0 };
+    const hit = nodes.find(
+      (node) =>
+        node.id !== dragged.id &&
+        node.parentId === dragged.parentId &&
+        node.type !== 'phase' &&
+        node.position.x < me.x + me.w &&
+        me.x < node.position.x + (node.width ?? 0) &&
+        node.position.y < me.y + me.h &&
+        me.y < node.position.y + (node.height ?? 0),
+    );
+    return hit ? `${hit.id}와 겹칩니다(G-2).` : null;
+  };
+
+  const flowPoint = (event: { clientX: number; clientY: number }) => flowApi.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+  const phaseAt = (point: { x: number; y: number }): string | null => {
+    for (const node of view?.nodes ?? [])
+      if (node.type === 'phase' && point.x >= node.x && point.x <= node.x + node.width && point.y >= node.y && point.y <= node.y + node.height) return node.id;
+    return null;
+  };
+
+  const clickNode = (event: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }, id: string) => {
+    if (props.panning || tool === 'pan') return;
+    if (tool === 'flow') return props.onFlow(id);
+    if (tool === 'decision' || tool === 'deliverable') {
+      const at = flowPoint(event);
+      return props.onPlace(at, phaseAt(at));
+    }
+    if (connectFrom) {
+      if (id === connectFrom) return;
+      const reason = props.connectReason(connectFrom, id);
+      if (reason) return props.onRejected(reason);
+      return props.onConnectNodes(connectFrom, id);
+    }
+    if (tool === 'connect') return props.onConnectStart(id);
+    const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+    const next = new Set(additive ? selection : []);
+    if (additive && next.has(id)) next.delete(id);
+    else next.add(id);
+    props.onSelectionChange(next);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape' && dragStart.current) {
+      cancelDrag.current = true;
+      return;
+    }
+    // 잇기 중에는 Tab·Shift+Tab이 갈 수 있는 도착만 돌고 Enter로 정합니다(16.3의 3).
+    if (connectFrom && event.key === 'Tab') {
+      const candidates = nodes.filter((node) => node.className?.includes('is-candidate')).map((node) => node.id);
+      if (!candidates.length) return;
+      event.preventDefault();
+      const current = (document.activeElement as HTMLElement | null)?.closest('[data-node]')?.getAttribute('data-node') ?? null;
+      const at = current ? candidates.indexOf(current) : -1;
+      const next = candidates[(at + (event.shiftKey ? candidates.length - 1 : 1) + (at < 0 && event.shiftKey ? 1 : 0)) % candidates.length]!;
+      (event.currentTarget.querySelector(`[data-node="${CSS.escape(next)}"]`) as HTMLElement | null)?.focus();
+      return;
+    }
+    if (connectFrom && event.key === 'Enter') {
+      const current = (event.target as HTMLElement).closest('[data-node]')?.getAttribute('data-node');
+      if (current && current !== connectFrom) {
+        event.preventDefault();
+        event.stopPropagation();
+        const reason = props.connectReason(connectFrom, current);
+        if (reason) props.onRejected(reason);
+        else props.onConnectNodes(connectFrom, current);
+      }
+      return;
+    }
+    if (connectFrom && event.key === 'Escape') {
+      event.preventDefault();
+      props.onConnectCancel();
+      return;
+    }
+    const nodeTarget = (event.target as HTMLElement).closest('[data-node]');
+    if (nodeTarget && event.key === 'Enter') {
+      event.preventDefault();
+      const id = nodeTarget.getAttribute('data-node')!;
+      if (tool === 'flow') props.onFlow(id);
+      else props.onActivate(id);
+      return;
+    }
+    if (nodeTarget && event.key === ' ' && !event.repeat) {
+      event.preventDefault();
+      const id = nodeTarget.getAttribute('data-node')!;
+      const next = new Set(selection);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      props.onSelectionChange(next);
+      return;
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey || props.arrowsMoveSelection) return;
+    const element = event.currentTarget;
+    const step = event.shiftKey ? 0.5 : 0.1;
+    const dx = element.clientWidth * step;
+    const dy = element.clientHeight * step;
+    const v = props.viewport;
+    const move = (x: number, y: number) => {
+      event.preventDefault();
+      props.onViewport({ ...v, x: v.x + x, y: v.y + y });
+    };
+    if (event.key === 'ArrowLeft') move(dx, 0);
+    else if (event.key === 'ArrowRight') move(-dx, 0);
+    else if (event.key === 'ArrowUp') move(0, dy);
+    else if (event.key === 'ArrowDown') move(0, -dy);
+  };
+
+  // 키보드로 포커스를 옮기면 그 노드가 보이게 화면을 옮깁니다(16.7, autoPanOnNodeFocus와 같은 일).
+  const onFocus = (event: FocusEvent<HTMLDivElement>) => {
+    const id = (event.target as HTMLElement).getAttribute?.('data-node');
+    const node = id ? absolute.get(id) : null;
+    if (!node) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const v = props.viewport;
+    const left = node.x * v.zoom + v.x;
+    const top = node.y * v.zoom + v.y;
+    const right = left + node.width * v.zoom;
+    const bottom = top + node.height * v.zoom;
+    const margin = 40;
+    if (left >= margin && top >= margin && right <= rect.width - margin && bottom <= rect.height - margin) return;
+    if (node.type === 'phase') return;
+    props.onViewport({ ...v, x: rect.width / 2 - (node.x + node.width / 2) * v.zoom, y: rect.height / 2 - (node.y + node.height / 2) * v.zoom });
+  };
+
+  const inlineBox = useMemo(() => {
+    if (!inline) return null;
+    if (inline.kind === 'node') {
+      const node = absolute.get(inline.id);
+      return node ? { x: node.x, y: node.y + node.height / 2 - 16, width: node.width } : null;
+    }
+    const edge = view?.edges.find((item) => item.id === inline.id);
+    return edge ? { x: edge.labelPoint.x - 80, y: edge.labelPoint.y - 16, width: 160 } : null;
+  }, [inline, absolute, view]);
+
+  const selectionMode = editing && tool === 'select' && !props.panning;
+  return (
+    <div className="rm-flow-wrap" onKeyDown={onKeyDown} onFocus={onFocus}>
+    <ReactFlow<RoadmapFlowNode, BuiltInEdge>
+      className={`roadmap-flow ${tool === 'pan' || props.panning ? 'is-panning' : ''} ${connectFrom || tool === 'connect' ? 'is-connecting' : ''} ${tool === 'decision' || tool === 'deliverable' ? 'is-placing' : ''}`}
+      nodes={nodes}
+      edges={edges}
+      nodeTypes={NODE_TYPES}
+      viewport={props.viewport}
+      onViewportChange={props.onViewport}
+      minZoom={0.2}
+      maxZoom={1.75}
+      panOnScroll
+      zoomOnScroll={false}
+      zoomOnPinch
+      zoomOnDoubleClick={false}
+      panOnDrag={selectionMode ? [1] : true}
+      selectionOnDrag={selectionMode}
+      selectNodesOnDrag={false}
+      snapToGrid
+      snapGrid={[20, 20]}
+      nodeDragThreshold={4}
+      elevateEdgesOnSelect={false}
+      elevateNodesOnSelect={false}
+      nodesConnectable={editing}
+      connectionMode={ConnectionMode.Loose}
+      connectOnClick={editing}
+      disableKeyboardA11y
+      deleteKeyCode={null}
+      selectionKeyCode={null}
+      multiSelectionKeyCode={null}
+      panActivationKeyCode={null}
+      zoomActivationKeyCode={null}
+      ariaLabelConfig={ARIA_LABELS}
+      proOptions={{ hideAttribution: true }}
+      onNodesChange={onNodesChange}
+      onNodeClick={(event, node) => clickNode(event, node.id)}
+      onEdgeClick={(event, edge) => {
+        if (tool !== 'select' || props.panning) return;
+        const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+        const next = new Set(additive ? selection : []);
+        next.add(edge.id);
+        props.onSelectionChange(next);
+      }}
+      onNodeDoubleClick={(_, node) => props.onDoubleClick(node.id, 'node')}
+      onEdgeDoubleClick={(_, edge) => props.onDoubleClick(edge.id, 'edge')}
+      onPaneClick={(event) => {
+        if (tool === 'decision' || tool === 'deliverable') {
+          const at = flowPoint(event);
+          props.onPlace(at, phaseAt(at));
+          return;
+        }
+        if (connectFrom) return props.onConnectCancel();
+        if (tool === 'flow') props.onFlow(null);
+        if (tool === 'select' && selection.size) props.onSelectionChange(new Set());
+      }}
+      onSelectionChange={(params: OnSelectionChangeParams<RoadmapFlowNode, BuiltInEdge>) => {
+        // 빈 곳에서 끌어 여럿 고르기(15.6)만 받습니다. 누르기는 위에서 처리합니다.
+        if (!selectionMode) return;
+        const ids = new Set([...params.nodes.map((node) => node.id), ...params.edges.map((edge) => edge.id)]);
+        if (ids.size && [...ids].some((id) => !selection.has(id))) props.onSelectionChange(ids);
+      }}
+      onNodeDragStart={(_, __, dragged) => {
+        cancelDrag.current = false;
+        dragStart.current = new Map(dragged.map((node) => [node.id, { ...node.position }]));
+        const parents = new Set(dragged.map((node) => node.parentId ?? ''));
+        if (parents.size > 1) props.onRejected('여러 단계에 걸친 선택은 함께 옮기지 않습니다(16.2).');
+      }}
+      onNodeDrag={(_, node) => alignGuides(node)}
+      onNodeDragStop={(_, __, dragged) => {
+        const start = dragStart.current;
+        dragStart.current = null;
+        setGuides({ x: [], y: [] });
+        const revert = () => setState({ source: derived, nodes: derived });
+        if (cancelDrag.current || !start) return revert();
+        const parents = new Set(dragged.map((node) => node.parentId ?? ''));
+        if (parents.size > 1) return revert();
+        for (const node of dragged) {
+          const reason = dropReason(node);
+          if (reason) {
+            props.onRejected(`놓을 수 없습니다: ${reason}`);
+            return revert();
+          }
+        }
+        const moves = dragged
+          .filter((node) => {
+            const before = start.get(node.id);
+            return before && (before.x !== node.position.x || before.y !== node.position.y);
+          })
+          .map((node) => ({ id: node.id, x: Math.round(node.position.x / 20) * 20, y: Math.round(node.position.y / 20) * 20 }));
+        if (moves.length) props.onMoveNodes(moves);
+      }}
+      isValidConnection={(connection) => Boolean(connection.source && connection.target && props.connectReason(connection.source, connection.target) === null)}
+      onConnect={(connection: Connection) => props.onConnectNodes(connection.source, connection.target)}
+      onConnectEnd={(event, connection) => {
+        // 손잡이가 아니라 노드 몸통 위에 놓아도 그 노드로 잇습니다(16.3의 1). 손잡이에 놓았으면 onConnect가 처리합니다.
+        if (connection.isValid || !connection.fromNode) return;
+        const point = 'changedTouches' in event ? event.changedTouches[0] : event;
+        if (!point) return;
+        const target = document
+          .elementsFromPoint(point.clientX, point.clientY)
+          .map((element) => element.closest('.react-flow__node')?.getAttribute('data-id'))
+          .find((id): id is string => Boolean(id) && id !== connection.fromNode!.id);
+        if (!target) return;
+        const reason = props.connectReason(connection.fromNode.id, target);
+        if (reason) props.onRejected(reason);
+        else props.onConnectNodes(connection.fromNode.id, target);
+      }}
+    >
+      {props.showGrid && mode !== 'preview' ? <Background variant={BackgroundVariant.Lines} gap={20} className="rm-grid" /> : null}
+      {props.showMinimap && mode !== 'preview' ? (
+        <MiniMap
+          pannable
+          zoomable
+          className="ps-minimap"
+          nodeColor={(node) => PHASE_HEX[phaseKey((node.data as unknown as EditorNodeData).node)] ?? '#64748b'}
+          nodeStrokeWidth={0}
+        />
+      ) : null}
+      <ViewportPortal>
+        {guides.x.map((x) => (
+          <div key={`gx-${x}`} className="rm-guide rm-guide-x" style={{ transform: `translate(${x}px, -2000px)` }} />
+        ))}
+        {guides.y.map((y) => (
+          <div key={`gy-${y}`} className="rm-guide rm-guide-y" style={{ transform: `translate(-2000px, ${y}px)` }} />
+        ))}
+        {compare?.removedNodes.map((node) => (
+          <div
+            key={`removed-${node.id}`}
+            className="rm-removed"
+            style={{ transform: `translate(${node.x}px, ${node.y}px)`, width: node.width, height: node.height }}
+            aria-hidden="true"
+          >
+            <span>지움: {node.title}</span>
+          </div>
+        ))}
+      </ViewportPortal>
+      {inline && inlineBox ? (
+        // 확대 비율과 상관없이 읽고 누를 수 있는 크기로 그립니다(화면 좌표, WCAG 2.5.8).
+        <InlineInput
+          key={`${inline.kind}:${inline.id}`}
+          edit={inline}
+          box={{
+            x: inlineBox.x * props.viewport.zoom + props.viewport.x,
+            y: (inlineBox.y + 16) * props.viewport.zoom + props.viewport.y - 16,
+            width: Math.max(inlineBox.width * props.viewport.zoom, 200),
+          }}
+          onCommit={props.onInlineCommit}
+          onCancel={props.onInlineCancel}
+        />
+      ) : null}
+      <Panel position="bottom-left" className="ps-zoom" aria-label="확대·축소">
+        <ZoomButtons zoom={props.viewport.zoom} onZoomStep={props.onZoomStep} onZoomReset={props.onZoomReset} onFit={props.onFit} />
+      </Panel>
+    </ReactFlow>
+    </div>
+  );
+}
+
+/** 캔버스 위 입력란(15.9). 한글 조합 중의 Enter는 확정하지 않습니다(17.4). */
+function InlineInput({
+  edit,
+  box,
+  onCommit,
+  onCancel,
+}: {
+  edit: InlineEdit;
+  box: { x: number; y: number; width: number };
+  onCommit: (edit: InlineEdit, value: string) => void;
+  onCancel: () => void;
+}) {
+  const [value, setValue] = useState(edit.value);
+  const done = useRef(false);
+  const ref = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  const label = edit.kind === 'edge' ? '엣지 라벨' : '제목';
+  const over = edit.kind === 'edge' && value.length > 15;
+  return (
+    <div className="rm-inline nodrag nopan" style={{ transform: `translate(${box.x}px, ${box.y}px)`, width: box.width }}>
+      <input
+        ref={ref}
+        data-testid="roadmap-inline"
+        aria-label={`${label} 바로 고치기: Enter 확정, Esc 취소`}
+        aria-describedby={over ? 'rm-inline-count' : undefined}
+        className={`rm-inline-input ${over ? 'is-over' : ''}`}
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            done.current = true;
+            onCommit(edit, value);
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            done.current = true;
+            onCancel();
+          }
+        }}
+        onBlur={() => {
+          if (!done.current) onCommit(edit, value);
+        }}
+      />
+      {edit.kind === 'edge' ? (
+        <span id="rm-inline-count" className={`rm-inline-count ${over ? 'is-over' : ''}`}>
+          {over ? `${value.length - 15}자 넘음(E-8)` : `${15 - value.length}자 남음`}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function ZoomButtons({ zoom, onZoomStep, onZoomReset, onFit }: { zoom: number; onZoomStep: (d: 1 | -1) => void; onZoomReset: () => void; onFit: () => void }) {
+  return (
+    <div role="group" aria-label="확대·축소" className="flex">
+      <Tooltip label="축소" keys="-" side="top">
+        {(trigger) => (
+          <button type="button" className="ps-zoom-button" aria-label="축소" onClick={() => onZoomStep(-1)} {...trigger}>
+            <Minus className="size-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </Tooltip>
+      <Tooltip label="100%로" keys="Shift+0" side="top">
+        {(trigger) => (
+          <button type="button" className="ps-zoom-value" aria-label={`지금 ${Math.round(zoom * 100)}%, 100%로`} onClick={onZoomReset} {...trigger}>
+            {Math.round(zoom * 100)}%
+          </button>
+        )}
+      </Tooltip>
+      <Tooltip label="확대" keys="=" side="top">
+        {(trigger) => (
+          <button type="button" className="ps-zoom-button" aria-label="확대" onClick={() => onZoomStep(1)} {...trigger}>
+            <Plus className="size-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </Tooltip>
+      <Tooltip label="전체 보기" keys="Shift+1" side="top">
+        {(trigger) => (
+          <button type="button" className="ps-zoom-button" aria-label="전체 보기" onClick={onFit} {...trigger}>
+            <Maximize className="size-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </Tooltip>
+    </div>
+  );
+}
+
+/** React Flow 13 캔버스(5단계, 공용 부품 @dsl/roadmap-ui의 노드·엣지). 키·포커스·화면 낭독기 이름은 정책안 17.2를 따릅니다. */
+export function FlowCanvas(props: FlowCanvasProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const { onResize } = props;
+  useEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    // 크기를 다음 그리기 차례에 알립니다. 같은 차례에 상태를 바꾸면 React Flow의 노드 크기 관찰과 맞물려
+    // WebKit이 "ResizeObserver loop" 오류를 냅니다.
+    let frame = 0;
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => onResize({ width: rect.width, height: rect.height }));
+    });
+    observer.observe(element);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [onResize]);
+  const modeText =
+    props.mode === 'preview'
+      ? '미리보기 모드 · 사이트와 같은 부품으로 그림'
+      : props.mode === 'compare'
+        ? '비교 모드 · main과 초안을 겹쳐 그림(고치지 않음)'
+        : props.editable
+          ? props.connectFrom
+            ? `엣지 잇기 · 출발 ${props.connectFrom} · 도착을 누르거나 Tab으로 고르고 Enter, Esc 취소`
+            : '편집 모드'
+          : '편집 모드 · 읽기 전용(편집 묶음 없음)';
+  return (
+    <div
+      ref={containerRef}
+      role="region"
+      aria-label="로드맵 캔버스"
+      aria-roledescription="캔버스"
+      aria-describedby="rm-canvas-help"
+      tabIndex={0}
+      className={`ps-canvas ${props.mode === 'preview' ? 'ps-canvas-preview' : ''} ${props.mode === 'compare' ? 'ps-canvas-compare' : ''} ${props.flow ? 'has-flow' : ''}`}
+      data-testid="roadmap-canvas"
+      data-region="canvas"
+      data-mode={props.mode}
+    >
+      <p id="rm-canvas-help" className="sr-only">
+        Tab으로 노드 사이를 흐름 순서대로 옮기고, Enter로 속성을 엽니다. Space는 고르기, 화살표는 고른 노드 옮기기(고른 것이 없으면 화면 이동), Esc는 고르기
+        풀기입니다. E는 포커스가 있는 노드에서 엣지 잇기, F2는 바로 고치기입니다.
+      </p>
+      <p className="ps-canvas-mode" aria-live="polite">
+        {modeText}
+        {props.flow ? ' · 흐름 보기 중' : ''}
+      </p>
+      {props.siteView ? (
+        <ReactFlowProvider>
+          <FlowInner {...props} />
+        </ReactFlowProvider>
+      ) : (
+        <div className="ps-canvas-empty">{props.empty}</div>
+      )}
+    </div>
+  );
+}

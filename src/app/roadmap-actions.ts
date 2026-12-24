@@ -9,6 +9,7 @@ import { setOrderLine } from '../core/roadmap/files.ts';
 import { checkRoadmapRules, type RoadmapIssue } from '../core/roadmap/rules.ts';
 import { ROADMAP_PATH, roadmapSchema, type RoadmapFile } from '../core/roadmap/schema.ts';
 import { buildRoadmapView, type PageInfo, type RoadmapView } from '../core/roadmap/view.ts';
+import type { RoadmapView as SiteView } from '@dsl/schema';
 import { writeRoadmap } from '../core/roadmap/write.ts';
 import { pageInfo } from '../core/library/load.ts';
 import { appStore } from './store.ts';
@@ -28,6 +29,10 @@ export interface RoadmapWorkspace {
   /** 초안을 JSON으로 읽은 값(검사용) */
   readonly raw: unknown;
   readonly view: RoadmapView | null;
+  /** main의 화면 데이터(비교 모드) */
+  readonly baseView: RoadmapView | null;
+  /** 공용 부품(@dsl/validate)이 만든 사이트와 같은 화면 데이터. 초안이 스키마에 맞지 않으면 null */
+  readonly siteView: SiteView | null;
   readonly issues: readonly RoadmapIssue[];
   /** 이 묶음에 로드맵 초안이 있는가 */
   readonly drafted: boolean;
@@ -57,8 +62,9 @@ export function useRoadmapWorkspace(workspace: Workspace | null, base: RoadmapFi
       return page && page.root === 'content/kb' ? pageInfo(page) : null;
     };
     const view = file ? buildRoadmapView(file, pageOf) : null;
-    const issues = checkRoadmapRules({ raw, base, kb }).issues;
-    return { base, baseText, file, text, raw, view, issues, drafted: Boolean(draft), kb };
+    const baseView = buildRoadmapView(base, pageOf);
+    const checked = checkRoadmapRules({ raw, base, kb });
+    return { base, baseText, file, text, raw, view, baseView, siteView: checked.view, issues: checked.issues, drafted: Boolean(draft), kb };
   }, [workspace, base, baseText]);
 }
 

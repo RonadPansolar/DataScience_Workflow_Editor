@@ -151,6 +151,46 @@ function endpointsAllowed(edge: RoadmapFileEdge, from: RoadmapFileNode, to: Road
   }
 }
 
+/**
+ * 출발·도착 쌍에 만들 수 있는 엣지 종류(5.1 표, E-3 겹침, E-4 feedback 방향). 잇기 도구와 엣지 창이 씁니다(16.3).
+ * orderOf는 작업의 순서(페이지 order)입니다.
+ */
+export function allowedEdgeTypes(file: RoadmapFile, fromId: string, toId: string, orderOf: (id: string) => number | null): RoadmapFileEdge['type'][] {
+  if (fromId === toId) return [];
+  const nodes = new Map(file.nodes.map((node) => [node.id, node]));
+  const from = nodes.get(fromId);
+  const to = nodes.get(toId);
+  if (!from || !to) return [];
+  const result: RoadmapFileEdge['type'][] = [];
+  for (const type of ['sequence', 'branch', 'feedback'] as const) {
+    if (file.edges.some((edge) => edge.type === type && edge.from === fromId && edge.to === toId)) continue;
+    if (!endpointsAllowed({ id: '', type, from: fromId, to: toId }, from, to, nodes)) continue;
+    if (type === 'feedback') {
+      if (from.type === 'phase' && to.type === 'phase' && PHASES.indexOf(to.phase) >= PHASES.indexOf(from.phase)) continue;
+      if (from.type === 'task' && to.type === 'task') {
+        const a = orderOf(from.id);
+        const b = orderOf(to.id);
+        if (a !== null && b !== null && b >= a) continue;
+      }
+    }
+    if (type === 'sequence' && from.type === 'task' && to.type === 'task') {
+      const a = orderOf(from.id);
+      const b = orderOf(to.id);
+      if (a !== null && b !== null && b < a) continue;
+    }
+    result.push(type);
+  }
+  return result;
+}
+
+/** 잇지 못하는 까닭(16.3 "만들 수 없는 쌍"). 이을 수 있으면 null */
+export function connectReason(file: RoadmapFile, fromId: string, toId: string, orderOf: (id: string) => number | null): string | null {
+  if (fromId === toId) return '같은 노드끼리는 잇지 않습니다(E-3).';
+  if (allowedEdgeTypes(file, fromId, toId, orderOf).length) return null;
+  const exists = file.edges.some((edge) => edge.from === fromId && edge.to === toId);
+  return exists ? `${fromId} → ${toId} 엣지가 이미 있습니다(E-3).` : `${fromId}에서 ${toId}로는 이을 수 있는 엣지 종류가 없습니다(5.1 표, E-2).`;
+}
+
 function edgeIdPattern(edge: RoadmapFileEdge, from: RoadmapFileNode | undefined, to: RoadmapFileNode | undefined): RegExp {
   if (edge.type === 'feedback') return /^f-[a-z0-9]+(?:-[a-z0-9]+)*$/;
   if (edge.type === 'branch') return /^b-[a-z0-9]+(?:-[a-z0-9]+)*$/;
