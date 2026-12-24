@@ -119,12 +119,74 @@ export function choseong(text: string): string {
   return out;
 }
 
-/** 찾기: 글자 그대로, 또는 초성으로 맞는지 봅니다(대소문자 무시). */
+const JUNGSEONG = ['ㅏ', 'ㅐ', 'ㅑ', 'ㅒ', 'ㅓ', 'ㅔ', 'ㅕ', 'ㅖ', 'ㅗ', 'ㅘ', 'ㅙ', 'ㅚ', 'ㅛ', 'ㅜ', 'ㅝ', 'ㅞ', 'ㅟ', 'ㅠ', 'ㅡ', 'ㅢ', 'ㅣ'];
+const JONGSEONG = ['', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ', 'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+/** 겹받침·겹모음을 자판에서 치는 차례대로 풉니다(ㄺ → ㄹㄱ, ㅘ → ㅗㅏ). */
+const SPLIT: Record<string, string> = {
+  ㄳ: 'ㄱㅅ', ㄵ: 'ㄴㅈ', ㄶ: 'ㄴㅎ', ㄺ: 'ㄹㄱ', ㄻ: 'ㄹㅁ', ㄼ: 'ㄹㅂ', ㄽ: 'ㄹㅅ', ㄾ: 'ㄹㅌ', ㄿ: 'ㄹㅍ', ㅀ: 'ㄹㅎ', ㅄ: 'ㅂㅅ',
+  ㅘ: 'ㅗㅏ', ㅙ: 'ㅗㅐ', ㅚ: 'ㅗㅣ', ㅝ: 'ㅜㅓ', ㅞ: 'ㅜㅔ', ㅟ: 'ㅜㅣ', ㅢ: 'ㅡㅣ',
+};
+
+/** 한 글자를 자판에서 치는 낱자 차례로 풉니다("퐇" → "ㅍㅗㅎ", "과" → "ㄱㅗㅏ"). 한글이 아니면 그대로 */
+function keystrokes(ch: string): string {
+  const code = ch.charCodeAt(0) - 0xac00;
+  if (code < 0 || code >= 11172) return SPLIT[ch] ?? ch;
+  const parts = [CHOSEONG[Math.floor(code / 588)]!, JUNGSEONG[Math.floor((code % 588) / 28)]!, JONGSEONG[code % 28]!];
+  return parts.map((part) => SPLIT[part] ?? part).join('');
+}
+
+const isConsonant = (ch: string) => /^[ㄱ-ㅎ]$/.test(ch);
+
+/**
+ * 낱말 하나가 h의 i번째 글자부터 맞는지 봅니다.
+ * - 글자가 같거나, 낱자 자음이 그 글자의 초성이면 맞습니다("ㅂㅍ" ↔ "배포").
+ * - 마지막 글자는 한글 조합 중일 수 있어, 치는 낱자 차례가 앞머리로 맞으면 맞습니다
+ *   ("배ㅍ"·"배포ㅎ"·"배퐇" ↔ "배포해", "타" ↔ "탐").
+ */
+function matchesAt(h: readonly string[], q: readonly string[], i: number): boolean {
+  for (let j = 0; j < q.length; j += 1) {
+    const c = h[i + j];
+    const ch = q[j]!;
+    if (c === undefined) return false;
+    if (j === q.length - 1) {
+      const stream = h
+        .slice(i + j, i + j + 3)
+        .map(keystrokes)
+        .join('');
+      return stream.startsWith(keystrokes(ch));
+    }
+    if (ch === c) continue;
+    if (isConsonant(ch) && choseong(c) === ch) continue;
+    return false;
+  }
+  return true;
+}
+
+function tokenIn(haystack: string, token: string): boolean {
+  if (haystack.includes(token)) return true;
+  // 띄어쓰기를 빼고, 하이픈·밑줄·괄호 같은 이음표도 빼고 한 번 더 봅니다("deployok" ↔ "deploy-ok").
+  const bare = token.replace(/[-_]/g, '');
+  const candidates: [string, string][] = [
+    [haystack, token],
+    [haystack.replace(/\s+/g, ''), token],
+    [haystack.replace(/[\s\-_()[\]·.,:?!/]+/g, ''), bare],
+  ];
+  return candidates.some(([text, word]) => {
+    if (!word) return false;
+    const h = [...text];
+    const q = [...word];
+    for (let i = 0; i < h.length; i += 1) if (matchesAt(h, q, i)) return true;
+    return false;
+  });
+}
+
+/**
+ * 찾기: 띄어 쓴 낱말마다 어디에든 있으면 맞습니다(차례와 상관없이, 대소문자 무시).
+ * 낱말은 글자 그대로, 초성으로("ㄷㅇㅌ"), 한글 조합 중인 글자로("배ㅍ"), 하이픈을 빼고도("deployok") 찾습니다.
+ */
 export function fuzzyIncludes(haystack: string, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  const h = haystack.toLowerCase();
-  if (h.includes(q)) return true;
-  if (/^[ㄱ-ㅎ\s]+$/.test(q)) return choseong(h).replace(/\s+/g, '').includes(q.replace(/\s+/g, ''));
-  return false;
+  const words = query.normalize('NFC').toLowerCase().trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const h = haystack.normalize('NFC').toLowerCase();
+  return words.every((word) => tokenIn(h, word));
 }

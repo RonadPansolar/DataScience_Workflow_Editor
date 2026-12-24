@@ -40,6 +40,33 @@ describe('단축키', () => {
     expect(fuzzyIncludes('데이터 탐색하기', 'ㅁ')).toBe(false);
   });
 
+  it('낱말을 따로따로, 가운데에서도, 조합 중인 한글로도 찾습니다', () => {
+    const name = '배포해도 되는가? dec-deploy-ok 판단';
+    // 앞머리가 아닌 가운데 글자
+    expect(fuzzyIncludes(name, 'dec')).toBe(true);
+    expect(fuzzyIncludes(name, 'deploy')).toBe(true);
+    expect(fuzzyIncludes(name, 'deploy-ok')).toBe(true);
+    expect(fuzzyIncludes(name, '되는가')).toBe(true);
+    // 띄어 쓴 낱말은 차례와 상관없이 모두 있어야 합니다
+    expect(fuzzyIncludes(name, 'ok 배포')).toBe(true);
+    expect(fuzzyIncludes(name, 'ok 비즈니스')).toBe(false);
+    // 하이픈을 빼고 쳐도
+    expect(fuzzyIncludes(name, 'deployok')).toBe(true);
+    // 대소문자
+    expect(fuzzyIncludes(name, 'DEC')).toBe(true);
+    // 초성, 초성과 글자 섞기
+    expect(fuzzyIncludes(name, 'ㅂㅍ')).toBe(true);
+    expect(fuzzyIncludes(name, '배ㅍㅎ')).toBe(true);
+    // 한글을 치는 도중의 모양(마지막 글자가 아직 조합 중)
+    for (const typing of ['ㅂ', '배', '배ㅍ', '배포', '배퐇', '배포해', '배포핻', '배포해도']) expect(fuzzyIncludes(name, typing)).toBe(true);
+    expect(fuzzyIncludes('탐색하기', '타')).toBe(true);
+    expect(fuzzyIncludes('과정 검토', '고')).toBe(true);
+    expect(fuzzyIncludes('닭', '달')).toBe(true);
+    // 맞지 않는 것
+    expect(fuzzyIncludes(name, '배퍼')).toBe(false);
+    expect(fuzzyIncludes(name, 'xyz')).toBe(false);
+  });
+
   it('입력란이 아닌 곳만 단축키를 받습니다', () => {
     expect(isTypingTarget(null)).toBe(false);
   });

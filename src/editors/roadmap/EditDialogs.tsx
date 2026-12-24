@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { FormDialog } from '../../components/FormDialog.tsx';
-import { PHASE_INFO, PHASES, type RoadmapFile, type RoadmapFileEdge, type RoadmapFileNode, type Side } from '../../core/roadmap/schema.ts';
+import { PHASE_INFO, type RoadmapFile, type RoadmapFileEdge, type RoadmapFileNode, type Side } from '../../core/roadmap/schema.ts';
 import { suggestEdgeId, suggestNodeId } from '../../core/roadmap/edit.ts';
+import { NodePicker, nodePickerOptions } from './NodePicker.tsx';
 
 // 로드맵 편집기의 입력 창(로드맵 편집기 정책안 15.5 속성 입력, 16.1의 "끌지 않고" 길).
 // 판단·최종 산출물 더하기와 고치기, 엣지 잇기와 고치기, 순서 바꾸기, 지우기 확인을 한 곳에 둡니다.
@@ -9,13 +10,6 @@ import { suggestEdgeId, suggestNodeId } from '../../core/roadmap/edit.ts';
 const SIDES: readonly Side[] = ['top', 'right', 'bottom', 'left'];
 const SIDE_LABEL: Record<Side, string> = { top: '위', right: '오른쪽', bottom: '아래', left: '왼쪽' };
 const EDGE_LABEL: Record<RoadmapFileEdge['type'], string> = { sequence: '진행 sequence', branch: '판단 갈래 branch', feedback: '되돌아가기 feedback' };
-
-function nodeName(file: RoadmapFile, id: string): string {
-  const node = file.nodes.find((item) => item.id === id);
-  if (!node) return id;
-  const title = 'title' in node && node.title ? node.title : null;
-  return title ? `${title} (${id})` : id;
-}
 
 /** at: 누른 자리(판단은 단계 상자 기준, 최종 산출물은 캔버스 좌표). 없으면 빈 칸(6.1) */
 export type NodeDraft = { readonly mode: 'add-decision' | 'add-deliverable' | 'edit'; readonly id: string | null; readonly parent?: string; readonly at?: { readonly x: number; readonly y: number } };
@@ -123,11 +117,14 @@ export function EdgeDialog({
   file,
   draft,
   allowed,
+  titleOf,
   onConfirm,
   onCancel,
 }: {
   file: RoadmapFile;
   draft: EdgeDraft;
+  /** 작업·단계의 보이는 제목(라이브러리 페이지 제목). 없으면 파일의 제목과 id */
+  titleOf?: (id: string) => string;
   /** 출발·도착 쌍에 만들 수 있는 종류(5.1). 없으면 세 종류 모두 */
   allowed?: (from: string, to: string) => readonly RoadmapFileEdge['type'][];
   onConfirm: (values: EdgeValues) => void;
@@ -149,22 +146,10 @@ export function EdgeDialog({
   const isNew = !existing;
   const suggested = from && to ? suggestEdgeId(file, { type, from, to, label }) : '';
   const finalId = existing ? existing.id : id.trim() || suggested;
-  const order = PHASES.flatMap((phase) => {
-    const phaseNode = file.nodes.find((node) => node.type === 'phase' && node.phase === phase);
-    if (!phaseNode) return [];
-    return [phaseNode, ...file.nodes.filter((node) => (node.type === 'task' || node.type === 'decision') && node.parent === phaseNode.id)];
-  }).concat(file.nodes.filter((node) => node.type === 'deliverable'));
+  const options = nodePickerOptions(file, titleOf);
+  const fromLabel = useId();
+  const toLabel = useId();
   const reason = !from || !to ? '출발과 도착을 고르세요.' : from === to ? '출발과 도착이 같습니다.' : typeOptions.length === 0 ? '이 출발·도착에는 이을 수 있는 엣지 종류가 없습니다(5.1 표).' : type === 'branch' && !label.trim() ? '판단 갈래에는 라벨을 적습니다(예, 아니오).' : isNew && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(finalId) ? 'id는 영문 소문자·숫자·하이픈으로 씁니다.' : null;
-  const nodeSelect = (value: string, onChange: (value: string) => void, testId: string) => (
-    <select className="input" value={value} onChange={(event) => onChange(event.target.value)} data-testid={testId}>
-      <option value="">고르세요</option>
-      {order.map((node) => (
-        <option key={node.id} value={node.id}>
-          {nodeName(file, node.id)}
-        </option>
-      ))}
-    </select>
-  );
   const sideSelect = (value: Side | '', onChange: (value: Side | '') => void, name: string) => (
     <label className="grid gap-1">
       <span>{name}</span>
@@ -202,18 +187,19 @@ export function EdgeDialog({
             ))}
           </select>
         </label>
-        <label className="grid gap-1">
-          <span>
+        {/* 목록이 이름표 안에 있으면 줄을 누를 때 입력란도 눌리므로, label로 감싸지 않고 이름표 id로 잇습니다. */}
+        <div className="grid content-start gap-1">
+          <span id={fromLabel}>
             출발 <code className="text-xs">from</code>
           </span>
-          {nodeSelect(from, setFrom, 'edge-from')}
-        </label>
-        <label className="grid gap-1">
-          <span>
+          <NodePicker options={options} value={from} onChange={setFrom} labelledBy={fromLabel} testId="edge-from" />
+        </div>
+        <div className="grid content-start gap-1">
+          <span id={toLabel}>
             도착 <code className="text-xs">to</code>
           </span>
-          {nodeSelect(to, setTo, 'edge-to')}
-        </label>
+          <NodePicker options={options} value={to} onChange={setTo} labelledBy={toLabel} testId="edge-to" />
+        </div>
         <label className="grid gap-1 sm:col-span-2">
           <span>
             라벨 <code className="text-xs">label</code> — branch는 필수, feedback은 되돌아가는 이유를 권장, sequence는 쓰지 않음. 10자 안팎

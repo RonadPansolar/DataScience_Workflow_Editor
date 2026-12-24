@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { clearLayout, moveNode, resizePhase, snap, updateEdge, updateNode } from '../../core/roadmap/edit.ts';
 import { PHASE_INFO, type RoadmapFile, type RoadmapFileEdge, type Side } from '../../core/roadmap/schema.ts';
 import type { RoadmapView } from '../../core/roadmap/view.ts';
+import { NodePicker, nodePickerOptions } from './NodePicker.tsx';
 
 // 노드·엣지 패널의 입력란(정책안 15.10). 입력이 0.5초 멈추거나 칸을 떠나면 반영하고,
 // 한 칸의 이어진 입력은 되돌리기 한 번으로 셉니다(group). 고칠 수 없는 값은 아래의 읽기 전용 목록에 그대로 보입니다.
@@ -291,11 +292,7 @@ export function PropsEditor({ file, view, selection, onEdit, allowed, onReorder,
   if (!edge) return null;
   const key = (field: string) => `rm-edit-${id}-${field}`;
   const types = [...new Set([edge.type, ...allowed(edge.from, edge.to)])];
-  const nodeOptions = file.nodes.map((item) => (
-    <option key={item.id} value={item.id}>
-      {item.id}
-    </option>
-  ));
+  const nodeOptions = nodePickerOptions(file, (nodeId) => view.nodes.find((item) => item.id === nodeId)?.title ?? nodeId);
   const sideSelect = (field: 'fromSide' | 'toSide', label: string) => (
     <div className="ps-field">
       <label htmlFor={key(field)}>
@@ -330,22 +327,19 @@ export function PropsEditor({ file, view, selection, onEdit, allowed, onReorder,
           ))}
         </select>
       </div>
-      <div className="ps-field-row">
+      {/* 출발·도착은 찾기 목록이 펼쳐지므로 두 칸으로 나누지 않고 위아래로 둡니다. */}
+      <div className="ps-field-stack">
         <div className="ps-field">
           <label htmlFor={key('from')}>
             출발 <code>from</code>
           </label>
-          <select id={key('from')} className="ps-input" value={edge.from} onChange={(event) => onEdit('출발 바꾸기', (current) => updateEdge(current, id, { from: event.target.value }))}>
-            {nodeOptions}
-          </select>
+          <NodePicker key={`${id}-from`} id={key('from')} className="ps-input" options={nodeOptions} value={edge.from} onChange={(value) => onEdit('출발 바꾸기', (current) => updateEdge(current, id, { from: value }))} />
         </div>
         <div className="ps-field">
           <label htmlFor={key('to')}>
             도착 <code>to</code>
           </label>
-          <select id={key('to')} className="ps-input" value={edge.to} onChange={(event) => onEdit('도착 바꾸기', (current) => updateEdge(current, id, { to: event.target.value }))}>
-            {nodeOptions}
-          </select>
+          <NodePicker key={`${id}-to`} id={key('to')} className="ps-input" options={nodeOptions} value={edge.to} onChange={(value) => onEdit('도착 바꾸기', (current) => updateEdge(current, id, { to: value }))} />
         </div>
       </div>
       <TextField
