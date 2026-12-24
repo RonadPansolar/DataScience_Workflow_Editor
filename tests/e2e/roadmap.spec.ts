@@ -59,8 +59,8 @@ test('키보드만으로 판단 하나와 갈래 둘을 더하고, 순서를 바
     await tabTo(to);
     await page.keyboard.press('Enter');
     const dialog = page.getByTestId('roadmap-edge-dialog');
-    await expect(dialog.getByTestId('edge-from')).toHaveValue('dec-eval-ok');
-    await expect(dialog.getByTestId('edge-to')).toHaveValue(to);
+    await expect(dialog.getByTestId('edge-from')).toHaveAttribute('data-value', 'dec-eval-ok');
+    await expect(dialog.getByTestId('edge-to')).toHaveAttribute('data-value', to);
     await expect(dialog.getByTestId('edge-type')).toHaveValue('branch');
     await dialog.getByTestId('edge-label').fill(label);
     await dialog.getByTestId('edge-label').press('Enter');

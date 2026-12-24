@@ -1186,6 +1186,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
           file={file}
           draft={dialog.draft}
           allowed={(from, to) => allowedEdgeTypes(file, from, to, orderOf)}
+          titleOf={titleOf}
           onCancel={() => setDialog(null)}
           onConfirm={(values) => {
             const draft = dialog.draft;

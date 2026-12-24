@@ -3079,3 +3079,88 @@ button.obs-link-row:hover {
   background: #fef9c3;
   color: #713f12;
 }
+
+/* 노드 고르기 칸(NodePicker): 엣지 잇기 창과 엣지 패널의 출발·도착. 목록은 창 안에서 잘리지 않게 흐름 안에 펼칩니다. */
+.ps-field-stack {
+  display: grid;
+  gap: 8px;
+}
+.node-picker {
+  min-width: 0;
+}
+.node-picker-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.node-picker-input {
+  width: 100%;
+  min-width: 0;
+  padding-right: 32px;
+  text-overflow: ellipsis;
+}
+.node-picker-toggle {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+.node-picker-toggle:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.node-picker-list {
+  max-height: 15rem;
+  margin: 4px 0 0;
+  padding: 4px;
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 6px;
+  list-style: none;
+  overscroll-behavior: contain;
+}
+.node-picker-group {
+  padding: 6px 8px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.node-picker-option {
+  display: grid;
+  gap: 1px;
+  min-height: 24px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.node-picker-option[aria-selected='true'] {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  outline: 2px solid color-mix(in srgb, currentColor 55%, transparent);
+  outline-offset: -2px;
+}
+.node-picker-option[data-current] .node-picker-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.node-picker-title {
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.node-picker-meta {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.node-picker-empty {
+  padding: 8px;
+  font-size: 12px;
+}

@@ -75,8 +75,8 @@ test('마우스로 옮기고 잇고 더하며, 같은 일을 패널 입력란으
   await drag(page, from, { x: mo.box.x + 2, y: mo.box.y + 24 * zoom });
   const edgeDialog = page.getByTestId('roadmap-edge-dialog');
   await expect(edgeDialog).toBeVisible();
-  await expect(edgeDialog.getByTestId('edge-from')).toHaveValue('dec-prep-ok');
-  await expect(edgeDialog.getByTestId('edge-to')).toHaveValue('phase-mo');
+  await expect(edgeDialog.getByTestId('edge-from')).toHaveAttribute('data-value', 'dec-prep-ok');
+  await expect(edgeDialog.getByTestId('edge-to')).toHaveAttribute('data-value', 'phase-mo');
   await expect(edgeDialog.getByTestId('edge-type')).toHaveValue('branch');
   await edgeDialog.getByTestId('edge-label').fill('예');
   await edgeDialog.getByTestId('edge-label').press('Enter');
