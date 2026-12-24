@@ -3,7 +3,7 @@ import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ariaKeys, formatKeys } from '../shared/keys.ts';
 import { Tooltip } from '../shared/Tooltip.tsx';
 import type { ViewMode } from './Canvas.tsx';
-import { ACTION_TOOLS, STAGE5_REASON, TOOLS, type ToolDef, type ToolId } from './tools.ts';
+import { ACTION_TOOLS, TOOLS, type ToolDef, type ToolId } from './tools.ts';
 
 /* ------------------------------------------------------------------ */
 /* 도구 상자(정책안 15.1, 포토샵의 도구 패널)                              */
@@ -20,6 +20,9 @@ interface ToolboxProps {
   readonly onMinimap: () => void;
   readonly onDisabled: (label: string, reason: string) => void;
   readonly onShortcuts: () => void;
+  /** 자동 배치(이 단계 자동 배치, Shift+L). 쓸 수 없으면 그 까닭 */
+  readonly autoLayoutReason: string | null;
+  readonly onAutoLayout: () => void;
 }
 
 interface ToolButton {
@@ -50,9 +53,9 @@ export function Toolbox(props: ToolboxProps) {
     {
       key: 'auto-layout',
       ...ACTION_TOOLS.autoLayout,
-      disabledReason: STAGE5_REASON,
+      disabledReason: props.autoLayoutReason,
       pressed: false,
-      onClick: () => undefined,
+      onClick: props.onAutoLayout,
       separatorBefore: true,
     },
     { key: 'grid', ...ACTION_TOOLS.grid, disabledReason: null, pressed: props.showGrid, onClick: props.onGrid },

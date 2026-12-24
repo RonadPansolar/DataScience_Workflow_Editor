@@ -1,4 +1,4 @@
-import { CircleAlert, ExternalLink, Lock, TriangleAlert } from 'lucide-react';
+import { CircleAlert, ExternalLink, Info, Lock, TriangleAlert } from 'lucide-react';
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import type { RoadmapProblem } from '../../core/roadmap/checks.ts';
 import type { RoadmapView, ViewEdge, ViewNode } from '../../core/roadmap/view.ts';
@@ -312,7 +312,7 @@ export function RightPanel(props: RightPanelProps) {
 
   const readOnlyNote = (
     <p className="ps-readonly">
-      <Lock className="size-3.5 shrink-0" aria-hidden="true" /> 이 판에서는 값을 볼 수만 있습니다. 고치기는 5단계(로드맵 편집)에서 더해집니다.
+      <Lock className="size-3.5 shrink-0" aria-hidden="true" /> 값은 F2(바로 고치기), 노드·엣지 메뉴, 명령 팔레트로 고칩니다. 이 패널 안의 입력란은 React Flow 캔버스와 함께 더해집니다.
     </p>
   );
 
@@ -405,15 +405,17 @@ export function BottomPanel({ problems, loaded, tab, onTab, onPick }: BottomPane
   const list = !loaded ? (
     <Empty>로드맵을 불러오면 검사 결과가 여기에 보입니다.</Empty>
   ) : problems.length === 0 ? (
-    <Empty>문제가 없습니다. 지금 보이는 것은 라이브러리 저장소 검사 가운데 몇 가지(엣지 끝점, 작업 페이지, 판단 갈래, 순환)입니다.</Empty>
+    <Empty>문제가 없습니다. 로드맵 편집기 검사(정책안 12.4의 N·E·G·H 규칙)와 같은 기준입니다.</Empty>
   ) : (
     <ul className="ps-problems">
       {problems.map((problem, index) => (
         <li key={index} className="ps-problem">
           {problem.level === 'error' ? (
             <CircleAlert className="size-4 shrink-0 text-red-400" aria-label="오류" />
-          ) : (
+          ) : problem.level === 'warning' ? (
             <TriangleAlert className="size-4 shrink-0 text-amber-300" aria-label="경고" />
+          ) : (
+            <Info className="size-4 shrink-0 text-sky-300" aria-label="알림" />
           )}
           <span className="flex-1">{problem.message}</span>
           {problem.target ? (
