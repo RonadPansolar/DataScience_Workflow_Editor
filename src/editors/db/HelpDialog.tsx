@@ -10,12 +10,16 @@ interface HelpDialogProps {
   readonly topic: string;
   readonly onTopic: (topic: string) => void;
   readonly onClose: () => void;
+  /** 어느 편집기의 글인지(help/<편집기>/). 기본은 데이터베이스 편집기 */
+  readonly editor?: string;
+  /** 열 때 그 제목으로 옮길 id(예: 규칙 설명 help-rules-n-9) */
+  readonly anchor?: string | null;
 }
 
-export function HelpDialog({ open, topic, onTopic, onClose }: HelpDialogProps) {
+export function HelpDialog({ open, topic, onTopic, onClose, editor = 'db-editor', anchor = null }: HelpDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const docs = helpDocs('db-editor');
+  const docs = helpDocs(editor);
   const doc = docs.find((candidate) => candidate.id === topic) ?? docs[0];
 
   useEffect(() => {
@@ -26,8 +30,10 @@ export function HelpDialog({ open, topic, onTopic, onClose }: HelpDialogProps) {
   }, [open]);
 
   useEffect(() => {
-    bodyRef.current?.scrollTo({ top: 0 });
-  }, [doc?.id]);
+    const target = anchor && open ? document.getElementById(anchor) : null;
+    if (target) target.scrollIntoView({ block: 'start' });
+    else bodyRef.current?.scrollTo({ top: 0 });
+  }, [doc?.id, anchor, open]);
 
   // 글 안의 "#help-<글 id>" 링크는 주소를 바꾸지 않고 그 글을 엽니다.
   const onBodyClick = (event: MouseEvent<HTMLDivElement>) => {

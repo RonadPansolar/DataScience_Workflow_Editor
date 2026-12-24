@@ -115,7 +115,23 @@ test('마우스로 옮기고 잇고 더하며, 같은 일을 패널 입력란으
   await page.keyboard.press('ControlOrMeta+z');
   await expect(added).toContainText('데이터 준비가 끝났는가?');
 
-  // 6) 비교 모드(14.3): 더한 노드는 초록 테두리, 옮긴 노드는 파랑 점선. 고치는 도구는 쓸 수 없습니다.
+  // 6) 복사·붙여넣기(15.7)와 규칙 설명(20.4)
+  await added.click();
+  await added.focus();
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(editor.locator('[data-node="dec-prep-ok-2"]')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(editor.locator('[data-node="dec-prep-ok-2"]')).toHaveCount(0);
+  const bottom = editor.getByRole('region', { name: '아래 패널' });
+  await bottom.getByRole('button', { name: /^규칙 설명 ?: N-9$/ }).first().click();
+  const helpDialog = page.getByRole('dialog').filter({ hasText: '로드맵 검사 규칙' });
+  await expect(helpDialog).toBeVisible();
+  await expect(helpDialog.locator('#help-rules-n-9')).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(helpDialog).toBeHidden();
+
+  // 7) 비교 모드(14.3): 더한 노드는 초록 테두리, 옮긴 노드는 파랑 점선. 고치는 도구는 쓸 수 없습니다.
   await page.keyboard.press('ControlOrMeta+Alt+3');
   await expect(canvas).toHaveAttribute('data-mode', 'compare');
   await expect(editor.locator('.react-flow__node.is-added[data-id="dec-prep-ok"]')).toBeVisible();
@@ -126,4 +142,18 @@ test('마우스로 옮기고 잇고 더하며, 같은 일을 패널 입력란으
   await expect(canvas).toHaveAttribute('data-mode', 'edit');
 
   expect(await watcher.problems()).toEqual([]);
+});
+
+test('같은 편집 묶음의 로드맵은 한 탭만 고치고, 다른 탭은 넘겨받을 수 있다(16.8, 22.4의 6)', async ({ page, context }) => {
+  await loadRoadmapLibrary(page);
+  await createBundle(page);
+  await page.goto('./#/roadmap');
+  await expect(page.getByTestId('roadmap-canvas')).toContainText('편집 모드');
+  await expect(page.getByTestId('roadmap-locked')).toHaveCount(0);
+  const second = await context.newPage();
+  await second.goto('./#/roadmap');
+  await expect(second.getByTestId('roadmap-locked')).toBeVisible();
+  await second.getByTestId('roadmap-take-over').click();
+  await expect(second.getByTestId('roadmap-locked')).toHaveCount(0);
+  await expect(page.getByTestId('roadmap-locked')).toBeVisible();
 });

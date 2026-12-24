@@ -24,6 +24,11 @@ import { usePersistentState } from '../shared/use-persistent-state.ts';
 import { type ViewMode, type Viewport } from './Canvas.tsx';
 import { FlowCanvas, type CompareInfo, type InlineEdit } from './FlowCanvas.tsx';
 import { PropsEditor } from './PropsEditor.tsx';
+import { useEditLock } from '../../app/edit-lock.ts';
+import { draftKey } from '../../core/edit/types.ts';
+import { copySelection, pasteClip, readClip } from '../../core/roadmap/clip.ts';
+import { EDITOR_VERSION } from '../../app/build-info.ts';
+import { HelpDialog } from '../db/HelpDialog.tsx';
 import { OptionsBar, Toolbox } from './chrome.tsx';
 import { BottomPanel, LeftPanel, RightPanel } from './panels.tsx';
 import { clampZoom, nextZoom, TOOLS, type ToolId } from './tools.ts';
@@ -143,6 +148,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   const past = history.bundleId === (bundle?.id ?? null) ? history.past : [];
   const future = history.bundleId === (bundle?.id ?? null) ? history.future : [];
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
+  const [help, setHelp] = useState<{ topic: string; anchor: string | null } | null>(null);
   const [inline, setInline] = useState<InlineEdit | null>(null);
   const [dialog, setDialog] = useState<
     | null
@@ -308,7 +314,16 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   };
 
   // ---------- 편집(관리자 모드, 정책안 16절) ----------
-  const editReason = mode !== 'edit' ? '편집 모드에서 고칩니다(Ctrl/⌘+Alt+1).' : editBlockReason(workspace, roadmap);
+  // 같은 브라우저의 여러 탭에서 같은 편집 묶음의 로드맵은 한 탭만 고칩니다(16.8, Web Locks). 넘겨받으면 초안을 다시 읽습니다.
+  const lock = useEditLock(bundle ? draftKey(bundle.id, ROADMAP_PATH) : ROADMAP_PATH, Boolean(bundle && roadmap), () => undefined);
+  const [lockGeneration, setLockGeneration] = useState(0);
+  if (lock.generation !== lockGeneration) {
+    setLockGeneration(lock.generation);
+    if (lock.generation > 1) void appStore.reload();
+  }
+  const lockReason =
+    lock.state === 'other' ? '다른 탭에서 이 편집 묶음의 로드맵을 고치고 있습니다. 캔버스 위 띠의 "여기서 편집"으로 넘겨받습니다(16.8).' : lock.state === 'acquiring' && bundle ? '이 탭에서 고칠 수 있는지 확인하는 중입니다.' : null;
+  const editReason = mode !== 'edit' ? '편집 모드에서 고칩니다(Ctrl/⌘+Alt+1).' : (editBlockReason(workspace, roadmap) ?? lockReason);
   const file: RoadmapFile | null = roadmap?.file ?? null;
   const orderOf = (id: string) => roadmap?.kb.byId.get(id)?.order ?? null;
   const titleOf = (id: string) => view?.nodes.find((node) => node.id === id)?.title ?? id;
@@ -528,12 +543,61 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     if (placing === 'decision') {
       const phase = view?.nodes.find((node) => node.id === phaseId);
       if (!phase) return onDisabled('판단 더하기', '판단은 단계 상자 안을 눌러 더합니다.');
-      setDialog({ kind: 'node', draft: { mode: 'add-decision', id: null, parent: phase.id, at: { x: snap(at.x - phase.x), y: snap(at.y - phase.y) } } });
+      // 누른 자리가 노드의 왼쪽 위가 되, 상자 안(제목줄 아래, 가장자리 20px 안쪽)에 들어오게 맞춥니다(G-1).
+      const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
+      const x = clamp(snap(at.x - phase.x), 20, phase.width - 220 - 20);
+      const y = clamp(snap(at.y - phase.y), 60, phase.height - 80 - 20);
+      setDialog({ kind: 'node', draft: { mode: 'add-decision', id: null, parent: phase.id, at: { x, y } } });
     } else if (placing === 'deliverable') {
       const deploy = view?.nodes.find((node) => node.type === 'phase' && node.phase === 'de');
       if (deploy && at.y < deploy.y + deploy.height) return onDisabled('최종 산출물 더하기', '최종 산출물은 배포 상자 아래를 눌러 더합니다(G-4).');
       setDialog({ kind: 'node', draft: { mode: 'add-deliverable', id: null, at: { x: snap(at.x), y: snap(at.y) } } });
     }
+  };
+  // 복사·잘라내기·붙여넣기·복제(15.7). 시스템 클립보드를 읽을 수 없으면(권한 거절) 이 편집기의 마지막 복사를 씁니다.
+  const [lastClip, setLastClip] = useState<string | null>(null);
+  const copy = async (cut: boolean) => {
+    if (!file) return;
+    const label = cut ? '잘라내기' : '복사';
+    const { clip, skipped } = copySelection(file, selection, EDITOR_VERSION, bundle?.id ?? null);
+    if (!clip) return onDisabled(label, '판단·최종 산출물 노드를 고르세요. 단계·작업 노드는 구조 잠금이라 복사하지 않습니다.');
+    if (cut && editReason) return onDisabled(label, editReason);
+    const text = JSON.stringify(clip);
+    setLastClip(text);
+    try {
+      await navigator.clipboard?.writeText(text);
+    } catch {
+      // 권한이 없으면 이 탭 안에서만 붙여 넣을 수 있습니다.
+    }
+    announce(`노드 ${clip.nodes.length}개, 엣지 ${clip.edges.length}개를 ${cut ? '잘라 냈습니다' : '복사했습니다'}${skipped.length ? `. 단계·작업 ${skipped.length}개는 건너뛰었습니다` : ''}`);
+    if (skipped.length) onDisabled(label, `단계·작업 노드(${skipped.join(', ')})는 구조 잠금이라 건너뛰었습니다.`);
+    if (cut) void runEdit('잘라내기', (current) => clip.nodes.reduce((next, node) => removeNode(next, node.id).file, current)).then((ok) => ok && setSelection(new Set()));
+  };
+  const paste = async () => {
+    if (editReason) return onDisabled('붙여넣기', editReason);
+    const text = await (navigator.clipboard?.readText() ?? Promise.resolve(null)).catch(() => null);
+    const clip = (text ? readClip(text) : null) ?? (lastClip ? readClip(lastClip) : null);
+    if (!clip) return onDisabled('붙여넣기', '클립보드에 로드맵 노드가 없습니다. 판단·최종 산출물을 고르고 Ctrl/⌘+C로 복사하세요.');
+    let ids: string[] = [];
+    const ok = await runEdit('붙여넣기', (current) => {
+      const result = pasteClip(current, clip);
+      ids = result.ids;
+      return result.file;
+    });
+    if (ok) setSelection(new Set(ids));
+  };
+  const duplicate = async () => {
+    if (!file) return;
+    if (editReason) return onDisabled('복제', editReason);
+    const { clip } = copySelection(file, selection, EDITOR_VERSION, bundle?.id ?? null);
+    if (!clip) return onDisabled('복제', '판단·최종 산출물 노드를 고르세요. 단계·작업 노드는 구조 잠금이라 복제하지 않습니다.');
+    let ids: string[] = [];
+    const ok = await runEdit('복제', (current) => {
+      const result = pasteClip(current, clip);
+      ids = result.ids;
+      return result.file;
+    });
+    if (ok) setSelection(new Set(ids));
   };
   const autoLayoutReason = editReason ?? (selection.size === 0 ? null : null);
   const autoLayout = () => {
@@ -570,9 +634,10 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     { id: 'edit.undo', group: '편집', label: '되돌리기', keys: 'Mod+Z', disabledReason: past.length ? null : '되돌릴 것이 없습니다.', run: () => void undo() },
     { id: 'edit.redo', group: '편집', label: '다시 하기', keys: 'Mod+Shift+Z', disabledReason: future.length ? null : '다시 할 것이 없습니다.', run: () => void redo() },
     { id: 'edit.redoAlt', group: '편집', label: '다시 하기(Ctrl+Y)', keys: 'Ctrl+Y', disabledReason: future.length ? null : '다시 할 것이 없습니다.', run: () => void redo() },
-    { id: 'edit.cut', group: '편집', label: '잘라내기', keys: 'Mod+X', keyScope: 'canvas', disabledReason: '복사·붙여넣기는 7단계에서 더해집니다.', run: () => undefined },
-    { id: 'edit.copy', group: '편집', label: '복사', keys: 'Mod+C', keyScope: 'canvas', disabledReason: '복사·붙여넣기는 7단계에서 더해집니다.', run: () => undefined },
-    { id: 'edit.paste', group: '편집', label: '붙여넣기', keys: 'Mod+V', keyScope: 'canvas', disabledReason: '복사·붙여넣기는 7단계에서 더해집니다.', run: () => undefined },
+    { id: 'edit.cut', group: '편집', label: '잘라내기', keys: 'Mod+X', keyScope: 'canvas', description: '고른 판단·최종 산출물과 그 사이 엣지를 클립보드에 담고 지웁니다(15.7).', disabledReason: editReason ?? (selection.size ? null : '판단·최종 산출물 노드를 고르세요.'), run: () => void copy(true) },
+    { id: 'edit.copy', group: '편집', label: '복사', keys: 'Mod+C', keyScope: 'canvas', description: '고른 판단·최종 산출물과 그 사이 엣지를 클립보드에 담습니다. 단계·작업은 구조 잠금이라 건너뜁니다(15.7).', disabledReason: selection.size ? null : '판단·최종 산출물 노드를 고르세요.', run: () => void copy(false) },
+    { id: 'edit.paste', group: '편집', label: '붙여넣기', keys: 'Mod+V', keyScope: 'canvas', description: '복사한 노드를 새 id(-2, -3…)로, 좌표가 있으면 오른쪽 아래 40px에 붙입니다(15.7).', disabledReason: editReason, run: () => void paste() },
+    { id: 'edit.duplicate', group: '편집', label: '복제', keys: 'Mod+D', keyScope: 'canvas', description: '복사와 붙여넣기를 한 번에(15.7).', disabledReason: editReason ?? (selection.size ? null : '판단·최종 산출물 노드를 고르세요.'), run: () => void duplicate() },
     { id: 'edit.delete', group: '편집', label: '지우기', keys: 'Delete', keyScope: 'canvas', disabledReason: editReason ?? (selection.size ? null : '고른 것이 없습니다.'), run: deleteTargets },
     { id: 'edit.deleteAlt', group: '편집', label: '지우기(Backspace)', keys: 'Backspace', keyScope: 'canvas', disabledReason: editReason ?? (selection.size ? null : '고른 것이 없습니다.'), run: deleteTargets },
     {
@@ -769,6 +834,8 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     { id: 'focus.topbar', group: '포커스', label: '옵션 막대로', keys: 'Alt+5', run: () => focusRegion('topbar') },
     // 도움말
     { id: 'help.panel', group: '도움말', label: '도구 도움말', keys: 'Alt+6', run: () => focusRegion('help') },
+    { id: 'help.editing', group: '도움말', label: '로드맵 고치기 도움말', description: '편집 묶음, 도구와 키, 끌지 않는 길, 보기 모드, 반영을 한 글로 봅니다(정책안 20절).', run: () => setHelp({ topic: 'editing', anchor: null }) },
+    { id: 'help.rules', group: '도움말', label: '검사 규칙 설명', description: '규칙 번호(N·E·G·H)마다 뜻과 고치는 법(정책안 20.4).', run: () => setHelp({ topic: 'rules', anchor: null }) },
     { id: 'help.shortcuts', group: '도움말', label: '단축키 안내', keys: 'Mod+Shift+/', run: () => setShortcutsOpen(true) },
     { id: 'help.shortcutsCanvas', group: '도움말', label: '단축키 안내(캔버스)', keys: '?', keyScope: 'canvas', run: () => setShortcutsOpen(true) },
     { id: 'help.palette', group: '도움말', label: '명령 팔레트', keys: 'Mod+P', run: () => setPaletteOpen(true) },
@@ -785,7 +852,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     {
       id: 'edit',
       label: '편집',
-      entries: [cmd('edit.undo'), cmd('edit.redo'), SEPARATOR, cmd('edit.cut'), cmd('edit.copy'), cmd('edit.paste'), cmd('edit.delete'), SEPARATOR, cmd('edit.selectAll'), cmd('edit.deselect'), cmd('edit.rename')],
+      entries: [cmd('edit.undo'), cmd('edit.redo'), SEPARATOR, cmd('edit.cut'), cmd('edit.copy'), cmd('edit.paste'), cmd('edit.duplicate'), cmd('edit.delete'), SEPARATOR, cmd('edit.selectAll'), cmd('edit.deselect'), cmd('edit.rename')],
     },
     {
       id: 'view',
@@ -843,12 +910,12 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         cmd('focus.topbar'),
       ],
     },
-    { id: 'help', label: '도움말', entries: [cmd('help.panel'), cmd('help.shortcuts'), cmd('help.palette'), SEPARATOR, cmd('help.about')] },
+    { id: 'help', label: '도움말', entries: [cmd('help.panel'), cmd('help.editing'), cmd('help.rules'), cmd('help.shortcuts'), cmd('help.palette'), SEPARATOR, cmd('help.about')] },
   ];
 
   // 단축키: 명령 목록에서 찾습니다. 한 글자 키는 캔버스·도구 상자에 포커스가 있을 때만 동작합니다(WCAG 2.1.4).
   const commandsRef = useRef(commands);
-  const dialogsOpen = paletteOpen || shortcutsOpen || dialog !== null;
+  const dialogsOpen = paletteOpen || shortcutsOpen || dialog !== null || help !== null;
   useEffect(() => {
     commandsRef.current = commands;
   });
@@ -977,6 +1044,14 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
           </section>
         ) : null}
         <main className="ps-center" aria-label="캔버스">
+          {lock.state === 'other' && bundle ? (
+            <p className="ps-readonly-band" role="status" data-testid="roadmap-locked">
+              다른 탭에서 이 편집 묶음의 로드맵을 고치고 있어 이 탭은 읽기 전용입니다.
+              <button type="button" className="ps-button" onClick={lock.takeOver} data-testid="roadmap-take-over">
+                여기서 편집
+              </button>
+            </p>
+          ) : null}
           <FlowCanvas
             siteView={siteView}
             view={view}
@@ -1023,7 +1098,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
           />
           {layout.bottom ? (
             <section aria-label="아래 패널" className="ps-panel ps-panel-bottom" data-region="bottom">
-              <BottomPanel problems={problems} loaded={Boolean(view)} tab={bottomTab} onTab={setBottomTab} onPick={pick} />
+              <BottomPanel problems={problems} loaded={Boolean(view)} tab={bottomTab} onTab={setBottomTab} onPick={pick} onRuleHelp={(rule) => setHelp({ topic: 'rules', anchor: `help-rules-${rule.toLowerCase()}` })} />
             </section>
           ) : null}
         </main>
@@ -1077,6 +1152,14 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       <p className="sr-only" aria-live="polite">
         {announcement}
       </p>
+      <HelpDialog
+        editor="roadmap"
+        open={help !== null}
+        topic={help?.topic ?? 'editing'}
+        anchor={help?.anchor ?? null}
+        onTopic={(topic) => setHelp({ topic, anchor: null })}
+        onClose={() => setHelp(null)}
+      />
       {dialog?.kind === 'node' && file ? (
         <NodeDialog
           file={file}

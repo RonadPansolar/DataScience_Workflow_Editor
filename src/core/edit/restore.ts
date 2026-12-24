@@ -26,8 +26,9 @@ export function bundleFromChangeZip(
   now: Date = new Date(),
 ): { bundle: EditBundle; drafts: Draft[]; assets: DraftAsset[]; skipped: string[] } {
   const { manifest } = read;
-  if (manifest.roadmap) throw new EditorError('edit.blocked', '로드맵 편집 묶음은 로드맵 편집기(5단계)에서 가져옵니다.');
-  const summary = /^content\/\d{4}-\d{2}-\d{2}-(.+)$/.exec(manifest.branch)?.[1] ?? 'restored';
+  // 로드맵 묶음(5단계)은 로드맵·CHANGELOG·순서를 바꾼 작업 단계 페이지가 모두 글 초안입니다(정책안 21.2의 10, 22.4의 5).
+  const roadmap = Boolean(manifest.roadmap);
+  const summary = /^(?:content|roadmap)\/\d{4}-\d{2}-\d{2}-(.+)$/.exec(manifest.branch)?.[1] ?? 'restored';
   const time = now.toISOString();
   const bundle = editBundleSchema.parse({
     id: manifest.bundle.id,
@@ -87,11 +88,13 @@ export function bundleFromChangeZip(
     const isPage = /\.mdx?$/.test(file.path);
     const original = read.originals.get(file.path);
     const content = read.files.get(file.path);
-    if (isPage && !original) {
+    // 로드맵 묶음의 페이지는 order 줄만 바꾼 글 초안이라 편집 원문이 없어도 내용 그대로 되살립니다.
+    const asText = !isPage || (roadmap && !original);
+    if (isPage && !original && !roadmap) {
       skipped.push(file.path);
       continue;
     }
-    if (!isPage && !content) {
+    if (asText && !content) {
       skipped.push(file.path);
       continue;
     }
@@ -99,10 +102,10 @@ export function bundleFromChangeZip(
       ...base,
       key: draftKey(bundle.id, file.path),
       path: file.path,
-      source: decodeUtf8(isPage ? original! : content!, false),
+      source: decodeUtf8(asText ? content! : original!, false),
       baseSha256: file.action === 'add' ? null : file.baseSha256,
       isNew: file.action === 'add',
-      ...(isPage ? {} : { kind: 'text' as const }),
+      ...(asText ? { kind: 'text' as const } : {}),
       ...(file.action === 'rename' ? { renamedFrom: file.from } : {}),
     });
     if (file.action === 'rename') drafts.push(removal(file.from, file.baseSha256));

@@ -725,14 +725,12 @@ function BundleView({ bundle }: { bundle: ReadChangeBundle }) {
             zip 형식, 경로, manifest, 편집기 판, 들어 있는 파일 {written}개의 SHA-256을 확인했습니다.
             {bundle.originals.size > 0 ? ` 편집 원문 ${bundle.originals.size}개가 들어 있습니다.` : ''}
           </p>
-          {!manifest.roadmap ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="btn btn-secondary" data-testid="bundle-restore" onClick={() => void appStore.restoreChangeZip(bundle)}>
-                편집 묶음으로 다시 가져오기
-              </button>
-              <span className="muted text-sm">편집 원문이 든 페이지가 초안이 됩니다. 기준 커밋을 불러와 두어야 합니다.</span>
-            </div>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn btn-secondary" data-testid="bundle-restore" onClick={() => void appStore.restoreChangeZip(bundle)}>
+              편집 묶음으로 다시 가져오기
+            </button>
+            <span className="muted text-sm">편집 원문이 든 페이지가 초안이 됩니다. 기준 커밋을 불러와 두어야 합니다.</span>
+          </div>
         </div>
       </Card>
 
