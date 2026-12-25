@@ -123,7 +123,7 @@ const LABEL: Record<string, string> = {
 
 /**
  * 방법·방법군의 구조 속성(로드맵 편집기 정책안 2.2, 8.3, 8.4). 슬롯·레시피가 이 값에 기대므로 데이터베이스 편집기는
- * 읽기 전용으로 보이고, 로드맵 편집기의 분류 체계 화면(구축 6-2)이 고칩니다.
+ * 읽기 전용으로 보이고, 로드맵 편집기의 분류 체계 화면이 고칩니다.
  */
 export const STRUCTURE_FIELDS: Partial<Record<PageKind, readonly string[]>> = {
   method: ['role', 'problem', 'target', 'features', 'requires', 'ensures', 'fit', 'params', 'params_note', 'contexts', 'impl', 'direction', 'range'],
@@ -182,7 +182,7 @@ export function propertyFields(kind: PageKind, order: readonly string[] = DEFAUL
             : key === 'former_ids'
               ? '옛 id는 id 바꾸기가 채웁니다.'
               : STRUCTURE_FIELDS[kind]?.includes(key)
-                ? '구조 속성은 로드맵 편집기의 분류 체계 화면에서 고칩니다(다음 판). 지금은 원문 모드에서 고칠 수 있습니다.'
+                ? '구조 속성은 로드맵 편집기의 분류 체계 화면에서 고칩니다.'
                 : undefined;
     return {
       key,

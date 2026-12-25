@@ -37,7 +37,7 @@ const SIDE_LABEL: Record<Side, string> = { top: '위', right: '오른쪽', botto
 let session = 0;
 
 /** 글 입력란: 0.5초 멈춤·칸 떠남·Enter에 반영. 한글 조합 중에는 반영하지 않습니다(17.4). */
-function TextField({
+export function TextField({
   id,
   label,
   code,

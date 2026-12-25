@@ -1,11 +1,13 @@
 import { Columns2, Eye, FileCode2, History, ImagePlus, Trash2, Type } from 'lucide-react';
 import { forwardRef, useCallback, useDeferredValue, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useMathRender } from '../../app/convert-library.ts';
+import { methodGaps } from '../../app/extension-input.ts';
 import { formatDateTime } from '../../app/format.ts';
 import { dataUrl, prepareImage, type PreparedImage } from '../../app/image-import.ts';
 import { imageUrl, useImageUrls } from '../../app/image-urls.ts';
 import { useMermaidCheck } from '../../app/mermaid-check.ts';
 import { addBlockId, addImage, blockLines } from '../../app/page-actions.ts';
+import { navigate } from '../../app/router.ts';
 import { appStore } from '../../app/store.ts';
 import { editingSourceOf, type EditingSource, type Workspace } from '../../app/workspace.ts';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
@@ -368,6 +370,14 @@ export const PageEditor = forwardRef<PageEditorHandle, PageEditorProps>(function
   const patch = useCallback(
     (values: Record<string, unknown>) => {
       const current = editor.current?.getText() ?? textRef.current;
+      // 방법은 공개 기준(로드맵 편집기 정책안 8.6)을 모두 채워야 공개로 바꿉니다.
+      if (kind === 'method' && values.status === 'published') {
+        const gaps = methodGaps(workspace, page.path, current);
+        if (gaps.length > 0) {
+          appStore.toast('warning', `공개 기준에서 ${gaps.length}가지가 빠져 상태를 바꾸지 않았습니다.`, { details: gaps });
+          return;
+        }
+      }
       try {
         const order = library.templateOrder[kind] ?? [];
         editor.current?.setText(writeProperties(current, values, order));
@@ -375,7 +385,7 @@ export const PageEditor = forwardRef<PageEditorHandle, PageEditorProps>(function
         appStore.toast('error', describeError(error).title);
       }
     },
-    [library, kind],
+    [library, kind, workspace, page.path],
   );
 
   useImperativeHandle(ref, () => ({
@@ -490,7 +500,7 @@ export const PageEditor = forwardRef<PageEditorHandle, PageEditorProps>(function
       <div className="obs-editor-body">
         <div className="obs-editor-main">
           {settings.mode === 'live' ? (
-            <PropertyEditor text={text} kind={kind} order={library.templateOrder[kind]} kb={workspace.overlay.kb} tags={library.tags} readOnly={readOnly} onPatch={patch} />
+            <PropertyEditor text={text} kind={kind} order={library.templateOrder[kind]} kb={workspace.overlay.kb} tags={library.tags} readOnly={readOnly} onPatch={patch} {...(kind === 'method' || kind === 'family' ? { onOpenStructure: () => void flush().then(() => navigate(`/roadmap?focus=${encodeURIComponent(page.id)}`)) } : {})} />
           ) : null}
           <CodeEditor
             ref={editor}

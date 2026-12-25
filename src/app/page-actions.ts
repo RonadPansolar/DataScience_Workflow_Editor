@@ -2,7 +2,7 @@ import { decodeUtf8 } from '../core/bytes.ts';
 import { fileIdOf, kindForPath, siteUrlOf } from '../core/convert/context.ts';
 import { reversePage } from '../core/convert/reverse.ts';
 import type { PageKind } from '../core/convert/types.ts';
-import { fillTemplate, findReferences, movedAssetPath, readProperties, rewriteReferences, writeProperties, type RenameChange } from '../core/edit/page-ops.ts';
+import { fillTemplate, findReferences, hasAddress, movedAssetPath, readProperties, rewriteReferences, writeProperties, type RenameChange } from '../core/edit/page-ops.ts';
 import type { AssetInput, DraftInput } from '../core/edit/store.ts';
 import { EditorError } from '../core/errors.ts';
 import { assetName, assetPath } from '../core/image/image.ts';
@@ -107,7 +107,7 @@ export async function renamePage(workspace: Workspace, page: KbPage, input: { id
   try {
     const bundleId = requireBundle(workspace);
     const kind = kindForPath(page.path);
-    if (kind === 'family') throw new EditorError('page.invalid', '방법군은 데이터베이스 편집기에서 id를 바꾸거나 옮기지 않습니다. 로드맵 편집기의 분류 체계 화면이 맡습니다(다음 판).');
+    if (kind === 'family') throw new EditorError('page.invalid', '방법군은 데이터베이스 편집기에서 id를 바꾸거나 옮기지 않습니다. 로드맵 편집기의 분류 체계 화면이 맡습니다.');
     if (!kind || kind === 'hub') throw new EditorError('page.invalid', '개요 페이지는 id를 바꾸지 않습니다.');
     const oldId = fileIdOf(page.path);
     const ext = page.path.endsWith('.mdx') ? '.mdx' : '.md';
@@ -147,7 +147,9 @@ export async function renamePage(workspace: Workspace, page: KbPage, input: { id
       removeDrafts.push(page.path);
     }
 
-    // 2. 이 페이지를 가리키는 다른 페이지
+    // 2. 이 페이지를 가리키는 다른 페이지. 편집 원문은 주소 대신 id로 적으므로(카드의 page, [[id|글자]]), 폴더만 옮기면 글이 그대로여도
+    //    저장소 파일에는 옛 주소가 남습니다. 그런 페이지는 초안으로 담아 새 주소로 다시 내보냅니다.
+    const originUrl = siteUrlOf(workspace.drafts.find((item) => item.path === page.path)?.renamedFrom ?? page.path);
     const touched = new Set<string>();
     for (const reference of findReferences(workspace.overlay.kb, page)) {
       if (touched.has(reference.page.path) || reference.page.path === page.path) continue;
@@ -155,7 +157,7 @@ export async function renamePage(workspace: Workspace, page: KbPage, input: { id
       const editing = await editingSourceOf({ source: workspace.source, files: workspace.files, bundleId, path: reference.page.path });
       if (!editing) continue;
       const rewritten = rewriteReferences(editing.text, change);
-      if (!rewritten.changed) continue;
+      if (!rewritten.changed && !(originUrl !== change.toUrl && hasAddress(decodeUtf8(workspace.files.read(reference.page.path) ?? new Uint8Array(), false), originUrl))) continue;
       drafts.push({ bundleId, path: reference.page.path, source: rewritten.text, baseSha256: editing.baseSha256, isNew: editing.isNew, baseSource: editing.baseSource });
     }
 

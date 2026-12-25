@@ -1,5 +1,6 @@
 import { CircleAlert, Download, Eye, GitCompare, Keyboard, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Undo2 } from 'lucide-react';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
+import type { Command } from '../shared/commands.ts';
 import { ariaKeys, formatKeys } from '../shared/keys.ts';
 import { Tooltip } from '../shared/Tooltip.tsx';
 import type { ViewMode } from './Canvas.tsx';
@@ -163,31 +164,40 @@ interface OptionsBarProps {
   readonly flowActive: boolean;
   readonly onClearFlow: () => void;
   readonly mode: ViewMode;
-  readonly onMode: (mode: ViewMode) => void;
   readonly base: string | null;
   readonly problemCount: number;
   readonly onProblems: () => void;
   readonly selectionText: string;
   readonly onDisabled: (label: string, reason: string) => void;
+  /** 메뉴와 같은 명령(되돌리기, 다시 하기, 내보내기, 비교 모드) */
+  readonly commands: ReadonlyMap<string, Command>;
+  /** 편집 묶음에 바뀐 파일 수. 묶음이 없으면 null */
+  readonly changed: number | null;
 }
 
-const MODES: { id: ViewMode; label: string; keys: string; icon: typeof Pencil; reason: string | null; description: string }[] = [
-  { id: 'edit', label: '편집', keys: 'Mod+Alt+1', icon: Pencil, reason: null, description: '격자와 고르기 테두리를 보이며 다룹니다.' },
-  { id: 'preview', label: '미리보기', keys: 'Mod+Alt+2', icon: Eye, reason: null, description: '사이트에서 보이는 모양에 가깝게 봅니다.' },
+const MODES: { id: ViewMode; command: string; label: string; keys: string; icon: typeof Pencil; description: string }[] = [
+  { id: 'edit', command: 'view.edit', label: '편집', keys: 'Mod+Alt+1', icon: Pencil, description: '격자와 고르기 테두리를 보이며 다룹니다.' },
+  { id: 'preview', command: 'view.preview', label: '미리보기', keys: 'Mod+Alt+2', icon: Eye, description: '사이트에서 보이는 모양에 가깝게 봅니다.' },
   {
     id: 'compare',
+    command: 'view.compare',
     label: '비교',
     keys: 'Mod+Alt+3',
     icon: GitCompare,
-    reason: '편집 묶음이 없어 견줄 것이 없습니다(5단계).',
     description: '반영될 판과 편집 묶음을 나란히 견줍니다.',
   },
 ];
 
 export function OptionsBar(props: OptionsBarProps) {
   const Icon = props.tool.icon;
-  const undoReason = '되돌릴 편집이 없습니다. 편집은 5단계에서 더해집니다.';
-  const exportReason = '편집 묶음과 반영 zip 내보내기는 3단계에서 더해집니다.';
+  const reasonOf = (id: string) => props.commands.get(id)?.disabledReason ?? null;
+  const run = (id: string) => () => {
+    const command = props.commands.get(id);
+    if (!command) return;
+    if (command.disabledReason) props.onDisabled(command.label, command.disabledReason);
+    else command.run();
+  };
+  const exportReason = reasonOf('file.export');
   return (
     <div role="group" aria-label="옵션 막대" className="ps-options" data-region="topbar" tabIndex={-1}>
       <div className="ps-options-tool">
@@ -219,16 +229,16 @@ export function OptionsBar(props: OptionsBarProps) {
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <div role="group" aria-label="보기 모드" className="ps-segment">
           {MODES.map((mode) => (
-            <Tooltip key={mode.id} label={`${mode.label} 모드`} keys={mode.keys} description={mode.description} reason={mode.reason}>
+            <Tooltip key={mode.id} label={`${mode.label} 모드`} keys={mode.keys} description={mode.description} reason={reasonOf(mode.command)}>
               {(trigger) => (
                 <button
                   {...trigger}
                   type="button"
                   className="ps-segment-item"
                   aria-pressed={props.mode === mode.id}
-                  aria-disabled={mode.reason ? true : undefined}
+                  aria-disabled={reasonOf(mode.command) ? true : undefined}
                   aria-keyshortcuts={ariaKeys(mode.keys)}
-                  onClick={() => (mode.reason ? props.onDisabled(`${mode.label} 모드`, mode.reason) : props.onMode(mode.id))}
+                  onClick={run(mode.command)}
                 >
                   <mode.icon className="size-3.5" aria-hidden="true" />
                   {mode.label}
@@ -237,16 +247,16 @@ export function OptionsBar(props: OptionsBarProps) {
             </Tooltip>
           ))}
         </div>
-        <Tooltip label="되돌리기" keys="Mod+Z" reason={undoReason}>
+        <Tooltip label="되돌리기" keys="Mod+Z" reason={reasonOf('edit.undo')}>
           {(trigger) => (
-            <button {...trigger} type="button" className="ps-icon-button" aria-label="되돌리기" aria-disabled="true" onClick={() => props.onDisabled('되돌리기', undoReason)}>
+            <button {...trigger} type="button" className="ps-icon-button" aria-label="되돌리기" aria-disabled={reasonOf('edit.undo') ? true : undefined} onClick={run('edit.undo')}>
               <Undo2 className="size-4" aria-hidden="true" />
             </button>
           )}
         </Tooltip>
-        <Tooltip label="다시 하기" keys="Mod+Shift+Z" reason={undoReason}>
+        <Tooltip label="다시 하기" keys="Mod+Shift+Z" reason={reasonOf('edit.redo')}>
           {(trigger) => (
-            <button {...trigger} type="button" className="ps-icon-button" aria-label="다시 하기" aria-disabled="true" onClick={() => props.onDisabled('다시 하기', undoReason)}>
+            <button {...trigger} type="button" className="ps-icon-button" aria-label="다시 하기" aria-disabled={reasonOf('edit.redo') ? true : undefined} onClick={run('edit.redo')}>
               <Redo2 className="size-4" aria-hidden="true" />
             </button>
           )}
@@ -259,10 +269,10 @@ export function OptionsBar(props: OptionsBarProps) {
           문제 {props.problemCount}
           <span className="sr-only"> 목록 보기</span>
         </button>
-        <span className="ps-options-save">저장할 변경 없음</span>
+        <span className="ps-options-save">{props.changed === null ? '편집 묶음 없음' : `바뀐 파일 ${props.changed}개`}</span>
         <Tooltip label="반영 zip 내보내기" reason={exportReason}>
           {(trigger) => (
-            <button {...trigger} type="button" className="ps-button" aria-disabled="true" onClick={() => props.onDisabled('반영 zip 내보내기', exportReason)}>
+            <button {...trigger} type="button" className="ps-button" aria-disabled={exportReason ? true : undefined} onClick={run('file.export')}>
               <Download className="size-3.5" aria-hidden="true" />
               내보내기
             </button>

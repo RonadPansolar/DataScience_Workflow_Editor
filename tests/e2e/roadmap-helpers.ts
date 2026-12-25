@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import { utf8 } from '../../src/core/bytes.ts';
 import { buildGitHubZip } from '../helpers/zip-builder.ts';
@@ -16,8 +17,21 @@ function roadmapFiles(): Map<string, Uint8Array> {
   return files;
 }
 
-export async function loadRoadmapLibrary(page: Page) {
-  const files = roadmapFiles();
+const EXTENSION = new URL('../../samples/extension/base/', import.meta.url);
+const extensionText = (name: string) => utf8(readFileSync(new URL(name, EXTENSION), 'utf8'));
+
+/** 확장을 받는 라이브러리(통제 어휘, 방법·방법군 템플릿, 지식 베이스 메뉴)의 파일 */
+export function extensionFiles(): [string, Uint8Array][] {
+  return [
+    ['content/roadmap/vocab.json', extensionText('vocab.json')],
+    ['templates/method.mdx', extensionText('templates/method.mdx')],
+    ['templates/family.mdx', extensionText('templates/family.mdx')],
+    ['content/kb/meta.json', utf8('{\n  "title": "지식 베이스",\n  "pages": [\n    "steps",\n    "theory",\n    "..."\n  ]\n}\n')],
+  ];
+}
+
+export async function loadRoadmapLibrary(page: Page, more: readonly (readonly [string, Uint8Array])[] = []) {
+  const files = new Map([...roadmapFiles(), ...more]);
   await routeGitHub(page, { files, commit: COMMIT });
   await page.goto('./#/load');
   await page

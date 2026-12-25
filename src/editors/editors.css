@@ -3370,3 +3370,177 @@ button.obs-link-row:hover {
   padding: 8px;
   font-size: 12px;
 }
+
+/* 분류 체계 탭과 방법 속성 폼(정책안 8절, 15.11) */
+.ps-tax-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.ps-tax-tools [aria-disabled='true'] {
+  opacity: 0.55;
+}
+.ps-tax-icon {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  color: var(--ps-text);
+}
+.ps-tax-icon:hover {
+  background: var(--ps-hover);
+}
+.ps-tax-icon:disabled {
+  opacity: 0.4;
+}
+.ps-tax-item {
+  cursor: default;
+  user-select: none;
+}
+.ps-tax-item[aria-selected='true'] {
+  background: var(--ps-hover);
+  box-shadow: inset 2px 0 0 var(--ps-accent);
+}
+.ps-tax-item.is-moving {
+  outline: 1px dashed var(--ps-accent-strong);
+  outline-offset: -1px;
+}
+.ps-tax-item.is-drop-into {
+  outline: 2px solid var(--ps-accent-strong);
+  outline-offset: -2px;
+}
+.ps-tax-item.is-drop-before {
+  box-shadow: inset 0 2px 0 var(--ps-accent-strong);
+}
+.ps-tax-item.is-drop-after {
+  box-shadow: inset 0 -2px 0 var(--ps-accent-strong);
+}
+.ps-tax-chevron {
+  display: inline-flex;
+  width: 14px;
+  flex-shrink: 0;
+}
+.ps-tax-problem {
+  flex-shrink: 0;
+  color: #fcd34d;
+  font-size: 10.5px;
+}
+.ps-light .ps-tax-problem {
+  color: #92400e;
+}
+.ps-form {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+.ps-form-group {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 10px 10px;
+  border: 1px solid var(--ps-border);
+  border-radius: 6px;
+}
+.ps-form-group legend {
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ps-form-group legend code {
+  color: var(--ps-muted);
+  font-weight: 400;
+}
+.ps-form-missing {
+  color: #fcd34d;
+  font-size: 11px;
+  font-weight: 400;
+}
+.ps-light .ps-form-missing {
+  color: #92400e;
+}
+.ps-form-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.ps-form-group .ps-check {
+  min-height: 24px;
+  font-size: 12px;
+}
+.ps-form-rows {
+  display: grid;
+  gap: 5px;
+}
+.ps-form-rows label {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.ps-form-table {
+  overflow-x: auto;
+}
+.ps-form-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+.ps-form-table th,
+.ps-form-table td {
+  padding: 4px 6px 4px 0;
+  border-bottom: 1px solid var(--ps-border);
+  font-weight: 400;
+  text-align: left;
+  vertical-align: top;
+}
+.ps-form-table thead th {
+  color: var(--ps-muted);
+}
+.ps-form-row-tools {
+  white-space: nowrap;
+}
+.ps-fitness {
+  font-weight: 600;
+}
+.ps-fitness-fit,
+.ps-ok {
+  color: #6ee7b7;
+}
+.ps-fitness-prep,
+.ps-warn {
+  color: #fcd34d;
+}
+.ps-fitness-unfit {
+  color: #fca5a5;
+}
+.ps-light :is(.ps-fitness-fit, .ps-ok) {
+  color: #047857;
+}
+.ps-light :is(.ps-fitness-prep, .ps-warn) {
+  color: #92400e;
+}
+.ps-light .ps-fitness-unfit {
+  color: #b91c1c;
+}
+.ps-checklist {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.ps-checklist li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}

@@ -73,7 +73,7 @@ export const QUICK_FIX: Readonly<Record<string, string>> = {
   'M-6': '빠진 항목 목록',
   'M-7': '빠진 항목 목록',
   'M-8': '목록 뷰 지우기',
-  'M-9': '커버리지 표 열기',
+  'M-9': '든 방법의 공개 기준 보기',
   'K-1': '그 값으로 이동',
   'K-2': '폐기로 바꾸기',
   'K-3': 'replaced_by 값으로 바꾸기',

@@ -259,6 +259,11 @@ export function rewriteReferences(source: string, change: RenameChange): { text:
   return { text: changed ? text : source, changed };
 }
 
+/** 저장소 형식의 글이 이 사이트 주소를 링크나 카드에 적었는지 */
+export function hasAddress(text: string, url: string): boolean {
+  return [`href="${url}"`, `href="${url}#`, `](${url})`, `](${url}#`, `](${url} `].some((part) => text.includes(part));
+}
+
 export interface PageReference {
   readonly page: KbPage;
   readonly line: number | null;
@@ -290,7 +295,9 @@ export function findReferences(kb: KbIndex, target: Pick<KbPage, 'id' | 'path' |
     }
     const lines = page.body.split('\n');
     lines.forEach((text, index) => {
-      if (text.includes(`href="${url}"`) || text.includes(`href="${url}#`)) found.push({ page, line: page.bodyLine + index, kind: 'card', detail: `href="${url}"` });
+      if (!hasAddress(text, url)) return;
+      const card = text.includes(`href="${url}`);
+      found.push({ page, line: page.bodyLine + index, kind: card ? 'card' : 'link', detail: card ? `href="${url}"` : `](${url})` });
     });
   }
   return found;
