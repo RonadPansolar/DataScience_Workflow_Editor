@@ -206,3 +206,12 @@ describe('N-9의 예외(L6-17)', () => {
     expect(levels(BASE)).toEqual([]);
   });
 });
+
+describe('도움말(20.4, 20.7)', () => {
+  it('확장 규칙 S·M·K·Q 34개마다 설명 글이 있습니다', () => {
+    const help = readFileSync(new URL('../../help/roadmap/02-rules.md', import.meta.url), 'utf8');
+    const count = { S: 7, M: 10, K: 5, Q: 12 };
+    const missing = Object.entries(count).flatMap(([prefix, n]) => Array.from({ length: n }, (_, i) => `${prefix}-${i + 1}`)).filter((rule) => !help.includes(`### ${rule}\n`));
+    expect(missing).toEqual([]);
+  });
+});

@@ -8,6 +8,7 @@
  */
 export {
   buildRoadmapView,
+  feedbackStandsIn,
   layoutRoadmap,
   phaseIds,
   hasSequenceCycle,
