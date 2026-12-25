@@ -2,11 +2,15 @@
   "name": "@dsl/validate",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "DataScience 작업 프로세스 라이브러리의 로드맵 검사와 배치 계산(공용 부품, 로드맵 편집기 정책안 24.2)",
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./edges": "./src/edges.ts",
+    "./roadmap-edit": "./src/roadmap-edit.ts",
+    "./roadmap-edit-check": "./src/roadmap-edit-check.ts"
   },
   "dependencies": {
     "@dsl/schema": "workspace:*"

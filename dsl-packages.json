@@ -1,24 +1,30 @@
 {
   "note": "라이브러리 공용 부품의 고정 사본(로드맵 편집기 정책안 24.7). vendor/dsl/은 손으로 고치지 않고 node scripts/dsl-sync.ts <커밋>으로 받습니다. pnpm check가 사본과 이 파일을 견줍니다.",
   "repo": "RonadPansolar/DataScience_Workflow_Library",
-  "commit": "d0c5c4ea800837fffba63f66bec3d130e85c6b1e",
+  "commit": "f0cc6db5949c961557f314291785d9b0705796bf",
   "packages": [
     "schema",
     "validate",
     "roadmap-ui"
   ],
   "files": {
-    "packages/roadmap-ui/package.json": "47e2e5644b4df0b0ed2ef38e173c2720d39c8cc5",
+    "packages/roadmap-ui/package.json": "b170b8724c9c5e8250ffe05543b2ad0166082dd3",
     "packages/roadmap-ui/src/context.tsx": "5301a0e8a4ff6af326b550f0067975b31d3786f1",
-    "packages/roadmap-ui/src/flow.ts": "b988c7b6af3b41c7f6a707939c218e1b61294d29",
+    "packages/roadmap-ui/src/flow.ts": "53da36e2419d00d873d2eed9233b832153fc86a4",
     "packages/roadmap-ui/src/index.ts": "b6d867e122248d18c4f5174d8e17537852cfddb4",
-    "packages/roadmap-ui/src/nodes.tsx": "4dbef4d13f18962e91cbc226276997da115fe965",
-    "packages/schema/package.json": "f938a5113e3046f22018c65eb740db94cff28a00",
-    "packages/schema/src/index.ts": "838db1896ef8930404ba398aadbf4db5b9ba10bb",
+    "packages/roadmap-ui/src/nodes.tsx": "cd801695a021d499ecb53d50d5b8e73dc2ca6e97",
+    "packages/schema/package.json": "3adf7ccae0949395a0228cf8557d86c2f9219b23",
+    "packages/schema/src/index.ts": "00abaea62c09060401ab37a76606c129c9dae1dd",
     "packages/schema/src/phases.ts": "024bebbef3cb57eed63ce4490c76d607d9f68819",
+    "packages/schema/src/roadmap-edit-format.ts": "9ece71e7814131f528faa3ffeedecc9c89d8c412",
+    "packages/schema/src/roadmap-edit-json.ts": "e6cdcf4fb03789c19f8486a2dd519d964cdcba20",
+    "packages/schema/src/roadmap-edit.ts": "99dd355d7553ccfb07b3ec1129159badefd3a2f0",
     "packages/schema/src/roadmap.ts": "9001acadb301440b168ea315d83190014f596039",
-    "packages/validate/package.json": "1a9e7192f07ae578f2d34873be5843d9c72e687e",
-    "packages/validate/src/index.ts": "0cab3d8edcf57d64930c8dc0feab38555ec367b9",
+    "packages/validate/package.json": "61843dc51d9313bc42e252620cf1d8323196ace0",
+    "packages/validate/src/edges.ts": "c70d085ac2c185cbdce0eeb0ecf0ecd7f2855d1e",
+    "packages/validate/src/index.ts": "24be132686f287fca55e15f3fbb4c23c189dd364",
+    "packages/validate/src/roadmap-edit-check.ts": "4ad33358872b6e282d0195d56f3a1b84802d947b",
+    "packages/validate/src/roadmap-edit.ts": "4fd0ce077858cdea08433b224663d81233f6501e",
     "packages/validate/src/roadmap.ts": "1331c393216b8ec0f180b169b4ab052fdac89e9d"
   }
 }

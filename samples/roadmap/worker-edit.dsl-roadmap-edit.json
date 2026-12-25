@@ -1,0 +1,55 @@
+{
+  "kind": "dsl.roadmap-edit",
+  "schemaVersion": 2,
+  "editor": "1.1.0",
+  "basedOn": {
+    "roadmap": "crisp-dm",
+    "roadmapVersion": 1
+  },
+  "positions": {
+    "du-explore-data": {
+      "x": 40,
+      "y": 300,
+      "p": "phase-du"
+    }
+  },
+  "hidden": {
+    "nodes": [
+      "dp-integrate-data"
+    ],
+    "edges": [
+      "f-de-bu"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "my-dec-1",
+      "type": "decision",
+      "parent": "phase-bu",
+      "title": "분석 범위가 정해졌나?",
+      "description": "목표와 데이터 범위를 확인합니다."
+    }
+  ],
+  "edges": [
+    {
+      "id": "my-1",
+      "type": "sequence",
+      "from": "bu-produce-project-plan",
+      "to": "my-dec-1"
+    },
+    {
+      "id": "my-2",
+      "type": "branch",
+      "from": "my-dec-1",
+      "to": "phase-du",
+      "label": "예"
+    },
+    {
+      "id": "my-3",
+      "type": "branch",
+      "from": "my-dec-1",
+      "to": "bu-assess-situation",
+      "label": "아니오"
+    }
+  ]
+}

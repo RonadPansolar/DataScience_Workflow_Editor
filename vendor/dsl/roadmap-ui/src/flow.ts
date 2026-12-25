@@ -22,6 +22,10 @@ export interface FlowNodeOptions {
   readonly position?: { x: number; y: number };
   readonly draggable: boolean;
   readonly highlighted: boolean;
+  /** 작업자가 만든 노드(작업자 모드, 정책안 24.3). 판단·최종 산출물에만 씁니다. */
+  readonly mine?: boolean;
+  /** 단계 상자 높이를 바꿔 그릴 때(작업자 노드가 상자 밖으로 나갈 때) */
+  readonly height?: number;
 }
 
 /** 정본 노드 하나를 React Flow 노드로 바꿉니다. */
@@ -31,16 +35,16 @@ export function toFlowNode(n: ViewNode, options: FlowNodeOptions): RoadmapFlowNo
     id: n.id,
     type: n.type,
     position: options.position ?? { x: n.x, y: n.y },
-    data: { node: n, highlighted: options.highlighted },
+    data: options.mine ? { node: n, highlighted: options.highlighted, mine: true } : { node: n, highlighted: options.highlighted },
     parentId: parent,
     extent: parent ? 'parent' : undefined,
     width: n.width,
-    height: n.height,
+    height: options.height ?? n.height,
     draggable: options.draggable,
     connectable: false,
     dragHandle: n.type === 'phase' ? '.phase-drag' : undefined,
     zIndex: n.type === 'phase' ? 0 : 1,
-    ariaLabel: n.type === 'task' ? `${n.order}. ${n.title}` : n.title,
+    ariaLabel: n.type === 'task' ? `${n.order}. ${n.title}` : options.mine ? `${n.type === 'decision' ? '내 판단' : '내 산출물'}: ${n.title}` : n.title,
   } as RoadmapFlowNode;
 }
 

@@ -148,6 +148,8 @@ interface RightPanelProps {
   /** 고칠 수 있을 때의 입력란(15.10). 없으면 읽기 전용 안내 */
   readonly editor?: ReactNode;
   readonly readOnlyReason?: string | null;
+  /** 더 보일 탭(작업자 제안 등) */
+  readonly extraTabs?: readonly { readonly id: string; readonly label: string; readonly content: ReactNode }[];
 }
 
 function Field({ label, children, locked = true }: { label: string; children: ReactNode; locked?: boolean }) {
@@ -377,6 +379,7 @@ export function RightPanel(props: RightPanelProps) {
     ...(node?.type === 'task'
       ? [{ id: 'slots', label: '슬롯', content: <Empty>슬롯은 확장(정책안 24절)을 켠 뒤 작업 노드에 방법군을 받는 자리입니다. 아직 확장을 쓰지 않습니다.</Empty> }]
       : []),
+    ...(props.extraTabs ?? []),
     { id: 'help', label: '도움말', content: help },
   ];
   return (

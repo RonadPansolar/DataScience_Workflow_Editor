@@ -157,6 +157,27 @@ jobs:
         working-directory: library
         run: pnpm exec next build
 
+      # 작업자 편집 가져오기(로드맵 편집기 정책안 24.6, 24.9의 6): 라이브러리 사이트의 작업자 모드가 내보낸 파일 표본에서
+      # 판단 노드 하나와 갈래·진행을 정본 id로 받아들인 반영 zip을 main에서 새로 적용해 같은 검사와 빌드를 돌립니다.
+      - name: 작업자 편집 표본을 위해 main으로 돌아가기
+        working-directory: library
+        run: |
+          git reset --quiet --hard
+          git clean -fdq -e node_modules -e .next -e out -e .generated
+          git switch --quiet main
+
+      - name: 작업자 편집 가져오기 표본 반영 zip 만들기와 적용
+        working-directory: editor
+        run: node tests/library/build-roadmap-sample.ts --repo ../library --worker samples/roadmap/worker-edit.dsl-roadmap-edit.json --zip ../worker-bundle.zip
+
+      - name: 작업자 편집 표본의 라이브러리 검사(pnpm index)
+        working-directory: library
+        run: pnpm index --report .generated/worker-check-report.json
+
+      - name: 작업자 편집 표본의 라이브러리 사이트 빌드
+        working-directory: library
+        run: pnpm exec next build
+
       - name: 결과 요약
         if: always()
         working-directory: library
@@ -177,7 +198,9 @@ jobs:
           path: |
             sample-bundle.zip
             roadmap-bundle.zip
+            worker-bundle.zip
             library/.generated/check-report.json
             library/.generated/roadmap-check-report.json
+            library/.generated/worker-check-report.json
           if-no-files-found: ignore
           retention-days: 7

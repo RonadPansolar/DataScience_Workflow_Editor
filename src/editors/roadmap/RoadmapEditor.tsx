@@ -31,6 +31,8 @@ import { EDITOR_VERSION } from '../../app/build-info.ts';
 import { HelpDialog } from '../db/HelpDialog.tsx';
 import { OptionsBar, Toolbox } from './chrome.tsx';
 import { BottomPanel, LeftPanel, RightPanel } from './panels.tsx';
+import { acceptEdge, acceptMove, acceptNode, readWorkerEdit } from '../../core/roadmap/worker-import.ts';
+import { proposalGhosts, WorkerImportPanel, type WorkerImportState } from './WorkerImport.tsx';
 import { clampZoom, nextZoom, TOOLS, type ToolId } from './tools.ts';
 
 // 로드맵 편집기(정책안 14~17절). 화면은 포토샵처럼 메뉴 막대, 옵션 막대, 왼쪽 도구 상자,
@@ -148,6 +150,8 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   const past = history.bundleId === (bundle?.id ?? null) ? history.past : [];
   const future = history.bundleId === (bundle?.id ?? null) ? history.future : [];
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
+  // 작업자 편집 가져오기(24.6): 받은 제안. 받아들인 것은 초안에서 세므로 되돌리기와 어긋나지 않습니다.
+  const [worker, setWorker] = useState<WorkerImportState | null>(null);
   const [help, setHelp] = useState<{ topic: string; anchor: string | null } | null>(null);
   const [inline, setInline] = useState<InlineEdit | null>(null);
   const [dialog, setDialog] = useState<
@@ -346,9 +350,11 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     });
     announce(`${label}: 저장했습니다`);
   };
-  const runEdit = async (label: string, op: (current: RoadmapFile) => RoadmapFile, group?: string): Promise<boolean> => {
-    if (editReason) {
-      onDisabled(label, editReason);
+  /** anyMode: 비교 보기에서도 고침(작업자 제안 받아들이기, 24.6). 편집 묶음·탭 잠금 규칙은 그대로 */
+  const runEdit = async (label: string, op: (current: RoadmapFile) => RoadmapFile, group?: string, anyMode = false): Promise<boolean> => {
+    const reason = anyMode ? (editBlockReason(workspace, roadmap) ?? lockReason) : editReason;
+    if (reason) {
+      onDisabled(label, reason);
       return false;
     }
     const before = snapshot();
@@ -391,8 +397,8 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         if (old) removedNodes.push({ id: old.id, title: old.title, x: old.x, y: old.y, width: old.width, height: old.height });
       } else removedEdges.push(change.id);
     }
-    return { marks, removedNodes, removedEdges };
-  }, [roadmap]);
+    return { marks, removedNodes, removedEdges, proposals: worker ? proposalGhosts(worker, roadmap.file, roadmap.siteView, roadmap.view) : null };
+  }, [roadmap, worker]);
   const movable = mode === 'edit' && !editReason && selectedNodes.length > 0 && selectedEdges.length === 0;
   const moveSelection = (dx: number, dy: number) => {
     if (!file || !view) return;
@@ -615,6 +621,50 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     void runEdit('이 단계 자동 배치', (current) => phases.reduce((next, id) => clearLayout(next, id), current));
   };
 
+  // ---------- 작업자 편집 가져오기(24.6) ----------
+  const workerBlocked = editBlockReason(workspace, roadmap) ?? lockReason;
+  const openWorkerFile = async (input: HTMLInputElement) => {
+    const picked = input.files?.[0];
+    input.value = '';
+    if (!picked || !roadmap?.file) return;
+    if (picked.size > 1024 * 1024) {
+      onDisabled('작업자 편집 가져오기', '파일이 1MB를 넘습니다. 작업자 편집 파일이 맞는지 확인하세요.');
+      return;
+    }
+    const result = readWorkerEdit(await picked.text(), picked.name, roadmap.file, orderOf);
+    if (!result.ok) {
+      appStore.toast('warning', `작업자 편집 가져오기: ${result.errors.slice(0, 4).join(' · ')}`);
+      announce(`작업자 편집 가져오기: ${result.errors[0]}`);
+      return;
+    }
+    const value = result.value;
+    setWorker({ value, rejected: new Set(), ids: new Map() });
+    setMode('compare');
+    setRightTab('worker');
+    if (!layout.right) setLayout({ ...layout, right: true });
+    announce(`작업자 편집 ${value.fileName}: 노드 ${value.nodes.length}, 연결선 ${value.edges.length}, 자리 ${value.moves.length} 제안${value.dropped.length ? `, 뺀 항목 ${value.dropped.length}` : ''}. 오른쪽 패널의 작업자 제안에서 받아들입니다.`);
+  };
+  const workerPanel = worker ? (
+    <WorkerImportPanel
+      state={worker}
+      file={file}
+      view={view}
+      blockedReason={workerBlocked}
+      onAcceptNode={(proposal, id) => void runEdit(`작업자 제안 받아들이기: ${proposal.node.title}`, (current) => acceptNode(current, proposal, id), undefined, true)}
+      onAcceptEdge={(proposal, id, accepted) => void runEdit('작업자 연결선 받아들이기', (current) => acceptEdge(current, proposal, accepted, id), undefined, true)}
+      onAcceptMove={(proposal) => void runEdit('작업자 자리 받아들이기', (current) => acceptMove(current, proposal), undefined, true)}
+      onReject={(key) => setWorker((current) => (current ? { ...current, rejected: new Set([...current.rejected, key]) } : current))}
+      onRestore={(key) => setWorker((current) => (current ? { ...current, rejected: new Set([...current.rejected].filter((k) => k !== key)) } : current))}
+      onId={(key, id) => setWorker((current) => (current ? { ...current, ids: new Map(current.ids).set(key, id) } : current))}
+      onPick={pick}
+      onClose={() => {
+        setWorker(null);
+        setRightTab('props');
+        announce('작업자 제안을 닫았습니다.');
+      }}
+    />
+  ) : null;
+
   const commands: Command[] = [
     // 파일
     { id: 'file.home', group: '파일', label: '첫 화면으로', run: () => navigate('/') },
@@ -630,6 +680,14 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     { id: 'file.openBundle', group: '파일', label: '편집 묶음 열기…', run: () => navigate('/bundle') },
     { id: 'file.export', group: '파일', label: '반영 zip 내보내기…', description: '편집 묶음 화면에서 판·CHANGELOG 한 줄·바뀐 파일을 보고 내보냅니다(정책안 21.1).', disabledReason: bundle ? null : '편집 묶음이 없습니다.', run: () => navigate('/bundle') },
     { id: 'file.archive', group: '파일', label: '작업 보관 파일 내보내기', disabledReason: appState.ready ? null : '원문 보관소를 여는 중입니다.', run: () => void appStore.exportArchive() },
+    {
+      id: 'file.importWorker',
+      group: '파일',
+      label: '작업자 편집 가져오기…',
+      description: '라이브러리 사이트의 작업자 모드가 내보낸 파일(*.dsl-roadmap-edit.json)을 비교 보기에 제안으로 깔고 항목마다 받아들입니다(24.6). 반영 zip 다시 가져오기와는 다른 명령입니다.',
+      disabledReason: roadmap?.file ? null : noRoadmap ?? '로드맵 초안을 읽는 중입니다.',
+      run: () => document.querySelector<HTMLInputElement>('[data-worker-input]')?.click(),
+    },
     // 편집
     { id: 'edit.undo', group: '편집', label: '되돌리기', keys: 'Mod+Z', disabledReason: past.length ? null : '되돌릴 것이 없습니다.', run: () => void undo() },
     { id: 'edit.redo', group: '편집', label: '다시 하기', keys: 'Mod+Shift+Z', disabledReason: future.length ? null : '다시 할 것이 없습니다.', run: () => void redo() },
@@ -847,7 +905,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     {
       id: 'file',
       label: '파일',
-      entries: [cmd('file.home'), cmd('file.db'), SEPARATOR, cmd('file.load'), cmd('file.latest'), SEPARATOR, cmd('file.openBundle'), cmd('file.export'), cmd('file.archive')],
+      entries: [cmd('file.home'), cmd('file.db'), SEPARATOR, cmd('file.load'), cmd('file.latest'), SEPARATOR, cmd('file.openBundle'), cmd('file.export'), cmd('file.archive'), SEPARATOR, cmd('file.importWorker')],
     },
     {
       id: 'edit',
@@ -1119,6 +1177,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
                 ) : null
               }
               readOnlyReason={editReason}
+              extraTabs={workerPanel ? [{ id: 'worker', label: '작업자 제안', content: workerPanel }] : []}
               view={view}
               selection={selection}
               problems={problems}
@@ -1152,6 +1211,16 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       <p className="sr-only" aria-live="polite">
         {announcement}
       </p>
+      <input
+        data-worker-input=""
+        type="file"
+        accept=".json,application/json"
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden="true"
+        data-testid="worker-edit-input"
+        onChange={(event) => void openWorkerFile(event.currentTarget)}
+      />
       <HelpDialog
         editor="roadmap"
         open={help !== null}
