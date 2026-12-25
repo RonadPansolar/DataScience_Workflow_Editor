@@ -18,7 +18,7 @@ async function addNode(page: Page, button: string, values: { title: string; id: 
   await expect(dialog).toBeHidden();
 }
 
-test('첫 방법군과 방법을 만들고 속성을 채운 뒤, 옮기고 되돌리고, 데이터베이스 편집기로 이어진다', async ({ page }, info) => {
+test('첫 방법군과 방법을 만들고 속성을 채운 뒤, 옮기고 되돌리고, 데이터베이스 편집기로 이어진다', async ({ page }) => {
   const watcher = await watchPage(page);
   await page.setViewportSize({ width: 1500, height: 1000 });
   await loadRoadmapLibrary(page, extensionFiles());
@@ -80,7 +80,6 @@ test('첫 방법군과 방법을 만들고 속성을 채운 뒤, 옮기고 되�
   await fitness.getByLabel('예시 데이터').selectOption('numeric');
   await expect(fitness).toContainText('✓ 적합');
   await expectNoAxeViolations(page);
-  await page.screenshot({ path: info.outputPath('taxonomy.png') });
 
   // 5) 키보드로 옮기기(Ctrl+X·V)와 되돌리기, 마우스로 끌어 옮기기
   await method.focus();
