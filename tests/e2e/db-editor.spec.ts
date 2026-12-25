@@ -138,8 +138,12 @@ test('id 바꾸기(F2)는 가리키는 페이지의 링크·관계와 이미지 
   await start(page, '데이터 유형 이름 바꾸기', 'rename-data-types');
   await page.goto('./#/db?open=data-types');
   await expect(page.locator('.obs-inline-title')).toHaveText('데이터 유형');
-  await page.keyboard.press('F2');
   const dialog = page.getByTestId('rename-dialog');
+  // WebKit에서는 노트가 보인 직후의 F2가 단축키 처리기가 붙기 전에 가는 일이 있어, 창이 뜰 때까지 다시 누릅니다.
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await page.keyboard.press('F2');
+    await expect(dialog).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
   await expect(dialog).toContainText('페이지 1쪽');
   await expect(dialog).toContainText('이미지 폴더와 이름 접두어(1개)');
   await dialog.getByTestId('rename-id').fill('data-kinds');

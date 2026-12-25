@@ -18,6 +18,23 @@ import { editorTheme } from './theme.ts';
 // 이미지 붙여 넣기·끌어 놓기를 묶습니다. 편집기는 섀도 DOM 안에 두어, CodeMirror의 스타일이 <style> 요소 대신
 // CSSStyleSheet(adoptedStyleSheets)로 들어가게 합니다. 그래서 CSP의 style-src를 풀지 않습니다.
 
+/** 눈에 보이는 맨 위 줄. 편집 칸이 스스로 스크롤하지 않고 바깥 화면이 스크롤할 때도 맞게 셉니다(따라 스크롤, V-5). */
+function topVisibleLine(editor: EditorView): number {
+  let top = editor.scrollDOM.getBoundingClientRect().top;
+  let node: Node | null = editor.dom.parentNode;
+  while (node) {
+    if (node instanceof HTMLElement) {
+      const style = getComputedStyle(node);
+      if (/(auto|scroll|hidden)/.test(style.overflowY)) top = Math.max(top, node.getBoundingClientRect().top);
+      node = node.parentNode;
+    } else if (node instanceof ShadowRoot) node = node.host;
+    else node = null;
+  }
+  // documentTop은 화면 좌표의 문서 맨 위라, 보이는 맨 위와의 차이가 문서 안의 높이입니다.
+  const height = Math.max(0, top - editor.documentTop);
+  return editor.state.doc.lineAt(editor.lineBlockAtHeight(height).from).number;
+}
+
 export interface CodeEditorHandle {
   focus(): void;
   /** 그 줄로 커서를 옮기고 가운데로 보입니다 */
@@ -185,8 +202,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
           scroll(_event, editor) {
             const report = latest.current.onTopLine;
             if (!report) return false;
-            const block = editor.lineBlockAtHeight(editor.scrollDOM.scrollTop - editor.documentTop + editor.scrollDOM.getBoundingClientRect().top);
-            report(editor.state.doc.lineAt(block.from).number);
+            report(topVisibleLine(editor));
             return false;
           },
         }),

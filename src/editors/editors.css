@@ -2609,6 +2609,21 @@ button.obs-link-row:hover {
   flex-direction: column;
   gap: 6px;
 }
+/* 나란히 보기: 미리보기는 화면에 붙어 있고 틀 안에서만 스크롤합니다(따라 스크롤, V-5).
+   틀이 편집 원문 길이만큼 늘어나면 두 칸이 같은 바깥 스크롤을 두고 서로 끌어당겨 위로 튑니다. */
+@media (min-width: 901px) {
+  .obs-editor.is-split .obs-editor-preview {
+    position: sticky;
+    top: 8px;
+    height: calc(100dvh - 132px);
+    min-height: 320px;
+    align-self: flex-start;
+  }
+  .obs-editor.is-split .obs-editor-preview .obs-preview-frame,
+  .obs-editor.is-split .obs-editor-preview .obs-preview-frame iframe {
+    min-height: 0;
+  }
+}
 @media (max-width: 900px) {
   .obs-editor-body {
     flex-direction: column;
