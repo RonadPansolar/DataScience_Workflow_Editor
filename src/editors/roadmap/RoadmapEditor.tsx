@@ -6,7 +6,8 @@ import { href, navigate } from '../../app/router.ts';
 import { appStore, useActiveSource, useAppState } from '../../app/store.ts';
 import { useSaveStatus } from '../../app/use-save-status.ts';
 import { editBlockReason, editRoadmap, reorderRoadmap, saveRoadmapText, useRoadmapWorkspace } from '../../app/roadmap-actions.ts';
-import { readSourceBytes, useWorkspace } from '../../app/workspace.ts';
+import { createFamily, createMethod, deleteNode, enqueue, isNewPage, nodeUse, relocateNode, reorderNode as reorderTaxonomy, restoreState, saveStructure, useTaxonomy, type DraftState, type TaxonomyResult } from '../../app/taxonomy-actions.ts';
+import { draftsLoading, readSourceBytes, useWorkspace } from '../../app/workspace.ts';
 import { decodeUtf8 } from '../../core/bytes.ts';
 import { decideVersion, roadmapChanges } from '../../core/roadmap/changes.ts';
 import { addDecision, addDeliverable, addEdge, clearLayout, moveNode, removeEdge, removeNode, resizePhase, reverseEdge, setEdgeShape, snap, tasksOf, updateEdge, updateNode } from '../../core/roadmap/edit.ts';
@@ -15,6 +16,7 @@ import { hasEdgeShape, type EdgeShape } from '@dsl/schema/edge-shape';
 import { buildRoadmapView as buildSiteView } from '@dsl/validate';
 import { shapeOf } from '@dsl/validate/edge-shape';
 import { ROADMAP_PATH, type RoadmapFile } from '../../core/roadmap/schema.ts';
+import { deleteProblem, moveProblem, renameProblem, siblingsOf, type TaxonomyNode } from '../../core/roadmap/taxonomy.ts';
 import { flowFrom, type RoadmapView } from '../../core/roadmap/view.ts';
 import { DeleteDialog, EdgeDialog, NodeDialog, ReorderDialog, type EdgeDraft, type NodeDraft } from './EditDialogs.tsx';
 import { cmd, isEnabled, menuLabel, SEPARATOR, type Command, type MenuDef } from '../shared/commands.ts';
@@ -25,7 +27,10 @@ import { ShortcutsDialog } from '../shared/ShortcutsDialog.tsx';
 import { usePersistentState } from '../shared/use-persistent-state.ts';
 import { type ViewMode, type Viewport } from './Canvas.tsx';
 import { FlowCanvas, type CompareInfo, type InlineEdit } from './FlowCanvas.tsx';
+import { TaxonomyForm } from './MethodForm.tsx';
 import { PropsEditor } from './PropsEditor.tsx';
+import { MoveNodeDialog, NewNodeDialog, RenameNodeDialog } from './TaxonomyDialogs.tsx';
+import { TaxonomyPanel } from './TaxonomyPanel.tsx';
 import { useEditLock } from '../../app/edit-lock.ts';
 import { draftKey } from '../../core/edit/types.ts';
 import { copySelection, pasteClip, readClip } from '../../core/roadmap/clip.ts';
@@ -146,7 +151,8 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   const light = theme === 'light' || (theme === 'system' && !systemDark);
   const saveStatus = useSaveStatus();
   // 되돌리기 기록(16.6): 편집 묶음마다 100번. 로드맵 글과, 순서를 바꿨으면 그 단계의 작업 순서를 남깁니다.
-  type Snapshot = { readonly text: string; readonly orders: Readonly<Record<string, readonly string[]>> };
+  // 분류 체계의 조작은 로드맵 글 대신 바뀐 초안들의 앞뒤 모습(files)을 남깁니다.
+  type Snapshot = { readonly text: string; readonly orders: Readonly<Record<string, readonly string[]>>; readonly files?: DraftState };
   type HistoryEntry = { readonly label: string; readonly before: Snapshot; readonly after: Snapshot; readonly group?: string };
   const [history, setHistory] = useState<{ bundleId: string | null; past: HistoryEntry[]; future: HistoryEntry[] }>({ bundleId: null, past: [], future: [] });
   const past = history.bundleId === (bundle?.id ?? null) ? history.past : [];
@@ -159,6 +165,13 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   const [shapePreview, setShapePreview] = useState<{ readonly id: string; readonly shape: EdgeShape } | null>(null);
   const [help, setHelp] = useState<{ topic: string; anchor: string | null } | null>(null);
   const [inline, setInline] = useState<InlineEdit | null>(null);
+  // 분류 체계(8절, 15.11): 고른 방법·방법군. 캔버스에서 무언가를 고르면 속성 탭은 그것을 보입니다.
+  const taxonomy = useTaxonomy(workspace);
+  const [taxonomyId, setTaxonomyId] = useState<string | null>(null);
+  const taxonomyNode = (selection.size === 0 && taxonomyId ? taxonomy?.taxonomy.byId.get(taxonomyId) : null) ?? null;
+  const [taxonomyDialog, setTaxonomyDialog] = useState<
+    null | { readonly kind: 'new'; readonly what: TaxonomyNode['kind']; readonly parent: string | null } | { readonly kind: 'move' | 'rename' | 'delete'; readonly node: TaxonomyNode }
+  >(null);
   const [dialog, setDialog] = useState<
     | null
     | { readonly kind: 'node'; readonly draft: NodeDraft }
@@ -169,6 +182,12 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
 
 
   const toolDef = TOOLS.find((candidate) => candidate.id === tool) ?? TOOLS[0]!;
+  // 분류 체계 나무에는 알림(M-10 "실행 불가" 등)을 뺀 문제만 셉니다.
+  const taxonomyProblems = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const problem of problems) if (problem.target && problem.level !== 'notice') map.set(problem.target, (map.get(problem.target) ?? 0) + 1);
+    return map;
+  }, [problems]);
   const flow = useMemo(() => (view && flowStart ? flowFrom(view, flowStart, flowDirection) : null), [view, flowStart, flowDirection]);
   const problemsByTarget = useMemo(() => {
     const map = new Map<string, number>();
@@ -183,11 +202,19 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     setViewport(fitViewport(view!.bounds, size));
   }
   // 첫 화면의 로드맵 개요에서 단계를 누르고 들어오면(#/roadmap?focus=<노드 id>) 그 노드를 60%로 가운데에 둡니다.
-  const focusKey = fitKey && focus ? `${fitKey}:${focus}` : null;
+  // 방법이나 방법군의 id면(데이터베이스 편집기의 "로드맵 편집기에서 고치기") 분류 체계 탭과 속성 폼을 엽니다.
+  const focusKey = fitKey && focus && taxonomy && !draftsLoading(workspace) ? `${fitKey}:${focus}` : null;
   if (focusKey && focusKey !== focusedFor) {
     setFocusedFor(focusKey);
     const target = view!.nodes.find((node) => node.id === focus);
-    if (target) {
+    if (focus && taxonomy?.taxonomy.byId.has(focus)) {
+      setSelection(new Set());
+      setTaxonomyId(focus);
+      setLeftTab('taxonomy');
+      setRightTab('props');
+      setLayout({ ...layout, left: true, right: true });
+      setAnnouncement(`분류 체계의 ${taxonomy.taxonomy.byId.get(focus)!.title}(으)로 왔습니다.`);
+    } else if (target) {
       setSelection(new Set([target.id]));
       setViewport({
         zoom: FOCUS_ZOOM,
@@ -226,14 +253,27 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     [view, size],
   );
 
+  const pickTaxonomy = useCallback((id: string) => {
+    setSelection(new Set());
+    setTaxonomyId(id);
+    setRightTab('props');
+  }, []);
+
   const pick = useCallback(
     (id: string) => {
+      // 문제 목록의 M 규칙은 방법·방법군 페이지를 가리킵니다.
+      if (taxonomy?.taxonomy.byId.has(id)) {
+        setLeftTab('taxonomy');
+        setLayout({ ...layout, left: true, right: true });
+        pickTaxonomy(id);
+        return;
+      }
       setSelection(new Set([id]));
       if (view?.nodes.some((node) => node.id === id)) centerOn(id);
       const edge = view?.edges.find((candidate) => candidate.id === id);
       if (edge) centerOn(edge.from);
     },
-    [view, centerOn],
+    [view, centerOn, taxonomy, layout, setLayout, pickTaxonomy],
   );
 
 
@@ -373,20 +413,116 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     for (const [phaseId, ordered] of Object.entries(target.orders)) await reorderRoadmap(workspace, roadmap, phaseId, ordered, false);
     await saveRoadmapText(workspace, roadmap, target.text, '되돌리기');
   };
+  /** 분류 체계의 조작이면 초안들을, 아니면 로드맵을 되돌립니다. 되돌리지 못했으면 false */
+  const apply = async (label: string, target: Snapshot, from: Snapshot): Promise<boolean> => {
+    if (!target.files || !from.files) {
+      await restore(target);
+      return true;
+    }
+    return workspace !== null && restoreState(workspace, target.files, from.files, label);
+  };
   const undo = async () => {
     const entry = past.at(-1);
-    if (!entry) return;
-    await restore(entry.before);
+    if (!entry || !(await apply(`되돌리기(${entry.label})`, entry.before, entry.after))) return;
     setHistory({ bundleId: bundle?.id ?? null, past: past.slice(0, -1), future: [...future, entry] });
     announce(`되돌림: ${entry.label}`);
   };
   const redo = async () => {
     const entry = future.at(-1);
-    if (!entry) return;
-    await restore(entry.after);
+    if (!entry || !(await apply(`다시 하기(${entry.label})`, entry.after, entry.before))) return;
     setHistory({ bundleId: bundle?.id ?? null, past: [...past, entry], future: future.slice(0, -1) });
     announce(`다시 함: ${entry.label}`);
   };
+  // ---------- 분류 체계(8.5, 15.11) ----------
+  const taxonomyReason = editBlockReason(workspace, roadmap) ?? taxonomy?.blocked ?? lockReason;
+  /** 저장했으면 true */
+  const runTaxonomy = async (label: string, op: () => Promise<TaxonomyResult | null>, group?: string): Promise<boolean> => {
+    if (taxonomyReason) {
+      onDisabled(label, taxonomyReason);
+      return false;
+    }
+    return enqueue(async () => {
+      const result = await op();
+      if (!result) return false;
+      record(label, { ...snapshot(), files: result.before }, { ...snapshot(), files: result.after }, group);
+      if (result.select && result.select !== taxonomyId) pickTaxonomy(result.select);
+      return true;
+    });
+  };
+  const onTaxonomy = (label: string, run: (node: TaxonomyNode) => void) => () => {
+    if (!taxonomyNode) return onDisabled(label, '왼쪽 "분류 체계" 탭에서 방법군이나 방법을 고르세요.');
+    run(taxonomyNode);
+  };
+  const addTaxonomy = (what: TaxonomyNode['kind']) => {
+    if (taxonomyReason) return onDisabled(what === 'family' ? '방법군 더하기' : '방법 더하기', taxonomyReason);
+    if (!taxonomy?.vocab) return onDisabled('더하기', '통제 어휘(content/roadmap/vocab.json)를 읽지 못했습니다. 문제 목록의 K-1을 보세요.');
+    setLeftTab('taxonomy');
+    setTaxonomyDialog({ kind: 'new', what, parent: taxonomyNode ? (taxonomyNode.kind === 'family' ? taxonomyNode.id : taxonomyNode.parent) : null });
+  };
+  const moveTaxonomy = (node: TaxonomyNode, parent: string | null) => {
+    const problem = moveProblem(taxonomy!.taxonomy, file, node, parent);
+    if (problem) return onDisabled('다른 방법군으로 옮기기', problem);
+    void runTaxonomy(`${node.title} 옮기기`, () => relocateNode(workspace!, taxonomy!.taxonomy, node, { parent, id: node.id }));
+  };
+  const placeTaxonomy = (node: TaxonomyNode, index: number) => {
+    const siblings = siblingsOf(taxonomy!.taxonomy, node);
+    if (index < 0 || index >= siblings.length) return onDisabled('차례 바꾸기', index < 0 ? '이미 첫째입니다.' : '이미 마지막입니다.');
+    if (siblings[index]?.id === node.id) return;
+    void runTaxonomy(`${node.title} 차례 바꾸기`, () => reorderTaxonomy(workspace!, taxonomy!.taxonomy, node, index));
+  };
+  const stepTaxonomy = (direction: -1 | 1) =>
+    onTaxonomy('차례 바꾸기', (node) => placeTaxonomy(node, siblingsOf(taxonomy!.taxonomy, node).findIndex((item) => item.id === node.id) + direction))();
+  const renameTaxonomy = onTaxonomy('id 바꾸기', (node) => {
+    const problem = taxonomyReason ?? renameProblem(taxonomy!.taxonomy, file, node, isNewPage(workspace!, node.page));
+    if (problem) return onDisabled('id 바꾸기', problem);
+    setTaxonomyDialog({ kind: 'rename', node });
+  });
+  const deleteTaxonomy = onTaxonomy('지우기', (node) => {
+    const problem = taxonomyReason ?? deleteProblem(taxonomy!.taxonomy, file, node, nodeUse(workspace!, taxonomy!, node), isNewPage(workspace!, node.page));
+    if (problem) return onDisabled('지우기', problem);
+    setTaxonomyDialog({ kind: 'delete', node });
+  });
+  const moveTaxonomyDialog = onTaxonomy('다른 방법군으로 옮기기', (node) => (taxonomyReason ? onDisabled('옮기기', taxonomyReason) : setTaxonomyDialog({ kind: 'move', node })));
+  const openTaxonomyBody = onTaxonomy('본문 열기', (node) => navigate(`/db?open=${encodeURIComponent(node.id)}${bundle ? '&edit=1' : ''}`));
+  const taxonomyPanel = (
+    <TaxonomyPanel
+      data={taxonomy}
+      roadmap={file}
+      selected={taxonomyNode?.id ?? null}
+      onSelect={pickTaxonomy}
+      editReason={taxonomyReason}
+      problemsByTarget={taxonomyProblems}
+      onDisabled={onDisabled}
+      onAddFamily={() => addTaxonomy('family')}
+      onAddMethod={() => addTaxonomy('method')}
+      onMoveDialog={moveTaxonomyDialog}
+      onMoveTo={moveTaxonomy}
+      onReorder={placeTaxonomy}
+      onStep={stepTaxonomy}
+      onRename={renameTaxonomy}
+      onDelete={deleteTaxonomy}
+      onOpenBody={openTaxonomyBody}
+      onOpenForm={(id) => {
+        pickTaxonomy(id);
+        focusRegion('right');
+      }}
+    />
+  );
+  const taxonomyForm =
+    taxonomyNode && taxonomy ? (
+      <TaxonomyForm
+        key={taxonomyNode.id}
+        node={taxonomyNode}
+        data={taxonomy}
+        roadmap={file}
+        lockKey={bundle ? draftKey(bundle.id, taxonomyNode.page.path) : null}
+        editReason={taxonomyReason}
+        onEdit={(label, patch, group) => runTaxonomy(label, () => saveStructure(workspace!, taxonomyNode, patch, label), group)}
+        onOpenBody={openTaxonomyBody}
+        onStep={stepTaxonomy}
+        onPick={pickTaxonomy}
+      />
+    ) : null;
   // 비교 모드(14.3, 19.5): main에 견줘 더한 것·고친 것·옮긴 것을 표시하고, 지운 노드는 main의 자리에 흐린 테두리로
   const compare = useMemo((): CompareInfo | null => {
     if (!roadmap?.file) return null;
@@ -657,6 +793,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     />
   ) : null;
 
+  const taxonomyNeed = taxonomyNode ? null : '왼쪽 "분류 체계" 탭에서 방법군이나 방법을 고르세요.';
   const commands: Command[] = [
     // 파일
     { id: 'file.home', group: '파일', label: '첫 화면으로', run: () => navigate('/') },
@@ -879,6 +1016,25 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         focusRegion('bottom');
       },
     },
+    // 분류 체계(15.11). 나무 안의 키(화살표, Alt+↑·↓, Ctrl+X·V, F2, Enter)는 단축키 안내에 적습니다.
+    {
+      id: 'taxonomy.open',
+      group: '분류 체계',
+      label: '분류 체계 보기',
+      description: '방법군과 방법의 나무를 왼쪽 패널에 엽니다(정책안 8절).',
+      run: () => {
+        setLeftTab('taxonomy');
+        focusRegion('left');
+      },
+    },
+    { id: 'taxonomy.addFamily', group: '분류 체계', label: '방법군 더하기…', disabledReason: taxonomyReason, run: () => addTaxonomy('family') },
+    { id: 'taxonomy.addMethod', group: '분류 체계', label: '방법 더하기…', disabledReason: taxonomyReason ?? (taxonomy?.taxonomy.roots.length ? null : '방법을 넣을 방법군을 먼저 만드세요.'), run: () => addTaxonomy('method') },
+    { id: 'taxonomy.openBody', group: '분류 체계', label: '데이터베이스 편집기에서 본문 열기', disabledReason: taxonomyNeed, run: openTaxonomyBody },
+    { id: 'taxonomy.up', group: '분류 체계', label: '위로(분류 체계)', disabledReason: taxonomyReason ?? taxonomyNeed, run: () => stepTaxonomy(-1) },
+    { id: 'taxonomy.down', group: '분류 체계', label: '아래로(분류 체계)', disabledReason: taxonomyReason ?? taxonomyNeed, run: () => stepTaxonomy(1) },
+    { id: 'taxonomy.move', group: '분류 체계', label: '다른 방법군으로 옮기기…', disabledReason: taxonomyReason ?? taxonomyNeed, run: moveTaxonomyDialog },
+    { id: 'taxonomy.rename', group: '분류 체계', label: '새로 만든 것의 id 바꾸기…', disabledReason: taxonomyReason ?? taxonomyNeed, run: renameTaxonomy },
+    { id: 'taxonomy.delete', group: '분류 체계', label: '방법·방법군 지우기…', disabledReason: taxonomyReason ?? taxonomyNeed, run: deleteTaxonomy },
     { id: 'check.next', group: '검사', label: '다음 문제로', keys: 'F8', disabledReason: problems.some((problem) => problem.target) ? null : '가리킬 문제가 없습니다.', run: nextProblem },
     {
       id: 'check.report',
@@ -905,6 +1061,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     { id: 'help.panel', group: '도움말', label: '도구 도움말', keys: 'Alt+6', run: () => focusRegion('help') },
     { id: 'help.editing', group: '도움말', label: '로드맵 고치기 도움말', description: '편집 묶음, 도구와 키, 끌지 않는 길, 보기 모드, 반영을 한 글로 봅니다(정책안 20절).', run: () => setHelp({ topic: 'editing', anchor: null }) },
     { id: 'help.rules', group: '도움말', label: '검사 규칙 설명', description: '규칙 번호(N·E·G·H·S·M·K·Q)마다 뜻과 고치는 법(정책안 20.4).', run: () => setHelp({ topic: 'rules', anchor: null }) },
+    { id: 'help.methods', group: '도움말', label: '방법과 분류 체계 도움말', description: '방법군·방법 만들기, 속성 폼, 공개 기준, 데이터베이스 편집기와 나눠 고치기(정책안 8절).', run: () => setHelp({ topic: 'methods', anchor: null }) },
     { id: 'help.shortcuts', group: '도움말', label: '단축키 안내', keys: 'Mod+Shift+/', run: () => setShortcutsOpen(true) },
     { id: 'help.shortcutsCanvas', group: '도움말', label: '단축키 안내(캔버스)', keys: '?', keyScope: 'canvas', run: () => setShortcutsOpen(true) },
     { id: 'help.palette', group: '도움말', label: '명령 팔레트', keys: 'Mod+P', run: () => setPaletteOpen(true) },
@@ -959,6 +1116,11 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     },
     { id: 'edge', label: '엣지', entries: [cmd('edge.add'), SEPARATOR, cmd('edge.source'), cmd('edge.target'), SEPARATOR, cmd('edge.label'), cmd('edge.reverse'), SEPARATOR, cmd('edge.shapeEdit'), cmd('edge.shape')] },
     { id: 'layout', label: '배치', entries: [cmd('tool.autoLayout'), cmd('layout.reset'), cmd('layout.fitPhase')] },
+    {
+      id: 'taxonomy',
+      label: '분류 체계',
+      entries: [cmd('taxonomy.open'), SEPARATOR, cmd('taxonomy.addFamily'), cmd('taxonomy.addMethod'), SEPARATOR, cmd('taxonomy.openBody'), SEPARATOR, cmd('taxonomy.up'), cmd('taxonomy.down'), cmd('taxonomy.move'), cmd('taxonomy.rename'), cmd('taxonomy.delete')],
+    },
     { id: 'check', label: '검사', entries: [cmd('check.problems'), cmd('check.next'), cmd('check.report')] },
     {
       id: 'window',
@@ -979,12 +1141,12 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         cmd('focus.topbar'),
       ],
     },
-    { id: 'help', label: '도움말', entries: [cmd('help.panel'), cmd('help.editing'), cmd('help.rules'), cmd('help.shortcuts'), cmd('help.palette'), SEPARATOR, cmd('help.about')] },
+    { id: 'help', label: '도움말', entries: [cmd('help.panel'), cmd('help.editing'), cmd('help.methods'), cmd('help.rules'), cmd('help.shortcuts'), cmd('help.palette'), SEPARATOR, cmd('help.about')] },
   ];
 
   // 단축키: 명령 목록에서 찾습니다. 한 글자 키는 캔버스·도구 상자에 포커스가 있을 때만 동작합니다(WCAG 2.1.4).
   const commandsRef = useRef(commands);
-  const dialogsOpen = paletteOpen || shortcutsOpen || dialog !== null || help !== null;
+  const dialogsOpen = paletteOpen || shortcutsOpen || dialog !== null || taxonomyDialog !== null || help !== null;
   useEffect(() => {
     commandsRef.current = commands;
   });
@@ -1076,7 +1238,8 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         flowActive={Boolean(flowStart)}
         onClearFlow={() => setFlowStart(null)}
         mode={mode}
-        onMode={setMode}
+        commands={commandMap}
+        changed={workspace?.bundle ? workspace.drafts.length + workspace.assets.length : null}
         base={base}
         problemCount={problems.length}
         onProblems={() => {
@@ -1109,7 +1272,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         />
         {layout.left ? (
           <section aria-label="왼쪽 패널" className="ps-panel ps-panel-left" data-region="left">
-            <LeftPanel view={view} selection={selection} onPick={pick} tab={leftTab} onTab={setLeftTab} />
+            <LeftPanel view={view} selection={selection} onPick={pick} tab={leftTab} onTab={setLeftTab} taxonomy={taxonomyPanel} />
           </section>
         ) : null}
         <main className="ps-center" aria-label="캔버스">
@@ -1199,6 +1362,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
                 ) : null
               }
               readOnlyReason={editReason}
+              taxonomyForm={taxonomyForm}
               extraTabs={workerPanel ? [{ id: 'worker', label: '작업자 제안', content: workerPanel }] : []}
               view={view}
               selection={selection}
@@ -1315,6 +1479,58 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
           }}
         />
       ) : null}
+      {taxonomyDialog?.kind === 'new' && taxonomy?.vocab && workspace ? (
+        <NewNodeDialog
+          kind={taxonomyDialog.what}
+          parent={taxonomyDialog.parent}
+          taxonomy={taxonomy.taxonomy}
+          kb={workspace.overlay.kb}
+          roadmap={file}
+          vocab={taxonomy.vocab}
+          onCancel={() => setTaxonomyDialog(null)}
+          onConfirm={(input) => {
+            const { what } = taxonomyDialog;
+            setTaxonomyDialog(null);
+            void runTaxonomy(`${what === 'family' ? '방법군' : '방법'} 더하기: ${input.title}`, () => (what === 'family' ? createFamily : createMethod)(workspace, taxonomy.taxonomy, input));
+          }}
+        />
+      ) : null}
+      {taxonomyDialog?.kind === 'move' && taxonomy ? (
+        <MoveNodeDialog
+          node={taxonomyDialog.node}
+          taxonomy={taxonomy.taxonomy}
+          roadmap={file}
+          onCancel={() => setTaxonomyDialog(null)}
+          onConfirm={(parent) => {
+            setTaxonomyDialog(null);
+            moveTaxonomy(taxonomyDialog.node, parent);
+          }}
+        />
+      ) : null}
+      {taxonomyDialog?.kind === 'rename' && taxonomy && workspace ? (
+        <RenameNodeDialog
+          node={taxonomyDialog.node}
+          taxonomy={taxonomy.taxonomy}
+          kb={workspace.overlay.kb}
+          onCancel={() => setTaxonomyDialog(null)}
+          onConfirm={(id) => {
+            const { node } = taxonomyDialog;
+            setTaxonomyDialog(null);
+            void runTaxonomy(`${node.title}의 id 바꾸기`, () => relocateNode(workspace, taxonomy.taxonomy, node, { parent: node.parent, id }));
+          }}
+        />
+      ) : null}
+      {taxonomyDialog?.kind === 'delete' && taxonomy && workspace ? (
+        <DeleteDialog
+          items={[`${taxonomyDialog.node.kind === 'family' ? '방법군' : '방법'} "${taxonomyDialog.node.title}"(${taxonomyDialog.node.id})의 파일과 이미지를 지웁니다.`, '되돌리기(Ctrl/⌘+Z)로 되살릴 수 있습니다.']}
+          onCancel={() => setTaxonomyDialog(null)}
+          onConfirm={() => {
+            const { node } = taxonomyDialog;
+            setTaxonomyDialog(null);
+            void runTaxonomy(`${node.title} 지우기`, () => deleteNode(workspace, taxonomy.taxonomy, node));
+          }}
+        />
+      ) : null}
       <CommandPalette
         open={paletteOpen}
         theme={light ? 'light' : 'dark'}
@@ -1334,6 +1550,11 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
           { keys: 'Enter', label: '고른 노드의 속성 열기', group: '캔버스' },
           { keys: 'Space', label: '노드 고르기·빼기, 누르고 끌면 화면 이동', group: '캔버스' },
           { keys: 'ArrowLeft', label: '화면 옮기기(화살표, Shift는 크게)', group: '캔버스' },
+          { keys: 'ArrowDown', label: '다음 줄(↑·↓), 펼치기·접기(→·←), 첫째·마지막(Home·End)', group: '분류 체계' },
+          { keys: 'Enter', label: '속성 폼 열기', group: '분류 체계' },
+          { keys: 'Alt+ArrowUp', label: '차례 바꾸기(Alt+↑·↓)', group: '분류 체계' },
+          { keys: 'Mod+X', label: '옮길 것 정하기. 넣을 방법군에서 Mod+V', group: '분류 체계' },
+          { keys: 'F2', label: '새로 만든 것의 id 바꾸기', group: '분류 체계' },
         ]}
         onClose={() => setShortcutsOpen(false)}
       />

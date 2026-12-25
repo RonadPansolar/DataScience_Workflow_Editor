@@ -30,6 +30,11 @@ export interface Workspace {
   readonly stamp: string;
 }
 
+/** 편집 묶음의 초안을 아직 읽는 중인지. 이때는 새로 만든 페이지가 겹친 색인에 없습니다. */
+export function draftsLoading(workspace: Workspace | null): boolean {
+  return workspace !== null && workspace.bundle !== null && workspace.stamp.startsWith('none:');
+}
+
 const NONE: readonly never[] = [];
 
 /** 원본 묶음 파일의 바이트(글·이미지) */

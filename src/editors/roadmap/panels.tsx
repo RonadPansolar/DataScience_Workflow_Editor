@@ -24,6 +24,8 @@ interface LeftPanelProps {
   readonly onPick: (id: string) => void;
   readonly tab: string;
   readonly onTab: (tab: string) => void;
+  /** "분류 체계" 탭(14.5) */
+  readonly taxonomy: ReactNode;
 }
 
 function NodeLink({ node, selected, onPick, prefix }: { node: ViewNode; selected: boolean; onPick: (id: string) => void; prefix?: string }) {
@@ -39,7 +41,7 @@ function NodeLink({ node, selected, onPick, prefix }: { node: ViewNode; selected
   );
 }
 
-export function LeftPanel({ view, selection, onPick, tab, onTab }: LeftPanelProps) {
+export function LeftPanel({ view, selection, onPick, tab, onTab, taxonomy }: LeftPanelProps) {
   const [query, setQuery] = useState('');
   const phases = useMemo(() => (view?.nodes ?? []).filter((node) => node.type === 'phase').sort((a, b) => (a.order ?? 0) - (b.order ?? 0)), [view]);
   const results = useMemo(() => {
@@ -123,6 +125,7 @@ export function LeftPanel({ view, selection, onPick, tab, onTab }: LeftPanelProp
       panelClassName="ps-tabpanel"
       tabs={[
         { id: 'outline', label: '개요', content: outline },
+        { id: 'taxonomy', label: '분류 체계', content: taxonomy },
         { id: 'changes', label: '변경', content: <Empty>아직 바뀐 것이 없습니다. 노드를 옮기거나 더하면 편집 묶음에 쌓여 여기에 보입니다(5단계).</Empty> },
         { id: 'find', label: '찾기', content: find },
       ]}
@@ -148,6 +151,8 @@ interface RightPanelProps {
   /** 고칠 수 있을 때의 입력란(15.10). 없으면 읽기 전용 안내 */
   readonly editor?: ReactNode;
   readonly readOnlyReason?: string | null;
+  /** 분류 체계에서 고른 방법·방법군의 폼. 있으면 "속성" 탭에 이것을 보입니다(14.5) */
+  readonly taxonomyForm?: ReactNode;
   /** 더 보일 탭(작업자 제안 등) */
   readonly extraTabs?: readonly { readonly id: string; readonly label: string; readonly content: ReactNode }[];
 }
@@ -368,7 +373,7 @@ export function RightPanel(props: RightPanelProps) {
     {
       id: 'props',
       label: '속성',
-      content: (
+      content: props.taxonomyForm ?? (
         <>
           {readOnlyNote}
           {props.editor}

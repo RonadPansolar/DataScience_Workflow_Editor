@@ -17,6 +17,16 @@ function lockName(key: string): string {
   return `dsl-editor:edit:${key}`;
 }
 
+/** 이 탭이 잡고 있는 잠금 이름 */
+const heldHere = new Set<string>();
+
+/** 여러 파일을 한꺼번에 바꾸기 전에: 다른 탭이 고치고 있는 초안 key를 돌려줍니다. 브라우저가 잠금을 모르면 빈 목록 */
+export async function lockedElsewhere(keys: readonly string[]): Promise<string[]> {
+  if (typeof navigator === 'undefined' || !('locks' in navigator)) return [];
+  const held = new Set(((await navigator.locks.query()).held ?? []).map((lock) => lock.name));
+  return keys.filter((key) => held.has(lockName(key)) && !heldHere.has(lockName(key)));
+}
+
 /**
  * key(초안 key) 잠금. enabled가 false면 잠그지 않습니다. onYield는 다른 탭이 넘겨받기 직전에 부릅니다(초안 저장).
  * generation은 잠금을 새로 잡을 때마다 늘어납니다(넘겨받은 뒤 초안을 다시 읽는 신호).
@@ -42,14 +52,19 @@ export function useEditLock(key: string, enabled: boolean, onYield: () => void):
             return undefined;
           }
           setState('held');
+          heldHere.add(name);
           setGeneration((value) => value + 1);
           return new Promise<void>((resolve) => {
-            release.current = resolve;
+            release.current = () => {
+              heldHere.delete(name);
+              resolve();
+            };
           });
         })
         .catch(() => {
           // 다른 탭이 넘겨받으면(steal) 이 탭의 잠금 요청이 AbortError로 끝납니다.
           release.current = null;
+          heldHere.delete(name);
           setState('other');
         });
     },

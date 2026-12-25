@@ -28,7 +28,7 @@ import { useLibraryData } from '../../app/library-data.ts';
 import { href, navigate } from '../../app/router.ts';
 import { appStore, useActiveSource, useAppState, type AppState } from '../../app/store.ts';
 import { useSaveStatus } from '../../app/use-save-status.ts';
-import { useWorkspace, type Workspace } from '../../app/workspace.ts';
+import { draftsLoading, useWorkspace, type Workspace } from '../../app/workspace.ts';
 import { BundleCreateForm } from '../../components/BundleCreateForm.tsx';
 import { draftKey } from '../../core/edit/types.ts';
 import type { KbPage } from '../../core/kb/kb-index.ts';
@@ -309,7 +309,7 @@ export function DbEditor({ open, edit = false }: { open: string | null; edit?: b
   const openPage = useCallback((target: KbPage, newTab = false, line: number | null = null) => openPath(target.path, newTab, line), [openPath]);
 
   // 로드맵 편집기의 "데이터베이스 편집기에서 열기"(#/db?open=<id>)
-  const openKey = open && kb ? `${data.status === 'ready' ? data.data.bundleId : ''}:${open}` : null;
+  const openKey = open && kb && !draftsLoading(workspace) ? `${data.status === 'ready' ? data.data.bundleId : ''}:${open}` : null;
   if (openKey && openKey !== handledOpen && kb && open) {
     setHandledOpen(openKey);
     const target = kb.byId.get(open) ?? kb.resolve(open);

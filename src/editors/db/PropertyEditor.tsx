@@ -17,6 +17,8 @@ export interface PropertyEditorProps {
   readonly tags: readonly string[];
   readonly readOnly?: boolean;
   readonly onPatch: (patch: Record<string, unknown>) => void;
+  /** 방법·방법군: 구조 속성을 고치는 로드맵 편집기의 그 자리로 */
+  readonly onOpenStructure?: () => void;
 }
 
 function asList(value: unknown): unknown[] {
@@ -160,7 +162,7 @@ function SourcesField({ id, value, readOnly, onChange }: { id: string; value: un
   );
 }
 
-export function PropertyEditor({ text, kind, order, kb, tags, readOnly = false, onPatch }: PropertyEditorProps) {
+export function PropertyEditor({ text, kind, order, kb, tags, readOnly = false, onPatch, onOpenStructure }: PropertyEditorProps) {
   const base = useId();
   const props = readProperties(text);
   const fields = propertyFields(kind, order);
@@ -265,6 +267,11 @@ export function PropertyEditor({ text, kind, order, kb, tags, readOnly = false, 
     <section className="obs-props obs-props-edit" aria-label="속성" data-testid="property-editor">
       <p className="obs-props-heading">
         속성 <span className="obs-hint">· {TYPE_LABEL[kind]}</span>
+        {onOpenStructure ? (
+          <button type="button" className="obs-link-button" onClick={onOpenStructure}>
+            구조 속성은 로드맵 편집기에서 고치기
+          </button>
+        ) : null}
       </p>
       <dl className="obs-props-list">
         {fields.map((field) => (

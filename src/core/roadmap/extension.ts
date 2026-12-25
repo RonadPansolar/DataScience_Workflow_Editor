@@ -1,5 +1,5 @@
 import { familyFields, methodFields, type Vocab, vocabSchema, VOCAB_GROUPS, VOCAB_GROUP_LABEL } from '@dsl/schema/extension';
-import { checkExtension, METHODS_DIR, ROADMAP_FILE, VOCAB_FILE, type Catalog, type ExtensionBase, type ExtensionPage, type MethodBody } from '@dsl/validate/extension';
+import { checkExtension, METHODS_DIR, publishGaps, ROADMAP_FILE, VOCAB_FILE, type Catalog, type ExtensionBase, type ExtensionPage, type MethodBody } from '@dsl/validate/extension';
 import { z } from 'zod';
 import { pageAnchors } from '../convert/context.ts';
 import { listProp, stringProp } from '../kb/front-matter.ts';
@@ -158,6 +158,37 @@ function toPage(page: KbPage, report: (issue: ExtensionIssue) => void): Extensio
     replacedBy: stringProp(page.data, 'replaced_by') ?? undefined,
     body: methodBody(page.body),
   };
+}
+
+/** 본문에서 안내로 쓴 글 줄(제목·표·블록 태그·주석은 뺌)을 절마다 모읍니다. */
+function prose(body: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  let title = '';
+  for (const raw of maskComments(body).split('\n')) {
+    const text = raw.trim();
+    const heading = /^##\s+(.+?)\s*#*$/.exec(text);
+    if (heading) title = heading[1]!;
+    else if (title && text.length >= 5 && !/^[#|<`{]/.test(text)) out.set(title, [...(out.get(title) ?? []), text]);
+  }
+  return out;
+}
+
+/** 템플릿의 안내 글이 그대로 남은 절. 안내 글에 맥락 이름의 예가 있어, 저장소 검사만으로는 채운 것처럼 보입니다. */
+export function templateLeftovers(body: string, template: string): string[] {
+  const guide = prose(template);
+  return [...prose(body)].filter(([title, lines]) => lines.some((text) => guide.get(title)?.includes(text))).map(([title]) => title);
+}
+
+/**
+ * 공개 기준(8.6)에서 빠진 것. 저장소 검사(M-6)와 같은 함수에, 템플릿 안내 글이 남은 절을 더합니다.
+ * templates는 라이브러리의 templates/method.mdx를 찾을 색인입니다.
+ */
+export function publishGapsOf(page: KbPage, vocab: Vocab | null, templates?: KbIndex): string[] {
+  const wrong: string[] = [];
+  const gaps = publishGaps(toPage(page, (issue) => wrong.push(`속성 ${issue.message}`)), vocab?.contexts ?? []);
+  const template = templates?.byPath.get(TEMPLATES[0]!);
+  const left = template ? templateLeftovers(page.body, template.body).map((title) => `본문 절 "${title}"에 남은 템플릿 안내 글`) : [];
+  return [...wrong, ...gaps, ...left];
 }
 
 function parseJson(text: string, file: string, rule: string, report: (issue: ExtensionIssue) => void): { data: unknown } | null {
