@@ -55,18 +55,35 @@ test('첫 화면과 불러오기 화면에서 저장소 zip을 끌어다 놓아 
 });
 
 test('칸 밖에 놓은 파일은 브라우저가 열지 않습니다', async ({ page }) => {
-  await page.goto('./#/load');
-  const outcome = await page.evaluate(() => {
-    const transfer = new DataTransfer();
-    transfer.items.add(new File(['x'], 'x.txt', { type: 'text/plain' }));
-    const send = (type: string) => {
-      const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer });
-      document.querySelector('h1')!.dispatchEvent(event);
-      return event.defaultPrevented;
+  // 화면이 뜨는 순간(제목이 문서에 들어온 바로 뒤)부터 막아야 하므로, 그때와 다 뜬 뒤에 한 번씩 놓아 봅니다.
+  await page.addInitScript(() => {
+    const state = window as unknown as { stray: Record<string, unknown>; dropStray: (key: string) => void };
+    state.stray = {};
+    state.dropStray = (key) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['x'], 'x.txt', { type: 'text/plain' }));
+      const send = (type: string) => {
+        const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer });
+        document.querySelector('h1')!.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      state.stray[key] = { over: send('dragover'), drop: send('drop') };
     };
-    return { over: send('dragover'), drop: send('drop') };
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('h1')) return;
+      observer.disconnect();
+      state.dropStray('first');
+    });
+    observer.observe(document, { childList: true, subtree: true });
   });
-  expect(outcome).toEqual({ over: true, drop: true });
+  await page.goto('./#/load');
+  await expect(page.getByTestId('repo-zip-drop')).toBeVisible();
+  const outcome = await page.evaluate(() => {
+    const state = window as unknown as { stray: Record<string, unknown>; dropStray: (key: string) => void };
+    state.dropStray('later');
+    return state.stray;
+  });
+  expect(outcome).toEqual({ first: { over: true, drop: true }, later: { over: true, drop: true } });
 });
 
 test('작업자 편집 파일을 가져오기 창에 끌어다 놓으면 작업자가 고친 화살표 모양 그대로 제안으로 깔립니다', async ({ page }) => {
