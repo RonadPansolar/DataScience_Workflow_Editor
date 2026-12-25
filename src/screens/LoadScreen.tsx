@@ -150,7 +150,7 @@ export function LoadScreen() {
           <FileDrop
             testId="repo-zip-drop"
             label="저장소 zip 고르기"
-            hint="또는 여기에 zip 파일을 끌어 놓으세요. 500개·200MB를 넘거나 안전하지 않은 경로가 있는 zip은 받지 않습니다."
+            hint="파일은 이 브라우저 안에서만 읽습니다. 500개·200MB를 넘거나 안전하지 않은 경로가 있는 zip은 받지 않습니다."
             accept=".zip,application/zip"
             disabled={busy}
             onFile={(file) => void appStore.loadFromZip(file)}

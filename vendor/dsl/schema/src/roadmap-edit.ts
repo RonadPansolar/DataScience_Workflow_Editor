@@ -9,6 +9,7 @@
  * 이 모듈은 Zod를 쓰므로 사이트에서는 편집을 시작할 때 늦게 불러옵니다(24.9의 8).
  */
 import { z } from 'zod';
+import { edgeShapeFields } from './roadmap.ts';
 import { ROADMAP_EDIT_KIND, ROADMAP_EDIT_LIMITS, ROADMAP_EDIT_SCHEMA_VERSION, type RoadmapEditFile } from './roadmap-edit-format.ts';
 
 export * from './roadmap-edit-format.ts';
@@ -52,6 +53,7 @@ export const roadmapEditEdgeSchema = z.strictObject({
   from: id,
   to: id,
   label: z.string().trim().min(1).max(ROADMAP_EDIT_LIMITS.label).optional(),
+  ...edgeShapeFields,
 });
 
 /** 정본 위에 얹는 겹침(sessionStorage의 present, 파일의 본문) */

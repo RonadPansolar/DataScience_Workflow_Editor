@@ -1,3 +1,4 @@
+import { EDGE_SHAPE_FIELDS } from '@dsl/schema/edge-shape';
 import { PHASE_INFO, type RoadmapFile, type RoadmapFileEdge, type RoadmapFileNode } from './schema.ts';
 
 // main의 로드맵과 초안을 견줘 바뀐 점을 모읍니다. 판을 올리는지(로드맵 편집기 정책안 11.1),
@@ -17,7 +18,7 @@ export interface RoadmapChange {
   readonly bumps: boolean;
 }
 
-const LAYOUT_FIELDS = new Set(['x', 'y', 'width', 'height', 'fromSide', 'toSide']);
+const LAYOUT_FIELDS = new Set<string>(['x', 'y', 'width', 'height', ...EDGE_SHAPE_FIELDS]);
 /** 판을 올리지 않는 필드(11.1, 23.2): 판단·최종 산출물의 제목·설명, 단계의 설명, 엣지 라벨 */
 const TEXT_FIELDS = new Set(['title', 'description', 'label']);
 
@@ -92,7 +93,7 @@ function phaseTitleOf(file: RoadmapFile, base: RoadmapFile, id: string): string 
  */
 export function changelogLine(base: RoadmapFile, file: RoadmapFile, changes: readonly RoadmapChange[]): string {
   const parts: string[] = [];
-  const verb: Record<ChangeAction, string> = { add: '추가', remove: '삭제', update: '수정', move: '배치 변경', layout: '손잡이 변경' };
+  const verb: Record<ChangeAction, string> = { add: '추가', remove: '삭제', update: '수정', move: '배치 변경', layout: '모양 변경' };
   for (const change of changes.filter((item) => item.target === 'node' && item.action !== 'move')) {
     if (change.action === 'update' && change.fields.length === 1 && change.fields[0] === 'optional') {
       parts.push(`${change.id} 선택 작업 ${(file.nodes.find((node) => node.id === change.id) as { optional?: boolean } | undefined)?.optional ? '표시' : '해제'}`);

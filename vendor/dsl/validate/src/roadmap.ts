@@ -16,11 +16,12 @@ import {
   type RoadmapFile,
   type RoadmapFileNode,
   type RoadmapView,
-  type Side,
   type ViewEdge,
   type ViewNode,
   type ViewTaskNode,
 } from '@dsl/schema';
+import { bendsProblem } from '@dsl/schema/edge-shape';
+import { OVER_LANE, defaultEdgeSides, edgeOffset, isDirectlyBelow, viewShape, type RouteNode } from './edge-route.ts';
 
 /** 로드맵 검사 결과 한 건 */
 export interface RoadmapFinding {
@@ -181,13 +182,20 @@ export function buildRoadmapView(input: unknown, pages: Readonly<Record<string, 
     if (!reached.has(t.id)) warn('E-7', `작업 "${t.id}"는 첫 단계에서 진행 흐름으로 닿지 않습니다`, t.id);
   }
 
-  const viewEdges = routeEdges(roadmap, nodeById, phaseIdOf);
+  // 선 모양(정책안 5.2): 꺾임 수가 나오는 면·들어가는 면과 맞아야 합니다.
+  for (const e of roadmap.edges) {
+    const problem = bendsProblem(e);
+    if (problem) err('E-10', `엣지 "${e.id}"의 ${problem}`, e.id);
+  }
+
+  const viewEdges = routeEdges(roadmap, nodeById, phaseIdOf, pos);
 
   // 노드 정보 합치기 (지식 베이스 속성)
   const link = (id: string) => ({ id, title: pages[id]?.title ?? id, url: pages[id]?.url ?? '#' });
+  // 단계 상자 위쪽의 들어오는 손잡이 수: 되돌아가기 점선과 위로 도는 갈래
   const feedbackInCount = new Map<string, number>();
-  for (const e of roadmap.edges) {
-    if (e.type === 'feedback') feedbackInCount.set(e.to, (feedbackInCount.get(e.to) ?? 0) + 1);
+  for (const e of viewEdges) {
+    if (e.targetHandle.startsWith('top-in-')) feedbackInCount.set(e.target, (feedbackInCount.get(e.target) ?? 0) + 1);
   }
   const viewNodes: ViewNode[] = [];
   const ordered = [
@@ -425,14 +433,16 @@ export function reachableFromStart(
 }
 
 /**
- * 엣지의 손잡이와 경로 꺾임 거리(정책안 5.2의 기본 손잡이). 파일에는 손잡이(fromSide·toSide)만 적고,
- * 비워 두면 여기서 기본값을 고릅니다. feedback은 도착 단계 위쪽 손잡이를 나눠 쓰고, 먼 곳에서 오는 선이 왼쪽입니다.
+ * 엣지의 손잡이와 경로 꺾임 거리(정책안 5.2의 기본 손잡이). 파일에는 고친 모양만 적고, 비워 두면 edge-route.ts의 자동 방향을 씁니다.
+ * feedback은 도착 단계 위쪽 손잡이를 나눠 쓰고, 먼 곳에서 오는 선이 왼쪽입니다. pos는 배치 계산 결과(없으면 같은 단계의 진행은 아래 → 위).
  */
 export function routeEdges(
   roadmap: RoadmapFile,
   nodeById: ReadonlyMap<string, RoadmapFileNode>,
   phaseIdOf: ReadonlyMap<Phase, string>,
+  pos?: ReadonlyMap<string, Rect>,
 ): ViewEdge[] {
+  type FileEdge = (typeof roadmap.edges)[number];
   const columnOf = (id: string) => {
     const n = nodeById.get(id);
     if (!n) return 0;
@@ -440,40 +450,69 @@ export function routeEdges(
     const ph = nodeById.get(phaseNodeId);
     return ph && ph.type === 'phase' ? PHASES.indexOf(ph.phase) : 0;
   };
-  const feedbackByTarget = new Map<string, typeof roadmap.edges>();
+  // 앞 단계 상자로 되돌아가는 판단 갈래(손잡이를 적지 않은 것): 상자들을 가로지르지 않게 위로 돌려 그립니다.
+  const isOver = (e: FileEdge) =>
+    e.type === 'branch' &&
+    !e.fromSide &&
+    !e.toSide &&
+    nodeById.get(e.from)?.type === 'decision' &&
+    nodeById.get(e.to)?.type === 'phase' &&
+    columnOf(e.to) < columnOf(e.from);
+  // 단계 상자 위쪽 자리를 나눠 쓰는 되돌아가기. 들어가는 면을 적었거나 작업끼리 잇는 것은 그 면의 손잡이로 갑니다.
+  const usesSlot = (e: FileEdge) => e.type === 'feedback' && !e.toSide && nodeById.get(e.to)?.type === 'phase';
+  const feedbackByTarget = new Map<string, FileEdge[]>();
+  const overByTarget = new Map<string, FileEdge[]>();
   for (const e of roadmap.edges) {
-    if (e.type === 'feedback') (feedbackByTarget.get(e.to) ?? feedbackByTarget.set(e.to, []).get(e.to)!).push(e);
+    if (usesSlot(e)) (feedbackByTarget.get(e.to) ?? feedbackByTarget.set(e.to, []).get(e.to)!).push(e);
+    else if (isOver(e)) (overByTarget.get(e.to) ?? overByTarget.set(e.to, []).get(e.to)!).push(e);
   }
+  const farFirst = (target: string) => (a: FileEdge, b: FileEdge) =>
+    Math.abs(columnOf(b.from) - columnOf(target)) - Math.abs(columnOf(a.from) - columnOf(target));
   const feedbackSlot = new Map<string, number>();
   for (const [target, list] of feedbackByTarget) {
     // 가장 먼 곳에서 오는 선이 가장 왼쪽 손잡이로 (선끼리 교차하지 않게)
-    const sorted = [...list].sort(
-      (a, b) => Math.abs(columnOf(b.from) - columnOf(target)) - Math.abs(columnOf(a.from) - columnOf(target)),
-    );
-    sorted.forEach((e, i) => feedbackSlot.set(e.id, i));
+    [...list].sort(farFirst(target)).forEach((e, i) => feedbackSlot.set(e.id, i));
+  }
+  // 위로 도는 갈래는 되돌아가기 점선보다 낮은 길로 오므로 그 오른쪽 손잡이를 씁니다.
+  for (const [target, list] of overByTarget) {
+    const base = feedbackByTarget.get(target)?.length ?? 0;
+    [...list].sort(farFirst(target)).forEach((e, i) => feedbackSlot.set(e.id, base + i));
   }
 
-  const defaultSides = (e: (typeof roadmap.edges)[number]): [Side, Side] => {
-    const a = nodeById.get(e.from);
-    const b = nodeById.get(e.to);
-    if (e.type === 'feedback') return ['top', 'top'];
-    if (a?.type === 'phase' && b?.type === 'phase') return ['right', 'left'];
-    if (a?.type === 'phase' && b?.type === 'deliverable') return ['bottom', 'top'];
-    if (e.type === 'branch') return [e.label?.startsWith('예') ? 'right' : 'left', 'left'];
-    return ['bottom', 'top'];
+  const placed = (id: string): RouteNode | undefined => {
+    const n = nodeById.get(id);
+    const r = pos?.get(id);
+    return n && r ? { id, type: n.type, parent: n.type === 'task' || n.type === 'decision' ? n.parent : undefined, ...r } : undefined;
   };
+  const siblings = roadmap.nodes.map((n) => placed(n.id)).filter((n): n is RouteNode => n !== undefined);
 
   return roadmap.edges.map((e) => {
-    const [ds, dt] = defaultSides(e);
+    const columns = columnOf(e.to) - columnOf(e.from);
+    const [ds, dt] = defaultEdgeSides({
+      type: e.type,
+      label: e.label,
+      from: nodeById.get(e.from)?.type,
+      to: nodeById.get(e.to)?.type,
+      columns,
+      below: isDirectlyBelow(placed(e.from), placed(e.to), siblings),
+    });
     const fromSide = e.fromSide ?? ds;
     const toSide = e.toSide ?? dt;
-    let targetHandle = `${toSide}-in`;
-    let offset: number | undefined;
-    if (e.type === 'feedback') {
-      targetHandle = `top-in-${feedbackSlot.get(e.id) ?? 0}`;
-      offset = 30 * Math.max(1, Math.abs(columnOf(e.from) - columnOf(e.to)));
-    } else if (e.type === 'branch') {
-      offset = fromSide === 'left' ? 10 : 30;
+    const shape = viewShape(e);
+    const extra = shape ? { shape } : {};
+    if (isOver(e)) {
+      return {
+        id: e.id,
+        type: e.type,
+        source: e.from,
+        target: e.to,
+        sourceHandle: 'left-out',
+        targetHandle: `top-in-${feedbackSlot.get(e.id) ?? 0}`,
+        label: e.label,
+        offset: OVER_LANE,
+        route: 'over' as const,
+        ...extra,
+      };
     }
     return {
       id: e.id,
@@ -481,9 +520,10 @@ export function routeEdges(
       source: e.from,
       target: e.to,
       sourceHandle: `${fromSide}-out`,
-      targetHandle,
+      targetHandle: usesSlot(e) ? `top-in-${feedbackSlot.get(e.id) ?? 0}` : `${toSide}-in`,
       label: e.label,
-      offset,
+      offset: edgeOffset(e.type, fromSide, toSide, columns),
+      ...extra,
     };
   });
 }

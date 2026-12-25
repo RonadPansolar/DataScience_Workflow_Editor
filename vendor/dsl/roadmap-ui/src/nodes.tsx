@@ -126,6 +126,11 @@ export const PhaseNode = memo(function PhaseNode({ data }: NodeProps<PhaseFlowNo
       <Handle type="source" id="right-out" position={Position.Right} isConnectable={false} style={{ top: 24 }} />
       <Handle type="source" id="top-out" position={Position.Top} isConnectable={false} />
       <Handle type="source" id="bottom-out" position={Position.Bottom} isConnectable={false} />
+      {/* 손잡이(fromSide·toSide)를 적은 선도 그려지도록 네 면 모두 들어오고 나갑니다(정책안 5.2). 없으면 선이 사라졌습니다. */}
+      <Handle type="target" id="top-in" position={Position.Top} isConnectable={false} />
+      <Handle type="target" id="right-in" position={Position.Right} isConnectable={false} style={{ top: 24 }} />
+      <Handle type="target" id="bottom-in" position={Position.Bottom} isConnectable={false} />
+      <Handle type="source" id="left-out" position={Position.Left} isConnectable={false} style={{ top: 24 }} />
       {feedbackSlots}
     </div>
   );

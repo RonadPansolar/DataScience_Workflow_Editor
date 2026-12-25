@@ -15,6 +15,7 @@ import {
   type RoadmapEditOverlay,
   type RoadmapEditPosition,
 } from '@dsl/schema/roadmap-edit-format';
+import { bendsProblem } from '@dsl/schema/edge-shape';
 import { edgeEndpointsAllowed, feedbackGoesBack, type EdgeGraphNode } from './edges.ts';
 import type { RoadmapEditBase } from './roadmap-edit.ts';
 
@@ -74,6 +75,8 @@ export function checkRoadmapEdit(base: RoadmapEditBase, edit: RoadmapEditOverlay
     const key = `${edge.type}|${edge.from}|${edge.to}`;
     if (keys.has(key)) add('E-3', 'error', edge.id, `종류·출발·도착이 같은 엣지가 이미 있습니다(${edge.from} → ${edge.to})`);
     keys.add(key);
+    const shape = bendsProblem(edge);
+    if (shape) add('E-10', 'error', edge.id, shape);
     if (!from || !to || edge.from === edge.to) continue;
     if (!edgeEndpointsAllowed(edge.type, from, to, nodes)) add('E-2', 'error', edge.id, `${edge.type} 엣지는 ${from.type}에서 ${to.type}으로 이을 수 없습니다(5.1)`);
     if (edge.type === 'feedback' && feedbackGoesBack(from, to, base.orderOf) === false) add('E-4', 'error', edge.id, 'feedback의 도착이 출발보다 앞이 아닙니다');

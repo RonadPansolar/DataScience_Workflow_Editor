@@ -42,7 +42,7 @@ export function ArchiveScreen() {
           <FileDrop
             testId="archive-drop"
             label="작업 보관 파일 고르기"
-            hint="또는 여기에 dsl-work-archive-….zip 파일을 끌어 놓으세요."
+            hint="이름이 dsl-work-archive-…로 시작하는 zip입니다. 파일은 이 브라우저 안에서만 읽습니다."
             accept=".zip,application/zip"
             disabled={busy}
             onFile={(file) => {

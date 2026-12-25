@@ -11,6 +11,7 @@ import { LoadScreen } from '../screens/LoadScreen.tsx';
 import { SourceScreen } from '../screens/SourceScreen.tsx';
 import { href, parseRoute, usePath, type Route } from './router.ts';
 import { appStore, useAppState } from './store.ts';
+import { useStrayDropGuard } from './stray-drop.ts';
 
 // 두 편집기는 처음 열 때 내려받습니다(첫 화면을 가볍게). 오프라인 캐시에는 함께 들어갑니다.
 const DbEditor = lazy(() => import('../editors/db/DbEditor.tsx').then((module) => ({ default: module.DbEditor })));
@@ -61,6 +62,7 @@ export function App() {
   const route = parseRoute(path);
   const state = useAppState();
   const firstRender = useRef(true);
+  useStrayDropGuard();
 
   useEffect(() => {
     void appStore.init();

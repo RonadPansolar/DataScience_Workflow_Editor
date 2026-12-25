@@ -6,6 +6,7 @@
  * 사이트의 첫 화면 묶음처럼 Zod를 싣지 않을 곳은 '@dsl/schema/phases', '@dsl/schema/roadmap-edit-format'에서 읽습니다.
  */
 export * from './phases.ts';
+export * from './edge-shape.ts';
 export * from './roadmap.ts';
 export * from './roadmap-edit-format.ts';
 // 작업자 편집 파일의 Zod 스키마는 '@dsl/schema/roadmap-edit', 공개 JSON Schema는 '@dsl/schema/roadmap-edit-json'에서 읽습니다.

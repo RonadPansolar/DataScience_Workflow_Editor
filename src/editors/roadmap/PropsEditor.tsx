@@ -1,5 +1,10 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { clearLayout, moveNode, resizePhase, snap, updateEdge, updateNode } from '../../core/roadmap/edit.ts';
+import { useId, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import type { RoadmapView as SiteView } from '@dsl/schema';
+import { EDGE_SIDES, EDGE_STEP, hasEdgeShape, isSideHorizontal, type EdgeShape } from '@dsl/schema/edge-shape';
+import { addBend, canAddBend, canRemoveBend, fullShape, moveEnd, percentNear, removeBend, setBend, setLabelAt, setShift, shapeOf, shiftRange, snapStep } from '@dsl/validate/edge-shape';
+import { geometryOf } from './geometry.ts';
+import { clearLayout, moveNode, resizePhase, setEdgeShape, snap, updateEdge, updateNode } from '../../core/roadmap/edit.ts';
 import { PHASE_INFO, type RoadmapFile, type RoadmapFileEdge, type Side } from '../../core/roadmap/schema.ts';
 import type { RoadmapView } from '../../core/roadmap/view.ts';
 import { NodePicker, nodePickerOptions } from './NodePicker.tsx';
@@ -12,12 +17,18 @@ export type PanelEdit = (label: string, op: (current: RoadmapFile) => RoadmapFil
 export interface PropsEditorProps {
   readonly file: RoadmapFile;
   readonly view: RoadmapView;
+  /** 사이트 화면 데이터(엣지가 지나는 자리) */
+  readonly siteView: SiteView | null;
   readonly selection: ReadonlySet<string>;
   readonly onEdit: PanelEdit;
   /** 출발·도착 쌍에 만들 수 있는 엣지 종류(5.1) */
   readonly allowed: (from: string, to: string) => readonly RoadmapFileEdge['type'][];
   readonly onReorder: (id: string, direction: -1 | 1) => void;
   readonly orderOf: (id: string) => number | null;
+  /** 글자 자리 막대를 미는 동안의 모양(저장하지 않음) */
+  readonly onShapePreview: (id: string, shape: EdgeShape) => void;
+  /** 고른 것 지우기(확인 창을 거침) */
+  readonly onDelete: () => void;
 }
 
 const EDGE_LABEL: Record<RoadmapFileEdge['type'], string> = { sequence: '진행 sequence', branch: '판단 갈래 branch', feedback: '되돌아가기 feedback' };
@@ -109,8 +120,20 @@ function TextField({
   );
 }
 
-/** 20 단위 숫자 입력과 ↑·↓ 단추(16.1의 끌지 않는 길) */
-function NumberField({ id, label, code, value, onCommit }: { id: string; label: string; code: string; value: number; onCommit: (value: number) => void }) {
+/** 20 단위 숫자 입력과 −·+ 단추(16.1의 끌지 않는 길) */
+function NumberField({
+  id,
+  label,
+  code,
+  value,
+  onCommit,
+}: {
+  id: string;
+  label: string;
+  code: string;
+  value: number;
+  onCommit: (value: number) => void;
+}) {
   const [text, setText] = useState(String(value));
   const [seen, setSeen] = useState(value);
   if (seen !== value) {
@@ -156,7 +179,202 @@ function NumberField({ id, label, code, value, onCommit }: { id: string; label: 
   );
 }
 
-export function PropsEditor({ file, view, selection, onEdit, allowed, onReorder, orderOf }: PropsEditorProps) {
+const SIDE_ICON = { top: ArrowUp, right: ArrowRight, bottom: ArrowDown, left: ArrowLeft } as const;
+const SIDE_TO: Record<Side, string> = { top: '위로', right: '오른쪽으로', bottom: '아래로', left: '왼쪽으로' };
+
+/** 방향 고르기: 사이트의 "내 연결선 모양" 패널과 같은 네 단추 */
+function SideButtons({ label, code, value, onPick }: { label: string; code: string; value: Side; onPick: (side: Side) => void }) {
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={id} className="ps-field">
+      <span id={id}>
+        {label} <code>{code}</code>
+      </span>
+      <div className="ps-shape-sides">
+        {EDGE_SIDES.map((side) => {
+          const Icon = SIDE_ICON[side];
+          return (
+            <button key={side} type="button" className="ps-button" aria-pressed={value === side} onClick={() => value !== side && onPick(side)}>
+              <Icon className="size-3" aria-hidden="true" />
+              {SIDE_LABEL[side]}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** 10px씩 옮기는 줄: 이름, 정확한 값, 양쪽 화살표 단추 */
+function ShapeNumber({ id, label, code, value, horizontal, fit, onCommit }: { id: string; label: string; code: string; value: number; horizontal: boolean; fit: (value: number) => number; onCommit: (value: number) => void }) {
+  const [text, setText] = useState(String(value));
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    setText(String(value));
+  }
+  const commit = (raw: string) => {
+    const n = Number(raw);
+    if (raw.trim() === '' || !Number.isFinite(n)) return setText(String(value));
+    const fitted = fit(n);
+    setText(String(fitted));
+    if (fitted !== value) onCommit(fitted);
+  };
+  const sides = horizontal ? (['left', 'right'] as const) : (['top', 'bottom'] as const);
+  return (
+    <div className="ps-shape-row">
+      <label htmlFor={id}>
+        {label} <code>{code}</code>
+      </label>
+      <input
+        id={id}
+        className="ps-input"
+        type="number"
+        step={EDGE_STEP}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={() => commit(text)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          commit(text);
+        }}
+      />
+      {sides.map((side, i) => {
+        const next = fit(value + (i === 0 ? -EDGE_STEP : EDGE_STEP));
+        const Icon = SIDE_ICON[side];
+        return (
+          <button key={side} type="button" className="ps-button" aria-label={`${label} ${SIDE_TO[side]} ${EDGE_STEP}px`} disabled={next === value} onClick={() => onCommit(next)}>
+            <Icon className="size-3.5" aria-hidden="true" />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 글자 자리 막대: 미는 동안은 캔버스에 미리 보이기만 하고, 놓으면 한 번에 반영합니다. */
+function LabelSlider({ id, text, value, onPreview, onCommit }: { id: string; text: string; value: number; onPreview: (percent: number) => void; onCommit: (percent: number) => void }) {
+  const [percent, setPercent] = useState<number | null>(null);
+  const commit = () => {
+    if (percent === null) return;
+    setPercent(null);
+    onCommit(percent);
+  };
+  return (
+    <div className="ps-field">
+      <label htmlFor={id}>
+        "{text}" 글자 자리(출발 쪽 0 – 도착 쪽 100) <code>labelAt</code>
+      </label>
+      <div className="ps-shape-slider">
+        <input
+          id={id}
+          type="range"
+          min={0}
+          max={100}
+          value={percent ?? value}
+          onChange={(event) => {
+            const next = Number(event.target.value);
+            setPercent(next);
+            onPreview(next);
+          }}
+          onPointerUp={commit}
+          onKeyUp={commit}
+          onBlur={commit}
+        />
+        <output htmlFor={id}>{percent ?? value}%</output>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 화살표 모양(5.2, 16.9)의 끌지 않는 길. 라이브러리 사이트의 "내 연결선 모양" 패널과 같은 차례·같은 이름이고,
+ * 관리자에게는 저장되는 값을 정확히 적는 입력란을 더합니다.
+ */
+function EdgeShapeFields({ edge, siteView, onShape, onPreview, onDelete }: { edge: RoadmapFileEdge; siteView: SiteView | null; onShape: (label: string, shape: EdgeShape) => void; onPreview: (shape: EdgeShape) => void; onDelete: () => void }) {
+  const shown = siteView?.edges.find((item) => item.id === edge.id);
+  const geometry = siteView && shown ? geometryOf(siteView, shown) : null;
+  if (!geometry) return null;
+  const shape = shapeOf(edge);
+  const full = fullShape(shape, geometry);
+  const key = (field: string) => `rm-edit-${edge.id}-${field}`;
+  const within = (range: { min: number; max: number }) => (value: number) => Math.min(Math.max(snapStep(value), range.min), range.max);
+  const ends = [
+    { end: 'from', name: '출발', side: geometry.fromSide, box: geometry.from, value: full.fromShift ?? 0 },
+    { end: 'to', name: '도착', side: geometry.toSide, box: geometry.to, value: full.toShift ?? 0 },
+  ] as const;
+  return (
+    <fieldset className="ps-edge-shape">
+      <legend>화살표 모양{hasEdgeShape(shape) ? '' : ' · 자동'}</legend>
+      <p className="ps-field-hint">선 위의 점과 막대, 글자를 끌거나, 아래 단추로 고칩니다.</p>
+      {ends.map((item) => (
+        <SideButtons key={item.end} label={`${item.name} 방향`} code={`${item.end}Side`} value={item.side} onPick={(side) => onShape(`${item.name} 방향 바꾸기`, moveEnd(shape, geometry, item.end, side))} />
+      ))}
+      <div role="group" aria-label="붙는 자리" className="ps-shape-group">
+        <span className="ps-shape-title">붙는 자리</span>
+        {ends.map((item) => (
+          <ShapeNumber
+            key={item.end}
+            id={key(`${item.end}Shift`)}
+            label={`${item.name}점`}
+            code={`${item.end}Shift`}
+            value={item.value}
+            horizontal={!isSideHorizontal(item.side)}
+            fit={within(shiftRange(item.box, item.side))}
+            onCommit={(value) => onShape(`${item.name}점 옮기기`, setShift(full, item.end, value))}
+          />
+        ))}
+      </div>
+      <div role="group" aria-label="꺾이는 자리와 길이" className="ps-shape-group">
+        <span className="ps-shape-title">꺾이는 자리와 길이</span>
+        {full.bends.map((value, i) => {
+          const horizontal = ((i + 1) % 2 === 0) === isSideHorizontal(full.fromSide);
+          return (
+            <ShapeNumber
+              key={i}
+              id={key(`bend-${i}`)}
+              label={`${i + 1}번째 ${horizontal ? '가로선' : '세로선'}`}
+              code={`bends[${i}]`}
+              value={value}
+              horizontal={!horizontal}
+              fit={(next) => setBend(full, geometry, i, next).bends[i] ?? value}
+              onCommit={(next) => onShape('꺾이는 자리 옮기기', setBend(full, geometry, i, next))}
+            />
+          );
+        })}
+        {full.bends.length === 0 ? <p className="ps-field-hint">한 번만 꺾이는 선입니다. 꺾임을 더하면 자리를 고칠 수 있습니다.</p> : null}
+        <div className="ps-shape-pair">
+          <button type="button" className="ps-button" disabled={!canAddBend(full)} onClick={() => onShape('꺾임 더하기', addBend(full, geometry))}>
+            <Plus className="size-3.5" aria-hidden="true" /> 꺾임 더하기
+          </button>
+          <button type="button" className="ps-button" disabled={!canRemoveBend(full)} onClick={() => onShape('꺾임 줄이기', removeBend(full, geometry))}>
+            <Minus className="size-3.5" aria-hidden="true" /> 꺾임 줄이기
+          </button>
+        </div>
+      </div>
+      {edge.label ? (
+        <LabelSlider
+          id={key('labelAt')}
+          text={edge.label}
+          value={shape.labelAt ?? percentNear(geometry.points, geometry.label)}
+          onPreview={(percent) => onPreview(setLabelAt(shape, percent))}
+          onCommit={(percent) => onShape('글자 자리 옮기기', setLabelAt(shape, percent))}
+        />
+      ) : null}
+      <div className="ps-shape-pair ps-shape-end">
+        <button type="button" className="ps-button" disabled={!hasEdgeShape(shape)} onClick={() => onShape('화살표를 자동 모양으로', {})}>
+          <RotateCcw className="size-3.5" aria-hidden="true" /> 자동 모양으로
+        </button>
+        <button type="button" className="ps-button ps-button-danger" onClick={onDelete}>
+          <Trash2 className="size-3.5" aria-hidden="true" /> 엣지 지우기
+        </button>
+      </div>
+    </fieldset>
+  );
+}
+
+export function PropsEditor({ file, view, siteView, selection, onEdit, allowed, onReorder, orderOf, onShapePreview, onDelete }: PropsEditorProps) {
   const ids = [...selection];
   const nodes = ids.map((id) => file.nodes.find((node) => node.id === id)).filter((node): node is RoadmapFile['nodes'][number] => Boolean(node));
   if (ids.length > 1) {
@@ -293,28 +511,17 @@ export function PropsEditor({ file, view, selection, onEdit, allowed, onReorder,
   const key = (field: string) => `rm-edit-${id}-${field}`;
   const types = [...new Set([edge.type, ...allowed(edge.from, edge.to)])];
   const nodeOptions = nodePickerOptions(file, (nodeId) => view.nodes.find((item) => item.id === nodeId)?.title ?? nodeId);
-  const sideSelect = (field: 'fromSide' | 'toSide', label: string) => (
-    <div className="ps-field">
-      <label htmlFor={key(field)}>
-        {label} <code>{field}</code>
-      </label>
-      <select
-        id={key(field)}
-        className="ps-input"
-        value={edge[field] ?? ''}
-        onChange={(event) => onEdit('손잡이 바꾸기', (current) => updateEdge(current, id, { [field]: (event.target.value || null) as Side | null }))}
-      >
-        <option value="">기본값</option>
-        {(Object.keys(SIDE_LABEL) as Side[]).map((side) => (
-          <option key={side} value={side}>
-            {SIDE_LABEL[side]}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
   return (
     <section className="ps-props-edit" aria-label="고칠 수 있는 값">
+      {/* 고른 화살표를 바로 고칠 수 있게 모양을 맨 위에 둡니다(사이트에서 선을 누르면 열리는 패널과 같은 자리 역할). */}
+      <EdgeShapeFields
+        key={id}
+        edge={edge}
+        siteView={siteView}
+        onShape={(label, shape) => onEdit(label, (current) => setEdgeShape(current, id, shape))}
+        onPreview={(shape) => onShapePreview(id, shape)}
+        onDelete={onDelete}
+      />
       <div className="ps-field">
         <label htmlFor={key('type')}>
           종류 <code>type</code>
@@ -350,13 +557,6 @@ export function PropsEditor({ file, view, selection, onEdit, allowed, onReorder,
         hint={edge.type === 'branch' ? '판단 갈래에는 라벨이 꼭 있어야 합니다(E-5). 15자 안팎으로 씁니다(E-8).' : '15자를 넘으면 경고입니다(E-8).'}
         onCommit={(value, group) => onEdit('라벨 고치기', (current) => updateEdge(current, id, { label: value.trim() || null }), group)}
       />
-      <div className="ps-field-row">
-        {sideSelect('fromSide', '출발 손잡이')}
-        {sideSelect('toSide', '도착 손잡이')}
-      </div>
-      <button type="button" className="ps-button" onClick={() => onEdit('손잡이 기본값으로', (current) => updateEdge(current, id, { fromSide: null, toSide: null }))} disabled={!edge.fromSide && !edge.toSide}>
-        손잡이 기본값으로
-      </button>
     </section>
   );
 }

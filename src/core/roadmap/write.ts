@@ -5,7 +5,7 @@ import { PHASES, type Phase, type RoadmapFile, type RoadmapFileEdge, type Roadma
 // 같은 종류의 마지막 줄 뒤에 넣습니다.
 
 const NODE_FIELDS = ['id', 'type', 'phase', 'parent', 'title', 'description', 'optional', 'x', 'y', 'width', 'height', 'slots'] as const;
-const EDGE_FIELDS = ['id', 'type', 'from', 'to', 'label', 'fromSide', 'toSide'] as const;
+const EDGE_FIELDS = ['id', 'type', 'from', 'to', 'label', 'fromSide', 'toSide', 'fromShift', 'toShift', 'bends', 'labelAt'] as const;
 
 type Item = Readonly<Record<string, unknown>>;
 

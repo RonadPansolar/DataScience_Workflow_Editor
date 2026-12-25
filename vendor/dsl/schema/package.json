@@ -9,6 +9,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./phases": "./src/phases.ts",
+    "./edge-shape": "./src/edge-shape.ts",
     "./roadmap-edit-format": "./src/roadmap-edit-format.ts",
     "./roadmap-edit": "./src/roadmap-edit.ts",
     "./roadmap-edit-json": "./src/roadmap-edit-json.ts"

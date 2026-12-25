@@ -6,7 +6,8 @@ import { appStore, useActiveSource, useAppState } from '../app/store.ts';
 import { SaveStatusCard } from '../components/SaveStatusCard.tsx';
 import { SourceSummary } from '../components/SourceSummary.tsx';
 import { TipCard } from '../components/TipCard.tsx';
-import { Card, FilePickerButton, ScreenHeader } from '../components/ui.tsx';
+import { FileDrop } from '../components/FileDrop.tsx';
+import { Card, ScreenHeader } from '../components/ui.tsx';
 
 // 로드맵 개요와 데이터베이스 구조 요약은 페이지 속성을 읽는 코드가 커서 늦게 불러옵니다.
 const LibraryCards = lazy(() => import('../components/home/LibraryCards.tsx'));
@@ -70,8 +71,15 @@ function EmptyState() {
         >
           GitHub에서 불러오기
         </button>
-        <FilePickerButton
-          label="저장소 zip 열기"
+        <a className="btn btn-secondary" href={href('/archive')}>
+          작업 보관 파일 가져오기
+        </a>
+      </div>
+      <div className="mt-4">
+        <FileDrop
+          testId="home-zip-drop"
+          label="저장소 zip 고르기"
+          hint="GitHub의 라이브러리 저장소 화면에서 Code → Download ZIP으로 받은 파일입니다. 풀지 말고 그대로 엽니다."
           accept=".zip,application/zip"
           disabled={busy}
           onFile={(file) => {
@@ -79,9 +87,6 @@ function EmptyState() {
             void appStore.loadFromZip(file);
           }}
         />
-        <a className="btn btn-secondary" href={href('/archive')}>
-          작업 보관 파일 가져오기
-        </a>
       </div>
     </Card>
   );
@@ -140,7 +145,7 @@ export function HomeScreen() {
             <li>
               데이터베이스 편집기에서 페이지와 속성, 개요, 링크를 보고, 편집(<kbd>Mod+E</kbd>)으로 페이지를 편집 원문(Obsidian 표기)으로 고칩니다. 고친 내용은 1초 뒤 초안으로 저장되고, 변환 규칙 검사와 출력(MDX)을 바로 봅니다.
             </li>
-            <li>로드맵 편집기에서 불러온 로드맵을 캔버스에 그려 보고, 메뉴·도구 상자·명령 팔레트로 쓸 수 있는 기능을 둘러봅니다(읽기 전용). 작업 공간 색은 보기 메뉴에서 바꿉니다.</li>
+            <li>로드맵 편집기에서 편집 묶음을 열고 판단·최종 산출물·화살표를 더하고 고칩니다. 화살표는 방향, 꺾이는 자리, 글자 자리를 끌어서 정합니다. 라이브러리 사이트에서 받은 작업자 편집 파일도 가져와 항목마다 받아들입니다.</li>
             <li>작업 보관 파일로 이 브라우저의 작업을 내보내고 다른 브라우저에서 가져옵니다. 한 번 연 뒤에는 인터넷을 끊어도 편집기가 열립니다.</li>
             <li>
               <a className="btn-link" href={href('/bundle')}>
@@ -150,7 +155,7 @@ export function HomeScreen() {
             </li>
           </ul>
           <p className="muted mt-3 text-sm">
-            새 페이지 만들기, 실시간 미리보기, 이미지는 데이터베이스 편집기 1차(4단계 뒤쪽)에서, 로드맵 편집은 5단계에서 더해집니다. 아직 쓸 수 없는 메뉴와 도구는 흐리게 보이고, 누르면 언제 더해지는지 알려 줍니다.
+            지금 쓸 수 없는 메뉴와 도구는 흐리게 보이고, 누르면 까닭을 알려 줍니다.
           </p>
         </Card>
       </div>
