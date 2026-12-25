@@ -1,5 +1,7 @@
 // 본문에서 제목(개요)과 위키링크(연결)를 찾는 가벼운 훑기입니다.
-// 변환기(4단계)가 아니라 화면의 개요·연결 패널을 위한 것이라, 코드 블록과 수식 블록만 건너뜁니다.
+// 변환기(4단계)가 아니라 화면의 개요·연결 패널을 위한 것이라, 코드 블록·수식 블록·MDX 주석만 건너뜁니다.
+
+import { CONVERTIBLE_IMAGE_EXT, IMAGE_EXT } from '../convert/text.ts';
 
 export interface ScannedHeading {
   readonly level: number;
@@ -48,6 +50,39 @@ export function parseWikiTarget(inner: string): { target: string; anchor: string
   return { target: head.slice(0, hash).trim(), anchor: head.slice(hash + 1).trim() || null, alias };
 }
 
+/**
+ * MDX 주석 `{/* … *\/}`을 같은 길이의 빈칸으로 바꿉니다. 여러 줄에 걸칠 수 있어 주석 안인지(inside)를 이어받습니다.
+ * 사이트는 주석을 그리지 않고 저장소 검사도 주석 안의 `[[id]]`를 링크로 보지 않습니다(템플릿의 안내 주석이 그 예).
+ * 인라인 코드 안의 글자는 주석이 아닙니다.
+ */
+function maskComments(line: string, inside: boolean): { text: string; inside: boolean } {
+  let text = '';
+  let at = 0;
+  while (at < line.length) {
+    if (inside) {
+      const end = line.indexOf('*/}', at);
+      const stop = end < 0 ? line.length : end + 3;
+      text += ' '.repeat(stop - at);
+      at = stop;
+      if (end >= 0) inside = false;
+    } else if (line.startsWith('{/*', at)) {
+      inside = true;
+      text += '   ';
+      at += 3;
+    } else if (line[at] === '`') {
+      const run = /^`+/.exec(line.slice(at))![0];
+      const close = new RegExp(`(?<!\`)${run}(?!\`)`).exec(line.slice(at + run.length));
+      const stop = close ? at + run.length + close.index + run.length : at + run.length;
+      text += line.slice(at, stop);
+      at = stop;
+    } else {
+      text += line[at];
+      at += 1;
+    }
+  }
+  return { text, inside };
+}
+
 export function scanMarkdown(body: string, firstLine = 1): ScanResult {
   const headings: ScannedHeading[] = [];
   const links: ScannedLink[] = [];
@@ -55,12 +90,19 @@ export function scanMarkdown(body: string, firstLine = 1): ScanResult {
   let characters = 0;
   let fence: { char: string; length: number } | null = null;
   let inMath = false;
+  let inComment = false;
   const lines = body.split(/\r?\n/);
-  lines.forEach((line, index) => {
+  lines.forEach((raw, index) => {
     const lineNo = firstLine + index;
-    characters += line.length;
+    characters += raw.length;
+    if (raw.trim() !== '') words += raw.trim().split(/\s+/).length;
+    let line = raw;
+    if (!fence && !inMath) {
+      const masked = maskComments(raw, inComment);
+      line = masked.text;
+      inComment = masked.inside;
+    }
     const trimmed = line.trim();
-    if (trimmed !== '') words += trimmed.split(/\s+/).length;
 
     if (fence) {
       const close = FENCE.exec(line);
@@ -88,6 +130,8 @@ export function scanMarkdown(body: string, firstLine = 1): ScanResult {
     for (const match of withoutCode.matchAll(/(!?)\[\[([^\]\n]+?)\]\]/g)) {
       const parsed = parseWikiTarget(match[2]!);
       if (!parsed.target && !parsed.anchor) continue;
+      // 이미지 삽입 ![[이름.webp|대체 텍스트]]는 페이지 링크가 아닙니다. 그림이 있는지는 이미지 검사(A 규칙)가 봅니다.
+      if (match[1] === '!' && (IMAGE_EXT.test(parsed.target) || CONVERTIBLE_IMAGE_EXT.test(parsed.target))) continue;
       links.push({ ...parsed, embed: match[1] === '!', line: lineNo });
     }
   });

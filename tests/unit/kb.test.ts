@@ -47,6 +47,30 @@ describe('본문 훑기', () => {
     expect(scanMarkdown(body).headings.map((heading) => heading.text)).toEqual(['바깥']);
   });
 
+  it('MDX 주석 안의 링크와 제목은 세지 않고, 주석 앞뒤와 코드 안의 주석 모양은 그대로 봅니다', () => {
+    const body = [
+      '{/* 다른 페이지 링크는 [[id]], 블록으로 가려면 [[id#^블록]].',
+      '## 주석 안 제목',
+      '```',
+      '![[{{id}}--설명.webp|그림]] */}',
+      '## 바깥 제목',
+      '[[앞]] {/* [[안]] */} [[뒤]]',
+      '`{/*` [[코드-뒤]] `*/}`',
+      '```mdx',
+      '{/* 코드 블록 안은 주석이 아님',
+      '```',
+      '[[끝]]',
+    ].join('\n');
+    const result = scanMarkdown(body);
+    expect(result.headings).toEqual([{ level: 2, text: '바깥 제목', line: 5 }]);
+    expect(result.links.map((link) => [link.target, link.line])).toEqual([['앞', 6], ['뒤', 6], ['코드-뒤', 7], ['끝', 11]]);
+  });
+
+  it('이미지 삽입은 페이지 링크로 세지 않습니다', () => {
+    const body = '![[data-types--levels.webp|네 유형의 관계|600]]\n![[data-types--old.BMP|그림]]\n![[data-types#summary]]\n[[data-types]]';
+    expect(scanMarkdown(body).links.map((link) => [link.target, link.embed])).toEqual([['data-types', true], ['data-types', false]]);
+  });
+
   it('위키링크의 대상, 앵커, 별칭과 표 안의 \\| 를 나눕니다', () => {
     expect(parseWikiTarget('id#제목|보일 글자')).toEqual({ target: 'id', anchor: '제목', alias: '보일 글자' });
     expect(parseWikiTarget('id\\|별칭')).toEqual({ target: 'id', anchor: null, alias: '별칭' });

@@ -1,6 +1,6 @@
 {
   "name": "datascience-workflow-editor",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "description": "DataScience 작업 프로세스 라이브러리 편집기 웹앱. 서버 없이 브라우저에서 도는 정적 웹앱입니다.",
   "license": "MIT",
@@ -44,7 +44,7 @@
     "cn": "0.5.2",
     "fflate": "0.8.4",
     "idb": "8.0.4",
-    "katex": "0.16.47",
+    "katex": "0.19.1",
     "lucide-react": "1.91.0",
     "marked": "18.4.1",
     "mermaid": "12.4.1",
@@ -74,5 +74,10 @@
     "vite": "8.4.2",
     "vite-plugin-pwa": "2.0.0",
     "vitest": "5.1.2"
+  },
+  "pnpm": {
+    "overrides": {
+      "workbox-build>glob": "15.0.12"
+    }
   }
 }
