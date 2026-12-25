@@ -1,4 +1,5 @@
 import { buildRoadmapView as buildLibraryView, layoutRoadmap, type RoadmapPage } from '@dsl/validate';
+import { allowedEdgeTypes as sharedAllowedEdgeTypes, connectReason as sharedConnectReason, edgeEndpointsAllowed, phaseIndexOf } from '@dsl/validate/edges';
 import type { RoadmapView as LibraryView } from '@dsl/schema';
 import { listProp, stringProp } from '../kb/front-matter.ts';
 import type { KbIndex } from '../kb/kb-index.ts';
@@ -127,28 +128,12 @@ const NEW_NODE_ID: Partial<Record<RoadmapFileNode['type'], RegExp>> = {
 };
 const MARKDOWN = /\*\*|__|`|\[\[|\]\(|~~|^\s*#{1,6}\s|^\s*[-*+]\s|^\s*>\s/m;
 
-function phaseIndexOf(id: string, nodes: ReadonlyMap<string, RoadmapFileNode>): number | null {
-  const node = nodes.get(id);
-  if (!node) return null;
-  if (node.type === 'phase') return PHASES.indexOf(node.phase);
-  if (node.type === 'deliverable') return PHASES.indexOf('de');
-  const parent = nodes.get(node.parent);
-  return parent?.type === 'phase' ? PHASES.indexOf(parent.phase) : null;
-}
-
-/** 5.1 표: 종류별로 허용하는 출발 → 도착 */
+/**
+ * 5.1 표의 엣지 규칙은 공용 부품 @dsl/validate/edges(라이브러리 사이트의 작업자 모드와 같은 코드, 정책안 24.3)를 씁니다.
+ * 로드맵 파일(RoadmapFile)이 그대로 맞는 모양이라 그대로 넘깁니다.
+ */
 function endpointsAllowed(edge: RoadmapFileEdge, from: RoadmapFileNode, to: RoadmapFileNode, nodes: ReadonlyMap<string, RoadmapFileNode>): boolean {
-  const sameParent = (from.type === 'task' || from.type === 'decision') && (to.type === 'task' || to.type === 'decision') && from.parent === to.parent;
-  switch (edge.type) {
-    case 'sequence':
-      if (from.type === 'task') return to.type === 'task' ? sameParent : to.type === 'decision' ? sameParent : to.type === 'deliverable' && phaseIndexOf(from.id, nodes) === PHASES.indexOf('de');
-      if (from.type === 'phase') return (to.type === 'phase' && PHASES.indexOf(to.phase) === PHASES.indexOf(from.phase) + 1) || (to.type === 'deliverable' && from.phase === 'de');
-      return false;
-    case 'branch':
-      return from.type === 'decision' && (to.type === 'task' || to.type === 'phase' || to.type === 'decision');
-    case 'feedback':
-      return (from.type === 'phase' && to.type === 'phase') || (from.type === 'task' && to.type === 'task' && sameParent);
-  }
+  return edgeEndpointsAllowed(edge.type, from, to, nodes);
 }
 
 /**
@@ -156,39 +141,12 @@ function endpointsAllowed(edge: RoadmapFileEdge, from: RoadmapFileNode, to: Road
  * orderOf는 작업의 순서(페이지 order)입니다.
  */
 export function allowedEdgeTypes(file: RoadmapFile, fromId: string, toId: string, orderOf: (id: string) => number | null): RoadmapFileEdge['type'][] {
-  if (fromId === toId) return [];
-  const nodes = new Map(file.nodes.map((node) => [node.id, node]));
-  const from = nodes.get(fromId);
-  const to = nodes.get(toId);
-  if (!from || !to) return [];
-  const result: RoadmapFileEdge['type'][] = [];
-  for (const type of ['sequence', 'branch', 'feedback'] as const) {
-    if (file.edges.some((edge) => edge.type === type && edge.from === fromId && edge.to === toId)) continue;
-    if (!endpointsAllowed({ id: '', type, from: fromId, to: toId }, from, to, nodes)) continue;
-    if (type === 'feedback') {
-      if (from.type === 'phase' && to.type === 'phase' && PHASES.indexOf(to.phase) >= PHASES.indexOf(from.phase)) continue;
-      if (from.type === 'task' && to.type === 'task') {
-        const a = orderOf(from.id);
-        const b = orderOf(to.id);
-        if (a !== null && b !== null && b >= a) continue;
-      }
-    }
-    if (type === 'sequence' && from.type === 'task' && to.type === 'task') {
-      const a = orderOf(from.id);
-      const b = orderOf(to.id);
-      if (a !== null && b !== null && b < a) continue;
-    }
-    result.push(type);
-  }
-  return result;
+  return sharedAllowedEdgeTypes(file, fromId, toId, orderOf);
 }
 
 /** 잇지 못하는 까닭(16.3 "만들 수 없는 쌍"). 이을 수 있으면 null */
 export function connectReason(file: RoadmapFile, fromId: string, toId: string, orderOf: (id: string) => number | null): string | null {
-  if (fromId === toId) return '같은 노드끼리는 잇지 않습니다(E-3).';
-  if (allowedEdgeTypes(file, fromId, toId, orderOf).length) return null;
-  const exists = file.edges.some((edge) => edge.from === fromId && edge.to === toId);
-  return exists ? `${fromId} → ${toId} 엣지가 이미 있습니다(E-3).` : `${fromId}에서 ${toId}로는 이을 수 있는 엣지 종류가 없습니다(5.1 표, E-2).`;
+  return sharedConnectReason(file, fromId, toId, orderOf);
 }
 
 function edgeIdPattern(edge: RoadmapFileEdge, from: RoadmapFileNode | undefined, to: RoadmapFileNode | undefined): RegExp {

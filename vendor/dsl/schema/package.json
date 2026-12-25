@@ -2,11 +2,16 @@
   "name": "@dsl/schema",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "DataScience 작업 프로세스 라이브러리의 로드맵 스키마(공용 부품, 로드맵 편집기 정책안 24.2)",
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./phases": "./src/phases.ts",
+    "./roadmap-edit-format": "./src/roadmap-edit-format.ts",
+    "./roadmap-edit": "./src/roadmap-edit.ts",
+    "./roadmap-edit-json": "./src/roadmap-edit-json.ts"
   },
   "dependencies": {
     "zod": "^4.6.7"

@@ -2971,6 +2971,98 @@ button.obs-link-row:hover {
 .ps-light .rm-removed {
   color: #be123c;
 }
+/* 작업자 편집 가져오기(24.6)의 제안: 흐린 파랑 점선. 받아들이면 초안의 노드가 되어 비교 보기의 "추가"로 보입니다. */
+.rm-proposed {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 2px dashed #38bdf8;
+  border-radius: 8px;
+  background: rgb(56 189 248 / 0.08);
+  color: #bae6fd;
+  font-size: 11px;
+  text-align: center;
+  padding: 0 6px;
+  pointer-events: none;
+}
+.ps-light .rm-proposed {
+  color: #075985;
+}
+.rm-proposal-lines {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.rm-proposal-lines line {
+  stroke: #38bdf8;
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+.rm-proposal-lines text {
+  fill: #bae6fd;
+  font-size: 11px;
+  text-anchor: middle;
+}
+.ps-light .rm-proposal-lines text {
+  fill: #075985;
+}
+.rm-worker-list {
+  margin: 0 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+.rm-worker-item {
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--rm-border, rgb(127 127 127 / 0.3));
+}
+.rm-worker-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 12px;
+}
+.rm-worker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.375rem;
+}
+.rm-worker-id {
+  display: grid;
+  gap: 0.125rem;
+  font-size: 11px;
+}
+.rm-worker-dropped {
+  margin: 0.5rem 0;
+  font-size: 12px;
+}
+.rm-worker-dropped ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1rem;
+}
+.rm-proposal-status {
+  flex-shrink: 0;
+  border-radius: 999px;
+  padding: 0 0.4rem;
+  font-size: 11px;
+  border: 1px solid currentColor;
+}
+.rm-proposal-accepted {
+  color: #4ade80;
+}
+.ps-light .rm-proposal-accepted {
+  color: #166534;
+}
+.rm-proposal-rejected,
+.rm-proposal-waiting {
+  opacity: 0.85;
+}
 .rm-guide {
   position: absolute;
   background: #f472b6;

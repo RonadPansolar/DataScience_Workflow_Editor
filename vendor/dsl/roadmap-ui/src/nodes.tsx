@@ -21,8 +21,9 @@ import { useCompletion } from './context.tsx';
 
 export type PhaseFlowNode = Node<{ node: ViewPhaseNode }, 'phase'>;
 export type TaskFlowNode = Node<{ node: ViewTaskNode; highlighted?: boolean }, 'task'>;
-export type DecisionFlowNode = Node<{ node: ViewDecisionNode; highlighted?: boolean }, 'decision'>;
-export type DeliverableFlowNode = Node<{ node: ViewDeliverableNode; highlighted?: boolean }, 'deliverable'>;
+/** mine: 작업자가 만든 노드(작업자 모드, 로드맵 편집기 정책안 24.3). 글자로 "내 판단"·"내 산출물"을 보입니다. */
+export type DecisionFlowNode = Node<{ node: ViewDecisionNode; highlighted?: boolean; mine?: boolean }, 'decision'>;
+export type DeliverableFlowNode = Node<{ node: ViewDeliverableNode; highlighted?: boolean; mine?: boolean }, 'deliverable'>;
 export type RoadmapFlowNode = PhaseFlowNode | TaskFlowNode | DecisionFlowNode | DeliverableFlowNode;
 
 const NONE: readonly string[] = [];
@@ -174,6 +175,7 @@ export const DecisionNode = memo(function DecisionNode({ data }: NodeProps<Decis
   return (
     <div
       data-phase={n.phase}
+      data-mine={data.mine ? '' : undefined}
       className={cn(
         'flex h-full w-full items-center gap-2.5 rounded-lg border-2 border-dashed border-[var(--phase)]/60 bg-fd-background px-3',
         data.highlighted && 'ring-2 ring-fd-primary ring-offset-2',
@@ -182,7 +184,7 @@ export const DecisionNode = memo(function DecisionNode({ data }: NodeProps<Decis
     >
       <Diamond className="size-6 shrink-0 fill-[var(--phase)]/15 text-[var(--phase)]" aria-hidden />
       <span className="min-w-0">
-        <span className="block text-[11px] text-fd-muted-foreground">판단</span>
+        <span className="block text-[11px] text-fd-muted-foreground">{data.mine ? '내 판단' : '판단'}</span>
         <span className="block text-[13px] font-semibold leading-snug">{n.title}</span>
       </span>
       <SideHandles />
@@ -195,13 +197,15 @@ export const DeliverableNode = memo(function DeliverableNode({ data }: NodeProps
   return (
     <div
       data-phase="de"
+      data-mine={data.mine ? '' : undefined}
       className={cn(
         'flex h-full w-full flex-col items-center justify-center gap-1 rounded-lg border-[3px] border-[var(--phase)] bg-fd-card px-2 text-center shadow-sm',
+        data.mine && 'border-dashed',
         data.highlighted && 'ring-2 ring-fd-primary ring-offset-2',
       )}
       title={n.description}
     >
-      <FileText className="size-5 text-[var(--phase)]" aria-hidden />
+      {data.mine ? <span className="text-[11px] leading-none text-fd-muted-foreground">내 산출물</span> : <FileText className="size-5 text-[var(--phase)]" aria-hidden />}
       <span className="text-[12.5px] font-semibold leading-tight">{n.title}</span>
       <SideHandles />
     </div>
