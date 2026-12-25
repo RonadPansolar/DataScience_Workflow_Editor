@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { suggestEdgeId } from './edit.ts';
+import { suggestEdgeId, dropPath } from './edit.ts';
 import { roadmapEdgeSchema, roadmapNodeSchema, type RoadmapFile, type RoadmapFileEdge, type RoadmapFileNode } from './schema.ts';
 
 // 로드맵 복사·붙여넣기(정책안 15.7). 클립보드에는 글자로 된 JSON(kind "dsl.roadmap.clip")을 씁니다.
@@ -77,7 +77,8 @@ export function pasteClip(file: RoadmapFile, clip: RoadmapClip): { file: Roadmap
     const to = renamed.get(edge.to);
     if (!from || !to) continue;
     const id = suggestEdgeId(next, { type: edge.type, from, to, label: edge.label });
-    const copied = { ...edge, id, from, to };
+    // 꺾임은 단계 상자 기준의 자리라, 옮겨 붙인 노드에는 맞지 않습니다. 자동으로 다시 그립니다.
+    const copied = dropPath({ ...edge, id, from, to });
     edges.push(copied);
     next = { ...next, edges: [...next.edges, copied] };
   }

@@ -20,7 +20,10 @@ import {
   type OnSelectionChangeParams,
 } from '@xyflow/react';
 import { keepMeasured } from './measured.ts';
-import { DecisionNode, DeliverableNode, PHASE_HEX, PhaseNode, TaskNode, nodeIndex, toFlowEdge, toFlowNode, type RoadmapFlowNode } from '@dsl/roadmap-ui';
+import { EdgeShapeHandles } from '@dsl/roadmap-ui/edge-editor';
+import type { EdgeShape } from '@dsl/schema/edge-shape';
+import { geometryOf, withDraftShape } from './geometry.ts';
+import { DecisionNode, DeliverableNode, PHASE_HEX, PhaseNode, TaskNode, edgeTypes, nodeIndex, toFlowEdge, toFlowNode, type RoadmapFlowNode } from '@dsl/roadmap-ui';
 import type { RoadmapView as SiteView, ViewNode as SiteNode } from '@dsl/schema';
 import { memo, useEffect, useMemo, useRef, useState, type ComponentType, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { RoadmapView } from '../../core/roadmap/view.ts';
@@ -91,6 +94,9 @@ export interface FlowCanvasProps {
   readonly onInlineCommit: (edit: InlineEdit, value: string) => void;
   readonly onInlineCancel: () => void;
   readonly compare: CompareInfo | null;
+  /** 초안에 적힌 엣지의 화살표 모양(16.9) */
+  readonly shapeOfEdge: (id: string) => EdgeShape;
+  readonly onEdgeShape: (id: string, shape: EdgeShape) => Promise<unknown>;
   readonly onRejected: (reason: string) => void;
 }
 
@@ -238,9 +244,16 @@ function FlowInner(props: FlowCanvasProps) {
   if (state.source !== derived) setState({ source: derived, nodes: keepMeasured(derived, state.nodes) });
   const nodes = state.source === derived ? state.nodes : derived;
 
+  // 화살표 모양 고치기(16.9): 고른 엣지 하나에 손잡이를 얹고, 끄는 동안의 모양은 저장하지 않고 여기에만 둡니다.
+  const [draft, setDraft] = useState<{ readonly id: string; readonly shape: EdgeShape } | null>(null);
+  const shownEdges = useMemo(
+    () => (siteView && draft ? siteView.edges.map((edge) => (edge.id === draft.id ? withDraftShape(siteView, edge, draft.shape) : edge)) : (siteView?.edges ?? [])),
+    [siteView, draft],
+  );
+  const shapedEdge = editing && tool === 'select' && !props.panning && !inline && selection.size === 1 ? shownEdges.find((edge) => selection.has(edge.id)) : undefined;
+
   const edges = useMemo((): BuiltInEdge[] => {
-    if (!siteView) return [];
-    return siteView.edges.map((edge) => {
+    return shownEdges.map((edge) => {
       const built = toFlowEdge(edge, byId);
       const classes = [
         built.className ?? '',
@@ -257,7 +270,7 @@ function FlowInner(props: FlowCanvasProps) {
         domAttributes: { 'data-node': edge.id } as never,
       } as BuiltInEdge;
     });
-  }, [siteView, byId, flow, selection, compare, mode]);
+  }, [shownEdges, byId, flow, selection, compare, mode]);
 
   const dragStart = useRef<Map<string, { x: number; y: number }> | null>(null);
   const cancelDrag = useRef(false);
@@ -422,9 +435,10 @@ function FlowInner(props: FlowCanvasProps) {
       const node = absolute.get(inline.id);
       return node ? { x: node.x, y: node.y + node.height / 2 - 16, width: node.width } : null;
     }
-    const edge = view?.edges.find((item) => item.id === inline.id);
-    return edge ? { x: edge.labelPoint.x - 80, y: edge.labelPoint.y - 16, width: 160 } : null;
-  }, [inline, absolute, view]);
+    const edge = siteView?.edges.find((item) => item.id === inline.id);
+    const at = siteView && edge ? geometryOf(siteView, edge)?.label : null;
+    return at ? { x: at.x - 80, y: at.y - 16, width: 160 } : null;
+  }, [inline, absolute, siteView]);
 
   const selectionMode = editing && tool === 'select' && !props.panning;
   return (
@@ -434,6 +448,7 @@ function FlowInner(props: FlowCanvasProps) {
       nodes={nodes}
       edges={edges}
       nodeTypes={NODE_TYPES}
+      edgeTypes={edgeTypes}
       viewport={props.viewport}
       onViewportChange={props.onViewport}
       minZoom={0.2}
@@ -543,6 +558,19 @@ function FlowInner(props: FlowCanvasProps) {
           className="ps-minimap"
           nodeColor={(node) => PHASE_HEX[phaseKey((node.data as unknown as EditorNodeData).node)] ?? '#64748b'}
           nodeStrokeWidth={0}
+        />
+      ) : null}
+      {shapedEdge ? (
+        <EdgeShapeHandles
+          key={shapedEdge.id}
+          edge={shapedEdge}
+          shape={props.shapeOfEdge(shapedEdge.id)}
+          onPreview={(shape) => setDraft(shape ? { id: shapedEdge.id, shape } : null)}
+          onCommit={(shape) => {
+            // 초안에 저장되어 화면 데이터가 바뀔 때까지 놓은 모양을 보입니다.
+            setDraft({ id: shapedEdge.id, shape });
+            void props.onEdgeShape(shapedEdge.id, shape).finally(() => setDraft(null));
+          }}
         />
       ) : null}
       <ViewportPortal>

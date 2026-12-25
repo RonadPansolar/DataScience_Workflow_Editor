@@ -3,7 +3,8 @@ import { ROADMAP_EDITOR_VERSION, type RoadmapEditEdge, type RoadmapEditFile, typ
 import { rebaseRoadmapEdit, type DroppedEditItem } from '@dsl/validate/roadmap-edit-check';
 import type { RoadmapEditBase } from '@dsl/validate/roadmap-edit';
 import { compareVersions } from '../version.ts';
-import { addDecision, addDeliverable, addEdge, moveNode, slug, suggestEdgeId, suggestNodeId, RoadmapEditError } from './edit.ts';
+import { shapeOf } from '@dsl/validate/edge-shape';
+import { addDecision, addDeliverable, addEdge, moveNode, setEdgeShape, slug, suggestEdgeId, suggestNodeId, RoadmapEditError } from './edit.ts';
 import type { RoadmapFile } from './schema.ts';
 
 // 작업자 편집 가져오기(로드맵 편집기 정책안 24.6). 라이브러리 사이트의 작업자 모드가 내보낸 파일
@@ -131,11 +132,12 @@ export function acceptNode(file: RoadmapFile, proposal: NodeProposal, id: string
   return addDeliverable(file, { title: node.title, description: node.description, id, ...at }).file;
 }
 
-/** 엣지 제안 받아들이기(5절). 끝의 작업자 노드를 먼저 받아들여야 합니다. */
+/** 엣지 제안 받아들이기(5절). 끝의 작업자 노드를 먼저 받아들여야 합니다. 작업자가 고친 화살표 모양도 그대로 옵니다. */
 export function acceptEdge(file: RoadmapFile, proposal: EdgeProposal, accepted: ReadonlyMap<string, string>, id: string): RoadmapFile {
   const ends = edgeEndpoints(proposal.edge, accepted);
   if ('waitingFor' in ends) throw new RoadmapEditError(`먼저 ${ends.waitingFor.join(', ')} 노드 제안을 받아들입니다.`);
-  return addEdge(file, { type: proposal.edge.type, from: ends.from, to: ends.to, id, ...(proposal.edge.label ? { label: proposal.edge.label } : {}) }).file;
+  const added = addEdge(file, { type: proposal.edge.type, from: ends.from, to: ends.to, id, ...(proposal.edge.label ? { label: proposal.edge.label } : {}) }).file;
+  return setEdgeShape(added, id, shapeOf(proposal.edge));
 }
 
 /** 자리 제안 받아들이기: 정본 노드를 작업자가 옮긴 자리로(6.2, 20에 맞춤) */

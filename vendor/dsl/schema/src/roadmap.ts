@@ -3,6 +3,7 @@
  * 기준 데이터: content/roadmap/crisp-dm.json
  */
 import { z } from 'zod';
+import { EDGE_SHAPE_LIMITS, EDGE_SIDES, EDGE_STEP, type EdgeShape } from './edge-shape.ts';
 import { PHASES } from './phases.ts';
 
 export const GRID = 20;
@@ -23,7 +24,18 @@ export const LAYOUT = {
   deliverableTop: 60,
 } as const;
 
-const side = z.enum(['top', 'right', 'bottom', 'left']);
+const side = z.enum(EDGE_SIDES);
+const step = (limit: number, name: string) => z.number().int(`${name}는 정수입니다`).multipleOf(EDGE_STEP, `${name}는 ${EDGE_STEP}의 배수입니다`).min(-limit).max(limit);
+
+/** 엣지의 모양 필드(정책안 5.2). 작업자 편집의 내 연결선도 같은 필드를 씁니다. */
+export const edgeShapeFields = {
+  fromSide: side.optional(),
+  toSide: side.optional(),
+  fromShift: step(EDGE_SHAPE_LIMITS.shift, '붙는 자리').optional(),
+  toShift: step(EDGE_SHAPE_LIMITS.shift, '붙는 자리').optional(),
+  bends: z.array(step(EDGE_SHAPE_LIMITS.coordinate, '꺾임 자리')).min(1).max(EDGE_SHAPE_LIMITS.bends).optional(),
+  labelAt: z.number().int('라벨 자리는 정수(%)입니다').min(0).max(100).optional(),
+};
 const nodeId = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 
 const coord = z
@@ -74,8 +86,7 @@ export const roadmapEdgeSchema = z.object({
   from: nodeId,
   to: nodeId,
   label: z.string().optional(),
-  fromSide: side.optional(),
-  toSide: side.optional(),
+  ...edgeShapeFields,
 });
 
 export const roadmapSchema = z.object({
@@ -161,8 +172,15 @@ export interface ViewEdge {
   sourceHandle: string;
   targetHandle: string;
   label?: string;
-  /** smoothstep 경로가 손잡이에서 처음 꺾이기까지의 거리 */
+  /** smoothstep 경로가 손잡이에서 처음 꺾이기까지의 거리. route가 'over'이면 상자 위 길의 높이 */
   offset?: number;
+  /**
+   * 'over': 앞 단계 상자로 되돌아가는 판단 갈래. 출발 상자 왼쪽 틈으로 올라가 상자들 위로 지나
+   * 도착 단계 상자 위쪽으로 들어갑니다(로드맵 편집기 정책안 5.2). 없으면 보통 꺾은 선입니다.
+   */
+  route?: 'over';
+  /** 자동으로 그리지 않고 적은 모양(정책안 5.2). 나오는 면·들어가는 면은 손잡이에 있습니다. */
+  shape?: Pick<EdgeShape, 'fromShift' | 'toShift' | 'bends' | 'labelAt'>;
 }
 
 export interface RoadmapView {

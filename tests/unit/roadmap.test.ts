@@ -43,7 +43,8 @@ describe('로드맵 배치', () => {
     const edges = new Map(view.edges.map((edge) => [edge.id, edge]));
     expect(edges.get('p-bu-du')).toMatchObject({ fromSide: 'right', toSide: 'left' });
     expect(edges.get('f-du-bu')).toMatchObject({ fromSide: 'top', toSide: 'top' });
-    expect(edges.get('b-yes')).toMatchObject({ fromSide: 'right', toSide: 'left' });
+    // 앞 단계로 되돌아가는 갈래는 라벨이 "예"여도 왼쪽으로 나갑니다(5.2, 2026-12-25)
+    expect(edges.get('b-yes')).toMatchObject({ fromSide: 'left', toSide: 'left' });
     expect(edges.get('b-no')).toMatchObject({ fromSide: 'left', toSide: 'left' });
     // 단계 사이 진행 엣지는 머리말 높이(24px)에서 수평으로 이어짐
     expect(edges.get('p-bu-du')!.points).toEqual([

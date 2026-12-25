@@ -18,5 +18,7 @@ export {
   type RoadmapPage,
 } from './roadmap.ts';
 export * from './edges.ts';
+export * from './edge-route.ts';
+export * from './edge-shape.ts';
 export * from './roadmap-edit.ts';
 export * from './roadmap-edit-check.ts';

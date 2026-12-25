@@ -1,3 +1,5 @@
+import { cleanEdgeShape, type EdgeShape } from '@dsl/schema/edge-shape';
+import { withShape } from '@dsl/validate/edge-shape';
 import { GRID, PHASES, type Phase, type RoadmapFile, type RoadmapFileEdge, type RoadmapFileNode, type Side } from './schema.ts';
 
 // 로드맵 편집 조작(로드맵 편집기 정책안 4~6절). 모두 새 로드맵을 돌려주고 받은 것은 바꾸지 않습니다.
@@ -194,7 +196,18 @@ export interface EdgePatch {
   readonly toSide?: Side | null;
 }
 
-/** 엣지 고치기. null은 그 필드를 지웁니다. */
+/** 엣지의 화살표 모양 바꾸기(5.2 "선 모양", 16.9). 빈 모양이면 모두 지워 자동으로 그립니다. */
+export function setEdgeShape(file: RoadmapFile, id: string, shape: EdgeShape): RoadmapFile {
+  if (!file.edges.some((edge) => edge.id === id)) throw new RoadmapEditError(`엣지 ${id}를 찾지 못했습니다.`);
+  return { ...file, edges: file.edges.map((edge) => (edge.id === id ? withShape(edge, shape) : edge)) };
+}
+
+/** 이어진 곳이 바뀐 엣지에서 더는 맞지 않는 모양(꺾임, 붙는 자리)을 뺍니다. 손잡이와 라벨 자리는 남깁니다. */
+export function dropPath<T extends EdgeShape>(edge: T): T {
+  return withShape(edge, cleanEdgeShape({ fromSide: edge.fromSide, toSide: edge.toSide, labelAt: edge.labelAt }));
+}
+
+/** 엣지 고치기. null은 그 필드를 지웁니다. 끝점을 바꾸면 꺾임과 붙는 자리를, 손잡이를 바꾸면 꺾임을 지워 자동으로 다시 그립니다. */
 export function updateEdge(file: RoadmapFile, id: string, patch: EdgePatch): RoadmapFile {
   const edge = file.edges.find((item) => item.id === id);
   if (!edge) throw new RoadmapEditError(`엣지 ${id}를 찾지 못했습니다.`);
@@ -202,14 +215,25 @@ export function updateEdge(file: RoadmapFile, id: string, patch: EdgePatch): Roa
   if (patch.to) requireNode(file, patch.to);
   const next: Record<string, unknown> = { ...edge };
   for (const [key, value] of Object.entries(patch)) if (value !== undefined) next[key] = value === null ? undefined : key === 'label' ? String(value).trim() : value;
-  return { ...file, edges: file.edges.map((item) => (item.id === id ? (clean(next) as RoadmapFileEdge) : item)) };
+  let result = clean(next) as RoadmapFileEdge;
+  if (result.from !== edge.from || result.to !== edge.to) result = dropPath(result);
+  else if (result.fromSide !== edge.fromSide || result.toSide !== edge.toSide) {
+    result = withShape(result, {
+      ...result,
+      bends: undefined,
+      ...(result.fromSide === edge.fromSide ? {} : { fromShift: undefined }),
+      ...(result.toSide === edge.toSide ? {} : { toShift: undefined }),
+    });
+  }
+  return { ...file, edges: file.edges.map((item) => (item.id === id ? result : item)) };
 }
 
 /** 엣지 방향 뒤집기(E-4의 빠른 고침) */
 export function reverseEdge(file: RoadmapFile, id: string): RoadmapFile {
   const edge = file.edges.find((item) => item.id === id);
   if (!edge) throw new RoadmapEditError(`엣지 ${id}를 찾지 못했습니다.`);
-  return updateEdge(file, id, { from: edge.to, to: edge.from, fromSide: edge.toSide ?? null, toSide: edge.fromSide ?? null });
+  const turned = updateEdge(file, id, { from: edge.to, to: edge.from });
+  return setEdgeShape(turned, id, { fromSide: edge.toSide, toSide: edge.fromSide, labelAt: edge.labelAt === undefined ? undefined : 100 - edge.labelAt });
 }
 
 export function removeEdge(file: RoadmapFile, id: string): RoadmapFile {
@@ -265,9 +289,10 @@ export function reorderTasks(file: RoadmapFile, phaseId: string, ordered: readon
     let edgeId = old?.id ?? `s-${p}-${i + 1}`;
     if (!old) edgeId = unique(edgeId, taken);
     taken.add(edgeId);
-    next.push(clean({ ...(old ?? {}), id: edgeId, type: 'sequence' as const, from: ordered[i]!, to: id, fromSide: old?.fromSide, toSide: old?.toSide }) as RoadmapFileEdge);
+    const edge = clean({ ...(old ?? {}), id: edgeId, type: 'sequence' as const, from: ordered[i]!, to: id }) as RoadmapFileEdge;
+    next.push(old && old.from === edge.from && old.to === edge.to ? edge : dropPath(edge));
   });
-  for (const edge of toDecisions) next.push({ ...edge, from: ordered.at(-1)! });
+  for (const edge of toDecisions) next.push(edge.from === ordered.at(-1) ? edge : dropPath({ ...edge, from: ordered.at(-1)! }));
   const byId = new Map(next.map((edge) => [edge.id, edge]));
   const kept = file.edges.filter((edge) => !removed.has(edge.id) || byId.has(edge.id)).map((edge) => byId.get(edge.id) ?? edge);
   const added = next.filter((edge) => !file.edges.some((old) => old.id === edge.id));

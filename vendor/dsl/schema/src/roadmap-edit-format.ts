@@ -5,6 +5,8 @@
  * 편집을 시작할 때 늦게 불러옵니다(24.9의 8). 두 파일의 모양이 같은지는 packages/schema/test가 봅니다.
  */
 
+import type { EdgeShape } from './edge-shape.ts';
+
 export const ROADMAP_EDIT_KIND = 'dsl.roadmap-edit';
 export const ROADMAP_EDIT_SCHEMA_VERSION = 2;
 /** 작업자 편집 파일 이름의 끝(24.5): roadmap-edit-<YYYY-MM-DD>.dsl-roadmap-edit.json */
@@ -16,8 +18,9 @@ export const ROADMAP_EDIT_LIMITS = { positions: 500, hidden: 500, nodes: 200, ed
  * 한 번호를 씁니다. 편집기 웹앱은 이 값을 로드맵 반영 커밋의 `Roadmap-Editor:` 줄에 쓰고, 작업자 모드는 작업자 편집 파일의
  * editor에 씁니다. 편집기 웹앱 자체의 판(package.json)과는 따로 올립니다.
  * 1.0.0: 관리자 모드(구축 5-3). 1.1.0: 작업자 모드와 작업자 편집 가져오기(구축 5-4, 같은 조작의 출력은 그대로라 MINOR).
+ * 1.2.0: 화살표 모양 고치기(엣지의 fromShift·toShift·bends·labelAt, 내 연결선의 fromSide·toSide). 선택 필드만 더해 MINOR.
  */
-export const ROADMAP_EDITOR_VERSION = '1.1.0';
+export const ROADMAP_EDITOR_VERSION = '1.2.0';
 
 export interface RoadmapEditPosition {
   readonly x: number;
@@ -45,7 +48,7 @@ export type RoadmapEditNode =
       readonly y?: number | undefined;
     };
 
-export interface RoadmapEditEdge {
+export interface RoadmapEditEdge extends EdgeShape {
   readonly id: string;
   readonly type: 'sequence' | 'feedback' | 'branch';
   readonly from: string;

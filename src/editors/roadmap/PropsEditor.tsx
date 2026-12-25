@@ -1,5 +1,9 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { clearLayout, moveNode, resizePhase, snap, updateEdge, updateNode } from '../../core/roadmap/edit.ts';
+import type { RoadmapView as SiteView } from '@dsl/schema';
+import { EDGE_STEP, hasEdgeShape, isSideHorizontal, type EdgeShape } from '@dsl/schema/edge-shape';
+import { addBend, canAddBend, canRemoveBend, fullShape, percentNear, removeBend, setBend, setLabelAt, setShift, shapeOf, shiftRange, snapStep } from '@dsl/validate/edge-shape';
+import { geometryOf } from './geometry.ts';
+import { clearLayout, moveNode, resizePhase, setEdgeShape, snap, updateEdge, updateNode } from '../../core/roadmap/edit.ts';
 import { PHASE_INFO, type RoadmapFile, type RoadmapFileEdge, type Side } from '../../core/roadmap/schema.ts';
 import type { RoadmapView } from '../../core/roadmap/view.ts';
 import { NodePicker, nodePickerOptions } from './NodePicker.tsx';
@@ -12,6 +16,8 @@ export type PanelEdit = (label: string, op: (current: RoadmapFile) => RoadmapFil
 export interface PropsEditorProps {
   readonly file: RoadmapFile;
   readonly view: RoadmapView;
+  /** 사이트 화면 데이터(엣지가 지나는 자리) */
+  readonly siteView: SiteView | null;
   readonly selection: ReadonlySet<string>;
   readonly onEdit: PanelEdit;
   /** 출발·도착 쌍에 만들 수 있는 엣지 종류(5.1) */
@@ -109,8 +115,25 @@ function TextField({
   );
 }
 
-/** 20 단위 숫자 입력과 ↑·↓ 단추(16.1의 끌지 않는 길) */
-function NumberField({ id, label, code, value, onCommit }: { id: string; label: string; code: string; value: number; onCommit: (value: number) => void }) {
+/** 단위(기본 20) 숫자 입력과 −·+ 단추(16.1의 끌지 않는 길) */
+function NumberField({
+  id,
+  label,
+  code,
+  value,
+  onCommit,
+  step = 20,
+  fit = snap,
+}: {
+  id: string;
+  label: string;
+  code: string;
+  value: number;
+  onCommit: (value: number) => void;
+  step?: number;
+  /** 적은 값을 쓸 수 있는 값으로 맞춤 */
+  fit?: (value: number) => number;
+}) {
   const [text, setText] = useState(String(value));
   const [seen, setSeen] = useState(value);
   if (seen !== value) {
@@ -120,7 +143,7 @@ function NumberField({ id, label, code, value, onCommit }: { id: string; label: 
   const commit = (raw: string) => {
     const n = Number(raw);
     if (!Number.isFinite(n)) return setText(String(value));
-    const snapped = snap(n);
+    const snapped = fit(n);
     setText(String(snapped));
     if (snapped !== value) onCommit(snapped);
   };
@@ -134,7 +157,7 @@ function NumberField({ id, label, code, value, onCommit }: { id: string; label: 
           id={id}
           className="ps-input"
           type="number"
-          step={20}
+          step={step}
           value={text}
           onChange={(event) => setText(event.target.value)}
           onBlur={() => commit(text)}
@@ -145,10 +168,10 @@ function NumberField({ id, label, code, value, onCommit }: { id: string; label: 
             }
           }}
         />
-        <button type="button" className="ps-button" aria-label={`${label} 20 줄이기`} onClick={() => onCommit(value - 20)}>
+        <button type="button" className="ps-button" aria-label={`${label} ${step} 줄이기`} disabled={fit(value - step) === value} onClick={() => onCommit(fit(value - step))}>
           −
         </button>
-        <button type="button" className="ps-button" aria-label={`${label} 20 늘리기`} onClick={() => onCommit(value + 20)}>
+        <button type="button" className="ps-button" aria-label={`${label} ${step} 늘리기`} disabled={fit(value + step) === value} onClick={() => onCommit(fit(value + step))}>
           +
         </button>
       </div>
@@ -156,7 +179,79 @@ function NumberField({ id, label, code, value, onCommit }: { id: string; label: 
   );
 }
 
-export function PropsEditor({ file, view, selection, onEdit, allowed, onReorder, orderOf }: PropsEditorProps) {
+/** 화살표 모양(5.2, 16.9)의 끌지 않는 길: 붙는 자리, 꺾이는 자리, 라벨 자리 */
+function EdgeShapeFields({ edge, siteView, onShape }: { edge: RoadmapFileEdge; siteView: SiteView | null; onShape: (label: string, shape: EdgeShape) => void }) {
+  const shown = siteView?.edges.find((item) => item.id === edge.id);
+  const geometry = siteView && shown ? geometryOf(siteView, shown) : null;
+  if (!geometry) return null;
+  const shape = shapeOf(edge);
+  const full = fullShape(shape, geometry);
+  const key = (field: string) => `rm-edit-${edge.id}-${field}`;
+  const within = (range: { min: number; max: number }) => (value: number) => Math.min(Math.max(snapStep(value), range.min), range.max);
+  const ends = [
+    { end: 'from', label: '출발점 옮기기', code: 'fromShift', range: shiftRange(geometry.from, geometry.fromSide), value: full.fromShift ?? 0 },
+    { end: 'to', label: '도착점 옮기기', code: 'toShift', range: shiftRange(geometry.to, geometry.toSide), value: full.toShift ?? 0 },
+  ] as const;
+  return (
+    <fieldset className="ps-edge-shape">
+      <legend>화살표 모양</legend>
+      <p className="ps-field-hint">캔버스에서 선 위의 점(방향과 붙는 자리), 막대(꺾이는 자리), 라벨을 끌어도 됩니다.</p>
+      <div className="ps-field-row">
+        {ends.map((item) => (
+          <NumberField
+            key={item.end}
+            id={key(item.code)}
+            label={item.label}
+            code={item.code}
+            value={item.value}
+            step={EDGE_STEP}
+            fit={within(item.range)}
+            onCommit={(value) => onShape(item.label, setShift(full, item.end, value))}
+          />
+        ))}
+      </div>
+      {full.bends.map((value, i) => {
+        const horizontal = ((i + 1) % 2 === 0) === isSideHorizontal(full.fromSide);
+        return (
+          <NumberField
+            key={i}
+            id={key(`bend-${i}`)}
+            label={`${i + 1}번째 ${horizontal ? '가로선 y' : '세로선 x'}`}
+            code={`bends[${i}]`}
+            value={value}
+            step={EDGE_STEP}
+            fit={(next) => setBend(full, geometry, i, next).bends[i] ?? value}
+            onCommit={(next) => onShape('꺾이는 자리 옮기기', setBend(full, geometry, i, next))}
+          />
+        );
+      })}
+      <div className="flex flex-wrap gap-1">
+        <button type="button" className="ps-button" disabled={!canAddBend(full)} onClick={() => onShape('꺾임 더하기', addBend(full, geometry))}>
+          꺾임 더하기
+        </button>
+        <button type="button" className="ps-button" disabled={!canRemoveBend(full)} onClick={() => onShape('꺾임 줄이기', removeBend(full, geometry))}>
+          꺾임 줄이기
+        </button>
+      </div>
+      {edge.label ? (
+        <NumberField
+          id={key('labelAt')}
+          label="라벨 자리(%)"
+          code="labelAt"
+          value={shape.labelAt ?? percentNear(geometry.points, geometry.label)}
+          step={5}
+          fit={(value) => Math.min(Math.max(Math.round(value), 0), 100)}
+          onCommit={(value) => onShape('라벨 자리 옮기기', setLabelAt(shape, value))}
+        />
+      ) : null}
+      <button type="button" className="ps-button" disabled={!hasEdgeShape(shape)} onClick={() => onShape('화살표 모양 기본값으로', {})}>
+        모양 기본값으로
+      </button>
+    </fieldset>
+  );
+}
+
+export function PropsEditor({ file, view, siteView, selection, onEdit, allowed, onReorder, orderOf }: PropsEditorProps) {
   const ids = [...selection];
   const nodes = ids.map((id) => file.nodes.find((node) => node.id === id)).filter((node): node is RoadmapFile['nodes'][number] => Boolean(node));
   if (ids.length > 1) {
@@ -354,9 +449,7 @@ export function PropsEditor({ file, view, selection, onEdit, allowed, onReorder,
         {sideSelect('fromSide', '출발 손잡이')}
         {sideSelect('toSide', '도착 손잡이')}
       </div>
-      <button type="button" className="ps-button" onClick={() => onEdit('손잡이 기본값으로', (current) => updateEdge(current, id, { fromSide: null, toSide: null }))} disabled={!edge.fromSide && !edge.toSide}>
-        손잡이 기본값으로
-      </button>
+      <EdgeShapeFields edge={edge} siteView={siteView} onShape={(label, shape) => onEdit(label, (current) => setEdgeShape(current, id, shape))} />
     </section>
   );
 }

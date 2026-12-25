@@ -14,6 +14,7 @@ import {
   type RoadmapEditOverlay,
   type RoadmapEditPosition,
 } from '@dsl/schema/roadmap-edit-format';
+import { readEdgeShape } from '@dsl/schema/edge-shape';
 import type { EdgeGraphEdge, EdgeGraphNode, EdgeType } from './edges.ts';
 
 /* ------------------------------------------------------------------ */
@@ -80,7 +81,7 @@ function edgeOf(value: unknown, legacy: boolean): RoadmapEditEdge | null {
   const type = legacy ? 'sequence' : EDGE_TYPES.find((t) => t === value.type);
   if (!type) return null;
   const label = typeof value.label === 'string' && value.label.trim() ? value.label.trim().slice(0, ROADMAP_EDIT_LIMITS.label) : undefined;
-  return { id: value.id, type, from: value.from, to: value.to, ...(label ? { label } : {}) };
+  return { id: value.id, type, from: value.from, to: value.to, ...(label ? { label } : {}), ...readEdgeShape(value) };
 }
 
 /**

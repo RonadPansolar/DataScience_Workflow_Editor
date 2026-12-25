@@ -6,6 +6,7 @@
 import { MarkerType, type BuiltInEdge } from '@xyflow/react';
 import type { RoadmapView, ViewEdge, ViewNode } from '@dsl/schema';
 import type { RoadmapFlowNode } from './nodes.tsx';
+import type { RoutedEdgeData } from './edges.tsx';
 
 /** 단계 색(미니맵 등 CSS 변수를 쓸 수 없는 곳) */
 export const PHASE_HEX: Record<string, string> = {
@@ -48,13 +49,15 @@ export function toFlowNode(n: ViewNode, options: FlowNodeOptions): RoadmapFlowNo
   } as RoadmapFlowNode;
 }
 
-/** 정본 엣지 하나를 React Flow 엣지로 바꿉니다. 단계 사이와 단계 안 작업 사이 진행은 곧은 선, 나머지는 꺾은 선입니다. */
+/** 엣지 하나를 React Flow 엣지로 바꿉니다. 모양을 고치지 않은 단계 사이와 단계 안 작업 사이 진행은 곧은 선, 나머지는 꺾은 선입니다. */
 export function toFlowEdge(e: ViewEdge, byId: ReadonlyMap<string, ViewNode>): BuiltInEdge {
   const s = byId.get(e.source);
   const t = byId.get(e.target);
   const straight =
     e.type === 'sequence' &&
-    ((s?.type === 'phase' && t?.type === 'phase') || (s?.type !== 'phase' && t?.type !== 'phase' && t?.type !== 'deliverable'));
+    !e.shape &&
+    ((s?.type === 'phase' && t?.type === 'phase' && e.sourceHandle === 'right-out' && e.targetHandle === 'left-in') ||
+      (s?.type !== 'phase' && t?.type !== 'phase' && t?.type !== 'deliverable' && e.sourceHandle === 'bottom-out' && e.targetHandle === 'top-in'));
   const common = {
     id: e.id,
     source: e.source,
@@ -70,9 +73,10 @@ export function toFlowEdge(e: ViewEdge, byId: ReadonlyMap<string, ViewNode>): Bu
     labelBgBorderRadius: 4,
     zIndex: e.type === 'feedback' ? 0 : 2,
   };
-  return straight
-    ? { ...common, type: 'straight' }
-    : { ...common, type: 'smoothstep', pathOptions: { offset: e.offset ?? 20, borderRadius: 12 } };
+  if (straight) return { ...common, type: 'straight' };
+  // 앞 단계로 되돌아가는 판단 갈래와 모양을 고친 선: edgeTypes(edges.tsx)를 넣은 화면은 따로 그리고, 넣지 않은 화면은 보통 꺾은 선
+  const data: RoutedEdgeData = { ...(e.route === 'over' ? { route: 'over' as const, lane: e.offset ?? 20 } : {}), ...(e.shape ? { shape: e.shape } : {}) };
+  return { ...common, ...(Object.keys(data).length ? { data } : {}), type: 'smoothstep', pathOptions: { offset: e.offset ?? 20, borderRadius: 12 } };
 }
 
 /** 노드 id → 화면 노드 */

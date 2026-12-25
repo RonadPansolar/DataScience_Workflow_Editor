@@ -46,6 +46,7 @@ export const QUICK_FIX: Readonly<Record<string, string>> = {
   'E-6': '순환을 닫는 엣지를 feedback으로 바꾸기',
   'E-7': '닿지 않는 작업 강조',
   'E-9': '형식에 맞는 id 제안',
+  'E-10': '모양 기본값으로',
   'G-1': '이 단계 자동 배치',
   'G-2': '이 단계 자동 배치',
   'G-3': '상자 자리 되돌리기',

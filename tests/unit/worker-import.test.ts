@@ -20,9 +20,9 @@ function read(text: string = SAMPLE) {
 }
 
 describe('작업자 편집 가져오기(24.6)', () => {
-  it('로드맵 편집기 판은 공용 부품의 판(1.1.0)이고 편집기 웹앱의 판과 따로입니다(22.1, 24.7)', () => {
-    expect(ROADMAP_EDITOR_VERSION).toBe('1.1.0');
-    expect(pkg.version).toMatch(/^1\.3\.\d+$/);
+  it('로드맵 편집기 판은 공용 부품의 판(1.2.0)이고 편집기 웹앱의 판과 따로입니다(22.1, 24.7)', () => {
+    expect(ROADMAP_EDITOR_VERSION).toBe('1.2.0');
+    expect(pkg.version).toMatch(/^1\.4\.\d+$/);
     expect(pkg.version).not.toBe(ROADMAP_EDITOR_VERSION);
   });
 
@@ -95,5 +95,19 @@ describe('작업자 편집 가져오기(24.6)', () => {
     const other = bad(JSON.stringify({ ...JSON.parse(SAMPLE), basedOn: { roadmap: 'other', roadmapVersion: 1 } }));
     expect(other.ok ? [] : other.errors.join()).toMatch(/다른 로드맵/);
     expect(bad(' '.repeat(1024 * 1024 + 1))).toMatchObject({ ok: false });
+  });
+
+  it('작업자가 고친 화살표 모양은 받아들인 엣지에 그대로 들어옵니다(5.2, 24.4)', () => {
+    const sample = JSON.parse(SAMPLE) as { edges: Record<string, unknown>[] };
+    const shape = { fromSide: 'left', toSide: 'left', bends: [-40], toShift: -10, labelAt: 30 };
+    sample.edges = sample.edges.map((edge) => (edge.id === 'my-3' ? { ...edge, ...shape } : edge));
+    const value = read(JSON.stringify(sample));
+    const node = value.nodes[0]!;
+    const accepted = new Map([[node.key, node.proposedId]]);
+    let file = acceptNode(BASE, node, node.proposedId);
+    for (const edge of value.edges) file = acceptEdge(file, edge, accepted, proposeEdgeId(file, edge.edge, accepted)!);
+    expect(file.edges.find((edge) => edge.id === 'b-1-no')).toMatchObject(shape);
+    expect(file.edges.find((edge) => edge.id === 'b-1-yes')).not.toHaveProperty('bends');
+    expect(checkRoadmapRules({ raw: file, base: BASE, kb }).issues.filter((issue) => issue.level === 'error')).toEqual([]);
   });
 });

@@ -1,3 +1,6 @@
+import { bendsProblem } from '@dsl/schema/edge-shape';
+import { defaultEdgeSides, edgeOffset, isDirectlyBelow, type RouteNode } from '@dsl/validate/edge-route';
+import { bendPoints, pointAt } from '@dsl/validate/edge-shape';
 import { LAYOUT, PHASE_INFO, PHASES, type Phase, type RoadmapFile, type RoadmapFileEdge, type Side } from './schema.ts';
 
 // 로드맵 JSON과 작업 단계 페이지 속성으로 캔버스에 그릴 노드·엣지를 만듭니다.
@@ -141,14 +144,6 @@ export function layoutRoadmap(roadmap: RoadmapFile, orderOf: (id: string) => num
     k++;
   }
   return pos;
-}
-
-function defaultSides(edge: RoadmapFileEdge, fromType: NodeKind | undefined, toType: NodeKind | undefined): [Side, Side] {
-  if (edge.type === 'feedback') return ['top', 'top'];
-  if (fromType === 'phase' && toType === 'phase') return ['right', 'left'];
-  if (fromType === 'phase' && toType === 'deliverable') return ['bottom', 'top'];
-  if (edge.type === 'branch') return [edge.label?.startsWith('예') ? 'right' : 'left', 'left'];
-  return ['bottom', 'top'];
 }
 
 function anchor(rect: Rect, side: Side, type: NodeKind, slot?: { index: number; count: number }): Point {
@@ -354,6 +349,11 @@ export function buildRoadmapView(roadmap: RoadmapFile, pageOf: (id: string) => P
     sorted.forEach((edge, index) => feedbackSlots.set(edge.id, { index, count: sorted.length }));
   }
 
+  const placed = new Map<string, RouteNode>();
+  for (const node of roadmap.nodes) {
+    const rect = rel.get(node.id);
+    if (rect) placed.set(node.id, { id: node.id, type: node.type, parent: node.type === 'task' || node.type === 'decision' ? node.parent : undefined, ...rect });
+  }
   const edges: ViewEdge[] = [];
   for (const edge of roadmap.edges) {
     const a = abs.get(edge.from);
@@ -361,16 +361,19 @@ export function buildRoadmapView(roadmap: RoadmapFile, pageOf: (id: string) => P
     const fromType = typeOf.get(edge.from);
     const toType = typeOf.get(edge.to);
     if (!a || !b || !fromType || !toType) continue;
-    const [ds, dt] = defaultSides(edge, fromType, toType);
+    const columns = column(edge.to) - column(edge.from);
+    const [ds, dt] = defaultEdgeSides({ type: edge.type, label: edge.label, from: fromType, to: toType, columns, below: isDirectlyBelow(placed.get(edge.from), placed.get(edge.to), placed.values()) });
     const fromSide = edge.fromSide ?? ds;
     const toSide = edge.toSide ?? dt;
-    let offset = 20;
-    if (edge.type === 'feedback') offset = 30 * Math.max(1, Math.abs(column(edge.from) - column(edge.to)));
-    else if (edge.type === 'branch') offset = fromSide === 'left' ? 10 : 30;
+    const offset = edgeOffset(edge.type, fromSide, toSide, columns) ?? 20;
     const start = anchor(a, fromSide, fromType);
     const end = anchor(b, toSide, toType, edge.type === 'feedback' ? feedbackSlots.get(edge.id) : undefined);
-    const points = routeOrthogonal(start, fromSide, end, toSide, offset);
-    edges.push({ id: edge.id, type: edge.type, from: edge.from, to: edge.to, label: edge.label ?? null, fromSide, toSide, points, labelPoint: labelPointOf(points) });
+    // 고친 모양(5.2)은 적은 자리대로, 나머지는 사이트의 꺾은 선과 비슷하게. 캔버스는 사이트 부품으로 그립니다(FlowCanvas).
+    const source = roadmap.nodes.find((node) => node.id === edge.from);
+    const origin = abs.get(source && 'parent' in source ? source.parent : edge.from) ?? a;
+    const bent = edge.bends?.length && !bendsProblem(edge) ? bendPoints(start, fromSide, end, toSide, edge.bends, origin) : null;
+    const points = bent ?? routeOrthogonal(start, fromSide, end, toSide, offset);
+    edges.push({ id: edge.id, type: edge.type, from: edge.from, to: edge.to, label: edge.label ?? null, fromSide, toSide, points, labelPoint: edge.labelAt === undefined ? labelPointOf(points) : pointAt(points, edge.labelAt) });
   }
 
   let minX = Number.POSITIVE_INFINITY;

@@ -16,5 +16,8 @@ export {
   type DeliverableFlowNode,
   type RoadmapFlowNode,
 } from './nodes.tsx';
+export { RoadmapStepEdge, edgeTypes, roundedPath, useEdgeGeometry, type RoutedEdgeData } from './edges.tsx';
+export { edgeBox, edgeGeometry, overRoutePoints, type RoutedEdge } from './geometry.ts';
+// 모양 고치기 손잡이는 '@dsl/roadmap-ui/edge-editor'에서 읽습니다(사이트는 선을 고를 때 늦게 불러옴, 24.9의 8).
 export { RoadmapUiProvider, useCompletion, type RoadmapCompletion } from './context.tsx';
 export { PHASE_HEX, toFlowNode, toFlowEdge, nodeIndex, type FlowNodeOptions } from './flow.ts';

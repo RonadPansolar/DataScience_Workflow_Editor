@@ -9,9 +9,11 @@ import { editBlockReason, editRoadmap, reorderRoadmap, saveRoadmapText, useRoadm
 import { readSourceBytes, useWorkspace } from '../../app/workspace.ts';
 import { decodeUtf8 } from '../../core/bytes.ts';
 import { decideVersion, roadmapChanges } from '../../core/roadmap/changes.ts';
-import { addDecision, addDeliverable, addEdge, clearLayout, moveNode, removeEdge, removeNode, resizePhase, reverseEdge, snap, tasksOf, updateEdge, updateNode } from '../../core/roadmap/edit.ts';
+import { addDecision, addDeliverable, addEdge, clearLayout, moveNode, removeEdge, removeNode, resizePhase, reverseEdge, setEdgeShape, snap, tasksOf, updateEdge, updateNode } from '../../core/roadmap/edit.ts';
 import { allowedEdgeTypes, connectReason as connectReasonOf, formatIssue, validatePages } from '../../core/roadmap/rules.ts';
+import { hasEdgeShape } from '@dsl/schema/edge-shape';
 import { buildRoadmapView as buildSiteView } from '@dsl/validate';
+import { shapeOf } from '@dsl/validate/edge-shape';
 import { ROADMAP_PATH, type RoadmapFile } from '../../core/roadmap/schema.ts';
 import { flowFrom, type RoadmapView } from '../../core/roadmap/view.ts';
 import { DeleteDialog, EdgeDialog, NodeDialog, ReorderDialog, type EdgeDraft, type NodeDraft } from './EditDialogs.tsx';
@@ -856,6 +858,13 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     { id: 'node.down', group: '노드', label: '작업 순서 아래로', keys: 'Alt+ArrowDown', keyScope: 'canvas', disabledReason: editReason, run: () => reorder(1) },
     { id: 'edge.label', group: '엣지', label: '엣지 고치기(라벨·끝점·손잡이)…', disabledReason: editReason ?? (singleEdge ? null : '엣지를 하나 고르세요.'), run: () => singleEdge && setDialog({ kind: 'edge', draft: { id: singleEdge.id } }) },
     { id: 'edge.reverse', group: '엣지', label: '방향 바꾸기', disabledReason: editReason ?? (singleEdge ? null : '엣지를 하나 고르세요.'), run: () => singleEdge && void runEdit('엣지 방향 바꾸기', (current) => reverseEdge(current, singleEdge.id)) },
+    {
+      id: 'edge.shape',
+      group: '엣지',
+      label: '화살표 모양 기본값으로',
+      disabledReason: editReason ?? (!singleEdge ? '엣지를 하나 고르세요.' : hasEdgeShape(shapeOf(file?.edges.find((edge) => edge.id === singleEdge.id) ?? {})) ? null : '고친 모양이 없습니다. 이미 자동으로 그립니다.'),
+      run: () => singleEdge && void runEdit('화살표 모양 기본값으로', (current) => setEdgeShape(current, singleEdge.id, {})),
+    },
     { id: 'edge.source', group: '엣지', label: '출발 노드로', disabledReason: singleEdge ? null : '엣지를 하나 고르세요.', run: () => singleEdge && pick(singleEdge.from) },
     { id: 'edge.target', group: '엣지', label: '도착 노드로', disabledReason: singleEdge ? null : '엣지를 하나 고르세요.', run: () => singleEdge && pick(singleEdge.to) },
     // 검사
@@ -1152,6 +1161,8 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
             onInlineCommit={commitInline}
             onInlineCancel={() => setInline(null)}
             compare={mode === 'compare' ? compare : null}
+            shapeOfEdge={(id) => shapeOf(file?.edges.find((edge) => edge.id === id) ?? {})}
+            onEdgeShape={(id, shape) => runEdit('화살표 모양 고치기', (current) => setEdgeShape(current, id, shape))}
             onRejected={(reason) => onDisabled('캔버스', reason)}
           />
           {layout.bottom ? (
@@ -1168,6 +1179,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
                   <PropsEditor
                     file={file}
                     view={view}
+                    siteView={siteView}
                     selection={selection}
                     onEdit={(label, op, group) => void runEdit(label, op, group)}
                     allowed={(from, to) => allowedEdgeTypes(file, from, to, orderOf)}

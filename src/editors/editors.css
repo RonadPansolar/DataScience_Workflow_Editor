@@ -2916,6 +2916,14 @@ button.obs-link-row:hover {
 .roadmap-flow .react-flow__node:focus-visible .rm-edit-handle::after {
   opacity: 1;
 }
+/* 작성 중(초안) 작업: 공용 부품의 흐림 60%는 글자 대비가 3.4:1이라 읽을 수 있을 만큼만 흐리게(WCAG 1.4.3). "작성 중" 글자는 그대로 */
+.roadmap-flow .react-flow__node-task > .opacity-60 {
+  opacity: 0.85;
+}
+/* 화살표 모양 손잡이(공용 부품 @dsl/roadmap-ui/edge-editor)의 색 */
+.roadmap-flow {
+  --edge-handle: var(--ps-accent);
+}
 .roadmap-flow .react-flow__edge.feedback .react-flow__edge-path {
   stroke-dasharray: 6 5;
 }
@@ -3165,7 +3173,7 @@ button.obs-link-row:hover {
   flex: 1;
 }
 .ps-field-hint {
-  color: var(--ps-dim);
+  color: var(--ps-muted);
   font-size: 11px;
 }
 .ps-check {
@@ -3191,6 +3199,19 @@ button.obs-link-row:hover {
 .ps-field-stack {
   display: grid;
   gap: 8px;
+}
+.ps-edge-shape {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--ps-border);
+  border-radius: 6px;
+}
+.ps-edge-shape legend {
+  padding: 0 4px;
+  font-weight: 600;
 }
 .node-picker {
   min-width: 0;
