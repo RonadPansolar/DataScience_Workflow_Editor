@@ -40,7 +40,9 @@ test('엣지의 방향·꺾이는 자리·라벨 자리를 끌어서, 그리고 
   const at = await onEdge(page, EDGE, 0.3);
   await page.mouse.click(at.x, at.y);
   await expect(page.locator('[data-edge-handle]')).toHaveCount(4);
-  const bend = right.getByLabel('1번째 세로선 x', { exact: false }).first();
+  const shape = right.getByRole('group', { name: /^화살표 모양/ });
+  await expect(shape).toHaveAccessibleName('화살표 모양 · 자동');
+  const bend = shape.getByRole('spinbutton', { name: /1번째 세로선/ });
   await expect(bend).toHaveValue('10');
 
   // 막대를 왼쪽으로: 화살표가 상자 밖으로 돌아 길어집니다.
@@ -52,7 +54,7 @@ test('엣지의 방향·꺾이는 자리·라벨 자리를 끌어서, 그리고 
   await expect(page.getByTestId('roadmap-version-status')).toContainText('v1 → v2 예정');
 
   // 라벨은 선을 따라
-  const label = right.getByLabel('라벨 자리(%)', { exact: false }).first();
+  const label = shape.getByRole('slider', { name: /"아니오" 글자 자리/ });
   const percent = Number(await label.inputValue());
   await dragHandle(page, 'label', 0, 40);
   await expect(label).not.toHaveValue(String(percent));
@@ -67,22 +69,48 @@ test('엣지의 방향·꺾이는 자리·라벨 자리를 끌어서, 그리고 
   // 도착점을 카드 위쪽으로 끌면 위로 들어갑니다.
   const card = (await editor.locator('[data-node="du-collect-initial-data"]').boundingBox())!;
   await dragHandle(page, 'to', card.width * 0.6, -card.height / 2 - 4);
-  await expect(right.getByLabel('도착 손잡이', { exact: false })).toHaveValue('top');
+  const arrive = shape.getByRole('group', { name: /^도착 방향/ });
+  await expect(arrive.getByRole('button', { name: '위' })).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('ControlOrMeta+z');
   await expect(path).toHaveAttribute('d', kept!);
 
-  // 끌지 않는 길: 숫자 칸과 단추
-  await right.getByRole('button', { name: '1번째 세로선 x 10 줄이기' }).click();
+  // 끌지 않는 길(WCAG 2.5.7): 사이트의 "내 연결선 모양" 패널과 같은 단추, 그리고 숫자 칸
+  await arrive.getByRole('button', { name: '아래' }).click();
+  await expect(arrive.getByRole('button', { name: '아래' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(path).not.toHaveAttribute('d', kept!);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(path).toHaveAttribute('d', kept!);
+  await shape.getByRole('button', { name: '1번째 세로선 왼쪽으로 10px' }).click();
   await expect(bend).toHaveValue(String(moved - 10));
   await right.getByRole('button', { name: '꺾임 더하기' }).click();
-  await expect(right.getByLabel('3번째 세로선 x', { exact: false }).first()).toBeVisible();
+  await expect(shape.getByRole('spinbutton', { name: /3번째 세로선/ })).toBeVisible();
   await right.getByRole('button', { name: '꺾임 줄이기' }).click();
-  await right.getByRole('button', { name: '도착점 옮기기 10 늘리기' }).click();
-  await expect(right.getByLabel('도착점 옮기기', { exact: false }).first()).toHaveValue('10');
+  await shape.getByRole('button', { name: '도착점 아래로 10px' }).click();
+  const arrivePoint = shape.getByRole('spinbutton', { name: /도착점/ });
+  await expect(arrivePoint).toHaveValue('10');
+  await arrivePoint.fill('-23');
+  await arrivePoint.press('Enter');
+  await expect(arrivePoint).toHaveValue('-20');
+
+  // 글자 자리 막대: 키를 누르고 있는 동안은 미리 보이기만, 떼면 되돌리기 한 번
+  const beforeSlide = Number(await label.inputValue());
+  await label.focus();
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.up('ArrowRight');
+  await expect(label).toHaveValue(String(beforeSlide + 2));
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(label).toHaveValue(String(beforeSlide));
+
+  // 도움말 탭을 보고 있어도 화살표를 누르면 속성 탭으로
+  await right.getByRole('tab', { name: '도움말' }).click();
+  const again = await onEdge(page, EDGE, 0.85);
+  await page.mouse.click(again.x, again.y);
+  await expect(shape).toBeVisible();
   await editor.getByRole('button', { name: /100%로/ }).click();
   await expectNoAxeViolations(page);
 
-  await right.getByRole('button', { name: '모양 기본값으로' }).click();
+  await right.getByRole('button', { name: '자동 모양으로' }).click();
   await expect(path).toHaveAttribute('d', original!);
   await expect(page.getByTestId('roadmap-version-status')).toHaveText('v1');
   expect(await watcher.problems()).toEqual([]);

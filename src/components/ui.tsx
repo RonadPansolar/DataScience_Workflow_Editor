@@ -90,17 +90,19 @@ export function FilePickerButton({
   onFile,
   disabled,
   variant = 'secondary',
+  describedBy,
 }: {
   label: string;
   accept: string;
   onFile: (file: File) => void;
   disabled?: boolean;
   variant?: 'primary' | 'secondary';
+  describedBy?: string | undefined;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   return (
     <>
-      <button type="button" className={`btn btn-${variant}`} disabled={disabled} onClick={() => inputRef.current?.click()}>
+      <button type="button" className={`btn btn-${variant}`} disabled={disabled} aria-describedby={describedBy} onClick={() => inputRef.current?.click()}>
         {label}
       </button>
       <input

@@ -11,7 +11,7 @@ import { decodeUtf8 } from '../../core/bytes.ts';
 import { decideVersion, roadmapChanges } from '../../core/roadmap/changes.ts';
 import { addDecision, addDeliverable, addEdge, clearLayout, moveNode, removeEdge, removeNode, resizePhase, reverseEdge, setEdgeShape, snap, tasksOf, updateEdge, updateNode } from '../../core/roadmap/edit.ts';
 import { allowedEdgeTypes, connectReason as connectReasonOf, formatIssue, validatePages } from '../../core/roadmap/rules.ts';
-import { hasEdgeShape } from '@dsl/schema/edge-shape';
+import { hasEdgeShape, type EdgeShape } from '@dsl/schema/edge-shape';
 import { buildRoadmapView as buildSiteView } from '@dsl/validate';
 import { shapeOf } from '@dsl/validate/edge-shape';
 import { ROADMAP_PATH, type RoadmapFile } from '../../core/roadmap/schema.ts';
@@ -33,8 +33,8 @@ import { EDITOR_VERSION } from '../../app/build-info.ts';
 import { HelpDialog } from '../db/HelpDialog.tsx';
 import { OptionsBar, Toolbox } from './chrome.tsx';
 import { BottomPanel, LeftPanel, RightPanel } from './panels.tsx';
-import { acceptEdge, acceptMove, acceptNode, readWorkerEdit } from '../../core/roadmap/worker-import.ts';
-import { proposalGhosts, WorkerImportPanel, type WorkerImportState } from './WorkerImport.tsx';
+import { acceptEdge, acceptMove, acceptNode, type WorkerImport } from '../../core/roadmap/worker-import.ts';
+import { proposalGhosts, WorkerFileDialog, WorkerImportPanel, type WorkerImportState } from './WorkerImport.tsx';
 import { clampZoom, nextZoom, TOOLS, type ToolId } from './tools.ts';
 
 // 로드맵 편집기(정책안 14~17절). 화면은 포토샵처럼 메뉴 막대, 옵션 막대, 왼쪽 도구 상자,
@@ -154,6 +154,9 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   // 작업자 편집 가져오기(24.6): 받은 제안. 받아들인 것은 초안에서 세므로 되돌리기와 어긋나지 않습니다.
   const [worker, setWorker] = useState<WorkerImportState | null>(null);
+  const [workerFileOpen, setWorkerFileOpen] = useState(false);
+  // 속성 패널의 글자 자리 막대를 미는 동안의 화살표 모양(저장하지 않음)
+  const [shapePreview, setShapePreview] = useState<{ readonly id: string; readonly shape: EdgeShape } | null>(null);
   const [help, setHelp] = useState<{ topic: string; anchor: string | null } | null>(null);
   const [inline, setInline] = useState<InlineEdit | null>(null);
   const [dialog, setDialog] = useState<
@@ -625,21 +628,8 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
 
   // ---------- 작업자 편집 가져오기(24.6) ----------
   const workerBlocked = editBlockReason(workspace, roadmap) ?? lockReason;
-  const openWorkerFile = async (input: HTMLInputElement) => {
-    const picked = input.files?.[0];
-    input.value = '';
-    if (!picked || !roadmap?.file) return;
-    if (picked.size > 1024 * 1024) {
-      onDisabled('작업자 편집 가져오기', '파일이 1MB를 넘습니다. 작업자 편집 파일이 맞는지 확인하세요.');
-      return;
-    }
-    const result = readWorkerEdit(await picked.text(), picked.name, roadmap.file, orderOf);
-    if (!result.ok) {
-      appStore.toast('warning', `작업자 편집 가져오기: ${result.errors.slice(0, 4).join(' · ')}`);
-      announce(`작업자 편집 가져오기: ${result.errors[0]}`);
-      return;
-    }
-    const value = result.value;
+  const openWorkerEdit = (value: WorkerImport) => {
+    setWorkerFileOpen(false);
     setWorker({ value, rejected: new Set(), ids: new Map() });
     setMode('compare');
     setRightTab('worker');
@@ -688,7 +678,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       label: '작업자 편집 가져오기…',
       description: '라이브러리 사이트의 작업자 모드가 내보낸 파일(*.dsl-roadmap-edit.json)을 비교 보기에 제안으로 깔고 항목마다 받아들입니다(24.6). 반영 zip 다시 가져오기와는 다른 명령입니다.',
       disabledReason: roadmap?.file ? null : noRoadmap ?? '로드맵 초안을 읽는 중입니다.',
-      run: () => document.querySelector<HTMLInputElement>('[data-worker-input]')?.click(),
+      run: () => setWorkerFileOpen(true),
     },
     // 편집
     { id: 'edit.undo', group: '편집', label: '되돌리기', keys: 'Mod+Z', disabledReason: past.length ? null : '되돌릴 것이 없습니다.', run: () => void undo() },
@@ -859,11 +849,23 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     { id: 'edge.label', group: '엣지', label: '엣지 고치기(라벨·끝점·손잡이)…', disabledReason: editReason ?? (singleEdge ? null : '엣지를 하나 고르세요.'), run: () => singleEdge && setDialog({ kind: 'edge', draft: { id: singleEdge.id } }) },
     { id: 'edge.reverse', group: '엣지', label: '방향 바꾸기', disabledReason: editReason ?? (singleEdge ? null : '엣지를 하나 고르세요.'), run: () => singleEdge && void runEdit('엣지 방향 바꾸기', (current) => reverseEdge(current, singleEdge.id)) },
     {
+      id: 'edge.shapeEdit',
+      group: '엣지',
+      label: '화살표 모양 고치기',
+      description: '고른 화살표의 방향, 붙는 자리, 꺾이는 자리와 길이, 글자 자리를 속성 패널에서 고칩니다. 캔버스에서는 선 위의 점·막대·글자를 끕니다(16.9).',
+      disabledReason: editReason ?? (singleEdge ? null : '엣지를 하나 고르세요.'),
+      run: () => {
+        setRightTab('props');
+        if (!layout.right) setLayout({ ...layout, right: true });
+        window.setTimeout(() => document.querySelector<HTMLElement>('.ps-edge-shape button[aria-pressed="true"]')?.focus(), 0);
+      },
+    },
+    {
       id: 'edge.shape',
       group: '엣지',
-      label: '화살표 모양 기본값으로',
+      label: '화살표를 자동 모양으로',
       disabledReason: editReason ?? (!singleEdge ? '엣지를 하나 고르세요.' : hasEdgeShape(shapeOf(file?.edges.find((edge) => edge.id === singleEdge.id) ?? {})) ? null : '고친 모양이 없습니다. 이미 자동으로 그립니다.'),
-      run: () => singleEdge && void runEdit('화살표 모양 기본값으로', (current) => setEdgeShape(current, singleEdge.id, {})),
+      run: () => singleEdge && void runEdit('화살표를 자동 모양으로', (current) => setEdgeShape(current, singleEdge.id, {})),
     },
     { id: 'edge.source', group: '엣지', label: '출발 노드로', disabledReason: singleEdge ? null : '엣지를 하나 고르세요.', run: () => singleEdge && pick(singleEdge.from) },
     { id: 'edge.target', group: '엣지', label: '도착 노드로', disabledReason: singleEdge ? null : '엣지를 하나 고르세요.', run: () => singleEdge && pick(singleEdge.to) },
@@ -955,7 +957,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       label: '노드',
       entries: [cmd('node.props'), cmd('node.openInDb'), SEPARATOR, cmd('node.addDecision'), cmd('node.addDeliverable'), SEPARATOR, cmd('node.optional'), cmd('node.up'), cmd('node.down'), SEPARATOR, menuLabel('옮기기(화살표 20px, Shift 100px)'), cmd('node.moveUp'), cmd('node.moveDown'), cmd('node.moveLeft'), cmd('node.moveRight')],
     },
-    { id: 'edge', label: '엣지', entries: [cmd('edge.add'), SEPARATOR, cmd('edge.source'), cmd('edge.target'), SEPARATOR, cmd('edge.label'), cmd('edge.reverse')] },
+    { id: 'edge', label: '엣지', entries: [cmd('edge.add'), SEPARATOR, cmd('edge.source'), cmd('edge.target'), SEPARATOR, cmd('edge.label'), cmd('edge.reverse'), SEPARATOR, cmd('edge.shapeEdit'), cmd('edge.shape')] },
     { id: 'layout', label: '배치', entries: [cmd('tool.autoLayout'), cmd('layout.reset'), cmd('layout.fitPhase')] },
     { id: 'check', label: '검사', entries: [cmd('check.problems'), cmd('check.next'), cmd('check.report')] },
     {
@@ -1131,7 +1133,12 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
             onViewport={setViewport}
             onResize={setSize}
             selection={selection}
-            onSelectionChange={setSelection}
+            onSelectionChange={(next) => {
+              setSelection(next);
+              // 화살표를 누르면 모양을 바로 고칠 수 있게 속성 탭을 보입니다(도움말 탭을 보고 있었어도).
+              const only = next.size === 1 ? [...next][0] : undefined;
+              if (mode === 'edit' && only && view?.edges.some((edge) => edge.id === only)) setRightTab('props');
+            }}
             onActivate={activate}
             onDoubleClick={onCanvasDoubleClick}
             flow={flow}
@@ -1163,6 +1170,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
             compare={mode === 'compare' ? compare : null}
             shapeOfEdge={(id) => shapeOf(file?.edges.find((edge) => edge.id === id) ?? {})}
             onEdgeShape={(id, shape) => runEdit('화살표 모양 고치기', (current) => setEdgeShape(current, id, shape))}
+            shapePreview={shapePreview}
             onRejected={(reason) => onDisabled('캔버스', reason)}
           />
           {layout.bottom ? (
@@ -1181,7 +1189,9 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
                     view={view}
                     siteView={siteView}
                     selection={selection}
-                    onEdit={(label, op, group) => void runEdit(label, op, group)}
+                    onEdit={(label, op, group) => void runEdit(label, op, group).finally(() => setShapePreview(null))}
+                    onShapePreview={(id, shape) => setShapePreview({ id, shape })}
+                    onDelete={deleteTargets}
                     allowed={(from, to) => allowedEdgeTypes(file, from, to, orderOf)}
                     onReorder={(id, direction) => reorderNode(id, direction)}
                     orderOf={orderOf}
@@ -1223,16 +1233,9 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       <p className="sr-only" aria-live="polite">
         {announcement}
       </p>
-      <input
-        data-worker-input=""
-        type="file"
-        accept=".json,application/json"
-        className="sr-only"
-        tabIndex={-1}
-        aria-hidden="true"
-        data-testid="worker-edit-input"
-        onChange={(event) => void openWorkerFile(event.currentTarget)}
-      />
+      {workerFileOpen && roadmap?.file ? (
+        <WorkerFileDialog file={roadmap.file} orderOf={orderOf} current={worker?.value.fileName ?? null} onConfirm={openWorkerEdit} onCancel={() => setWorkerFileOpen(false)} />
+      ) : null}
       <HelpDialog
         editor="roadmap"
         open={help !== null}

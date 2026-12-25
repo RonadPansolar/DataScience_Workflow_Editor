@@ -487,8 +487,8 @@ function ReviewCard({ bundle, state }: { bundle: EditBundle; state: AppState }) 
       <div className="mt-4">
         <FileDrop
           testId="report-drop"
-          label="검사 보고서 넣기"
-          hint="Pull Request 검사의 check-report 산출물(zip)이나 check-report.json을 끌어 놓으세요(정책 11절)."
+          label="검사 보고서 고르기"
+          hint="Pull Request 검사의 check-report 산출물(zip)이나 check-report.json입니다(정책 11절)."
           accept=".json,.zip,application/json,application/zip"
           disabled={busy}
           onFile={(file) => void importCheckReport(bundle.id, file)}
@@ -845,7 +845,7 @@ function ZipCheck() {
         <FileDrop
           testId="bundle-drop"
           label="반영 zip 고르기"
-          hint="또는 여기에 content-….zip이나 roadmap-….zip 파일을 끌어 놓으세요."
+          hint="이름이 content-…나 roadmap-…로 시작하는 zip입니다. 파일은 이 브라우저 안에서만 읽습니다."
           accept=".zip,application/zip"
           disabled={busy}
           onFile={(file) => void inspect(file)}

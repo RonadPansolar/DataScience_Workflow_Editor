@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { readChangeBundle } from '../../src/core/bundle/read.ts';
 import { expectNoAxeViolations, watchPage } from './helpers.ts';
@@ -12,6 +12,12 @@ import { createBundle, loadRoadmapLibrary } from './roadmap-helpers.ts';
 const pkg = JSON.parse(await readFile('package.json', 'utf8')) as { version: string };
 const SAMPLE = 'samples/roadmap/worker-edit.dsl-roadmap-edit.json';
 
+async function openWorkerDialog(page: Page) {
+  await page.getByTestId('roadmap-editor').getByRole('menuitem', { name: '파일' }).click();
+  await page.getByRole('menuitem', { name: /작업자 편집 가져오기/ }).click();
+  await expect(page.getByTestId('worker-file-dialog')).toBeVisible();
+}
+
 test('작업자 편집을 가져와 판단 하나와 갈래를 받아들이면 정본 id의 로드맵 반영 zip이 된다', async ({ page }) => {
   const watcher = await watchPage(page);
   await loadRoadmapLibrary(page);
@@ -20,11 +26,16 @@ test('작업자 편집을 가져와 판단 하나와 갈래를 받아들이면 �
   const editor = page.getByTestId('roadmap-editor');
   await expect(page.getByTestId('roadmap-bundle-status')).toHaveText('묶음: 평가 판단 더하기');
 
-  // 파일 메뉴의 명령이 고르는 숨은 입력란에 파일을 넣습니다(파일 고르기 창은 시험에서 열지 않음).
-  await editor.getByRole('menuitem', { name: '파일' }).click();
-  await expect(page.getByRole('menuitem', { name: /작업자 편집 가져오기/ })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await page.locator('[data-worker-input]').setInputFiles(SAMPLE);
+  // 가져오기 창: 파일을 고르면 무엇이 들었는지 보이고, 확인해야 제안으로 깔립니다.
+  await openWorkerDialog(page);
+  const dialog = page.getByTestId('worker-file-dialog');
+  await expect(dialog.getByRole('button', { name: '파일 고르기' })).toBeFocused();
+  await expect(dialog.getByTestId('dialog-reason')).toHaveText('먼저 파일을 고르세요.');
+  await dialog.locator('input[type=file]').setInputFiles(SAMPLE);
+  await expect(dialog.getByRole('status')).toContainText('내 노드 1 · 내 연결선 3 · 옮긴 자리 1');
+  await expectNoAxeViolations(page);
+  await dialog.getByRole('button', { name: '제안으로 보기' }).click();
+  await expect(dialog).toBeHidden();
 
   // 비교 보기로 바뀌고, 오른쪽 패널의 "작업자 제안"에 항목이 깔림
   const panel = editor.getByRole('region', { name: '오른쪽 패널' });
@@ -90,11 +101,15 @@ test('형식이 맞지 않는 작업자 편집 파일은 받지 않는다', asyn
   await loadRoadmapLibrary(page);
   await page.goto('./#/roadmap');
   const sample = JSON.parse(await readFile(SAMPLE, 'utf8'));
-  await page.locator('[data-worker-input]').setInputFiles({
+  await openWorkerDialog(page);
+  const dialog = page.getByTestId('worker-file-dialog');
+  await dialog.locator('input[type=file]').setInputFiles({
     name: 'bad.dsl-roadmap-edit.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({ ...sample, nodes: [{ ...sample.nodes[0], id: 'dec-not-mine' }] })),
   });
-  await expect(page.getByRole('status').or(page.getByRole('alert')).filter({ hasText: '형식이 맞지 않아 가져오지 않습니다' }).first()).toBeVisible();
+  await expect(dialog.getByRole('alert').filter({ hasText: '형식이 맞지 않아 가져오지 않습니다' })).toBeVisible();
+  await expect(dialog.getByTestId('dialog-reason')).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.getByTestId('roadmap-editor').getByRole('tab', { name: '작업자 제안' })).toHaveCount(0);
 });

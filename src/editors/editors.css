@@ -513,9 +513,16 @@
 .ps-button:hover {
   background: var(--ps-hover);
 }
-.ps-button[aria-disabled='true'] {
+.ps-button[aria-disabled='true'],
+.ps-button:disabled {
   color: var(--ps-dim);
   cursor: not-allowed;
+}
+.ps-button-danger {
+  color: #fca5a5;
+}
+.ps-light .ps-button-danger {
+  color: #b91c1c;
 }
 
 .ps-body {
@@ -3020,12 +3027,19 @@ button.obs-link-row:hover {
   overflow: visible;
   pointer-events: none;
 }
-.rm-proposal-lines line {
+.rm-proposal-line {
+  fill: none;
   stroke: #38bdf8;
   stroke-width: 2;
   stroke-dasharray: 6 4;
 }
+.rm-proposal-arrow {
+  fill: #38bdf8;
+}
 .rm-proposal-lines text {
+  paint-order: stroke;
+  stroke: var(--ps-canvas);
+  stroke-width: 5px;
   fill: #bae6fd;
   font-size: 11px;
   text-anchor: middle;
@@ -3212,6 +3226,67 @@ button.obs-link-row:hover {
 .ps-edge-shape legend {
   padding: 0 4px;
   font-weight: 600;
+}
+.ps-shape-sides {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.ps-shape-sides .ps-button {
+  justify-content: center;
+  gap: 3px;
+  padding: 3px 2px;
+}
+.ps-shape-sides .ps-button[aria-pressed='true'] {
+  border-color: var(--ps-accent);
+  background: color-mix(in oklab, var(--ps-accent) 18%, var(--ps-panel-2));
+  font-weight: 600;
+}
+.ps-shape-group {
+  display: grid;
+  gap: 4px;
+}
+.ps-shape-title {
+  color: var(--ps-muted);
+  font-size: 12px;
+}
+.ps-shape-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px 32px 32px;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.ps-shape-row .ps-button,
+.ps-shape-pair .ps-button {
+  justify-content: center;
+}
+.ps-shape-row .ps-button {
+  padding: 3px 0;
+}
+.ps-shape-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.ps-shape-end {
+  padding-top: 8px;
+  border-top: 1px solid var(--ps-border);
+}
+.ps-shape-slider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 8px;
+}
+.ps-shape-slider input {
+  width: 100%;
+  min-height: 24px;
+  accent-color: var(--ps-accent);
+}
+.ps-shape-slider output {
+  font-size: 12px;
+  text-align: right;
 }
 .node-picker {
   min-width: 0;

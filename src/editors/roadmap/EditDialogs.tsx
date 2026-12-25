@@ -206,8 +206,8 @@ export function EdgeDialog({
           </span>
           <input className="input" value={label} maxLength={40} onChange={(event) => setLabel(event.target.value)} data-testid="edge-label" />
         </label>
-        {sideSelect(fromSide, setFromSide, '출발 손잡이 fromSide')}
-        {sideSelect(toSide, setToSide, '도착 손잡이 toSide')}
+        {sideSelect(fromSide, setFromSide, '출발 방향 fromSide')}
+        {sideSelect(toSide, setToSide, '도착 방향 toSide')}
         {isNew ? (
           <label className="grid gap-1 sm:col-span-2">
             <span>id — 비우면 {suggested || '출발과 도착을 고르면 제안'}(정책안 5.2)</span>
