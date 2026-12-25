@@ -1,0 +1,92 @@
+---
+id: logistic-regression
+title: 로지스틱 회귀
+type: method
+description: 범주에 속할 확률을 변수의 가중합으로 예측합니다
+status: published
+level: intermediate
+role: model
+problem: classification
+target: [binary, multiclass]
+features:
+  native: [continuous, discrete]
+  with_prep:
+    nominal: fam-encoding
+    ordinal: fam-encoding
+requires: [no-missing]
+fit: true
+params:
+  - name: C
+    label: 규제의 약한 정도
+    type: float
+    default: 1.0
+    range: [0, null]
+  - name: class_weight
+    label: 범주의 무게
+    type: enum
+    default: null
+    options: [null, balanced]
+    advice:
+      imbalanced: { value: balanced, reason: 소수 범주의 오차를 더 크게 셉니다 }
+  - name: max_iter
+    label: 최대 반복 수
+    type: int
+    default: 100
+    range: [1, null]
+contexts:
+  explainability-required: prefer
+sources:
+  - title: scikit-learn 문서 — Logistic regression
+    url: https://scikit-learn.org/stable/modules/linear_model.html
+theories: []
+tags: []
+created: 2026-12-25
+---
+
+## 한눈에 보기
+
+<Block id="summary">
+
+변수마다 계수를 곱해 더한 값을 확률로 바꿔 범주를 예측합니다. 계수로 변수의 영향을 설명할 수 있습니다.
+
+</Block>
+
+## 언제 쓰고, 언제 쓰지 말아야 하나
+
+- 근거를 설명해야 할 때 먼저 써 봅니다.
+- 변수와 목표의 관계가 많이 굽어 있으면 다른 방법과 비교합니다.
+
+## 데이터 조건
+
+숫자 변수를 받습니다. 범주형 변수는 인코딩한 뒤 씁니다.
+
+## 주요 파라미터
+
+<Block id="params">
+
+| 파라미터 | 뜻 | 기본값 |
+| --- | --- | --- |
+| `C` | 작을수록 규제가 강함 | 1.0 |
+| `class_weight` | 범주마다 줄 무게 | 없음 |
+| `max_iter` | 최대 반복 수 | 100 |
+
+</Block>
+
+## 결과 해석
+
+<Block id="interpret">
+
+- **설명 의무**: 계수의 부호와 크기로 설명합니다.
+- **미탐 비용이 큼**: 분류 임계값을 낮춰 재현율을 올립니다.
+
+</Block>
+
+## 흔한 실수
+
+- 척도가 다른 변수의 계수 크기를 그대로 견줍니다.
+
+## 코드
+
+```python
+model = LogisticRegression(class_weight="balanced").fit(X_train, y_train)
+```

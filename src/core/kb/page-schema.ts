@@ -17,6 +17,8 @@ export const TYPE_FOLDER: Record<Exclude<PageKind, 'hub'>, string> = {
   error: 'errors',
   term: 'glossary',
   guide: 'guides',
+  method: 'methods',
+  family: 'methods',
 };
 
 export const TYPE_LABEL: Record<PageKind, string> = {
@@ -26,6 +28,8 @@ export const TYPE_LABEL: Record<PageKind, string> = {
   error: '에러 복기',
   term: '용어',
   guide: '튜토리얼',
+  method: '방법',
+  family: '방법군',
   hub: '개요',
 };
 
@@ -102,6 +106,28 @@ const LABEL: Record<string, string> = {
   theory: '이론',
   dataset: '데이터셋',
   duration_min: '걸리는 시간(분)',
+  role: '역할',
+  problem: '문제 유형',
+  target: '목표 변수 종류',
+  features: '받는 변수 유형',
+  requires: '필요한 데이터 조건',
+  ensures: '만드는 데이터 조건',
+  fit: '데이터에서 값을 배움',
+  params: '주요 파라미터',
+  params_note: '파라미터가 적은 까닭',
+  contexts: '맥락별 적합도',
+  impl: '구현',
+  direction: '좋은 방향',
+  range: '값의 범위',
+};
+
+/**
+ * 방법·방법군의 구조 속성(로드맵 편집기 정책안 2.2, 8.3, 8.4). 슬롯·레시피가 이 값에 기대므로 데이터베이스 편집기는
+ * 읽기 전용으로 보이고, 로드맵 편집기의 분류 체계 화면(구축 6-2)이 고칩니다.
+ */
+export const STRUCTURE_FIELDS: Partial<Record<PageKind, readonly string[]>> = {
+  method: ['role', 'problem', 'target', 'features', 'requires', 'ensures', 'fit', 'params', 'params_note', 'contexts', 'impl', 'direction', 'range'],
+  family: ['order'],
 };
 
 const HELP: Record<string, string> = {
@@ -155,7 +181,9 @@ export function propertyFields(kind: PageKind, order: readonly string[] = DEFAUL
             ? '유형은 페이지 폴더가 정합니다.'
             : key === 'former_ids'
               ? '옛 id는 id 바꾸기가 채웁니다.'
-              : undefined;
+              : STRUCTURE_FIELDS[kind]?.includes(key)
+                ? '구조 속성은 로드맵 편집기의 분류 체계 화면에서 고칩니다(다음 판). 지금은 원문 모드에서 고칠 수 있습니다.'
+                : undefined;
     return {
       key,
       type: spec.type,
@@ -175,6 +203,8 @@ export function idProblem(id: string, kind: PageKind, taken: (id: string) => boo
   if (!ID_PATTERN.test(id)) return 'id는 영문 소문자·숫자·하이픈만 쓰고, 하이픈으로 시작하거나 끝나지 않습니다.';
   if (kind === 'term' && !id.startsWith('term-')) return '용어 id는 term-으로 시작합니다.';
   if (kind === 'guide' && !id.startsWith('guide-')) return '튜토리얼 id는 guide-로 시작합니다.';
+  if (kind === 'family' && !id.startsWith('fam-')) return '방법군 id는 fam-으로 시작합니다.';
+  if (kind === 'method' && /^(?:fam|recipe|seq|phase|term|guide)-/.test(id)) return '방법 id는 다른 종류의 접두어(fam-, recipe- 등)로 시작하지 않습니다.';
   if (kind === 'step' && !PHASES.some((phase) => id.startsWith(`${phase}-`))) return `작업 단계 id는 ${PHASES.join('·')}- 가운데 하나로 시작합니다.`;
   if (taken(id)) return `id ${id}는 이미 있습니다. id는 지식 베이스 전체에서 하나뿐입니다.`;
   return null;

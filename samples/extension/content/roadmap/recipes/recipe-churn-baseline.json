@@ -1,0 +1,166 @@
+{
+  "kind": "dsl.recipe",
+  "schemaVersion": 1,
+  "id": "recipe-churn-baseline",
+  "title": "고객 이탈 예측 기본 실험",
+  "basedOn": {
+    "roadmap": "crisp-dm",
+    "roadmapVersion": 3
+  },
+  "guide": "guide-customer-churn-eda",
+  "contexts": [
+    "fn-costly",
+    "imbalanced"
+  ],
+  "dataProfile": {
+    "rows": 500,
+    "target": {
+      "name": "churn",
+      "kind": "binary",
+      "positiveRate": 0.387
+    },
+    "features": {
+      "continuous": 3,
+      "discrete": 1,
+      "nominal": 4
+    },
+    "missingRate": 0.03
+  },
+  "steps": [
+    {
+      "key": "s1",
+      "task": "bu-determine-business-objectives",
+      "choices": {}
+    },
+    {
+      "key": "s2",
+      "task": "bu-assess-situation",
+      "choices": {}
+    },
+    {
+      "key": "s3",
+      "task": "bu-determine-data-mining-goals",
+      "choices": {}
+    },
+    {
+      "key": "s4",
+      "task": "bu-produce-project-plan",
+      "choices": {}
+    },
+    {
+      "key": "s5",
+      "task": "du-collect-initial-data",
+      "choices": {}
+    },
+    {
+      "key": "s6",
+      "task": "du-describe-data",
+      "choices": {}
+    },
+    {
+      "key": "s7",
+      "task": "du-explore-data",
+      "choices": {}
+    },
+    {
+      "key": "s8",
+      "task": "du-verify-data-quality",
+      "choices": {}
+    },
+    {
+      "key": "s9",
+      "task": "dp-select-data",
+      "choices": {}
+    },
+    {
+      "key": "s10",
+      "task": "dp-clean-data",
+      "choices": {}
+    },
+    {
+      "key": "s11",
+      "task": "dp-construct-data",
+      "choices": {}
+    },
+    {
+      "key": "s12",
+      "task": "mo-select-modeling-techniques",
+      "choices": {}
+    },
+    {
+      "key": "s13",
+      "task": "mo-generate-test-design",
+      "choices": {}
+    },
+    {
+      "key": "s14",
+      "task": "mo-build-model",
+      "choices": {
+        "algorithm": {
+          "mode": "variants",
+          "options": [
+            {
+              "method": "logistic-regression",
+              "params": {
+                "C": 1.0,
+                "class_weight": "balanced"
+              }
+            },
+            {
+              "method": "knn-classifier",
+              "params": {
+                "n_neighbors": 15
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "s15",
+      "task": "mo-assess-model",
+      "choices": {}
+    },
+    {
+      "key": "s16",
+      "task": "ev-evaluate-results",
+      "choices": {}
+    },
+    {
+      "key": "s17",
+      "task": "ev-review-process",
+      "choices": {}
+    },
+    {
+      "key": "s18",
+      "task": "ev-determine-next-steps",
+      "choices": {}
+    },
+    {
+      "key": "s19",
+      "task": "de-plan-deployment",
+      "choices": {}
+    },
+    {
+      "key": "s20",
+      "task": "de-plan-monitoring-maintenance",
+      "choices": {}
+    },
+    {
+      "key": "s21",
+      "task": "de-produce-final-report",
+      "choices": {}
+    },
+    {
+      "key": "s22",
+      "task": "de-review-project",
+      "choices": {}
+    }
+  ],
+  "comparison": {
+    "strategy": "full",
+    "seeds": [
+      42
+    ]
+  }
+}

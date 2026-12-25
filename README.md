@@ -119,7 +119,7 @@ data/tips.json   오늘의 토막상식 60개
 vite/            빌드 플러그인(CSP, 토막상식 검사, 부품 라이선스, 도움말)
 tests/           unit/(Vitest), e2e/(Playwright), live/(라이브러리 추적), library/(라이브러리 빌드 시험 준비),
                  helpers/(시험용 라이브러리와 zip 만들기)
-samples/         변환기의 모든 표기 표본과 기대 출력, Obsidian 표기 범위 표본, types/(유형별 표본 7개와 그림),
+samples/         변환기의 모든 표기 표본과 기대 출력, Obsidian 표기 범위 표본, types/(유형별 표본 7개와 그림), extension/(견본 방법 3개와 어휘·템플릿, 라이브러리 시험 자료의 사본),
                  roadmap/(라이브러리 f1d89ff의 crisp-dm.json·CHANGELOG.md, 저장소 검사 조건 표본)
 scripts/         토막상식 검사와 링크 점검, Shiki 언어 목록 만들기(gen-shiki-languages.ts), 공용 부품 받기(dsl-sync.ts)
 vendor/dsl/      라이브러리 공용 부품(@dsl/schema, @dsl/validate, @dsl/roadmap-ui)의 고정 사본. 손으로 고치지 않음(dsl-packages.json)

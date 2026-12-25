@@ -1,0 +1,93 @@
+---
+id: knn-classifier
+title: K-최근접 이웃 분류 (KNN)
+type: method
+description: 가까운 k개 이웃의 다수결로 범주를 예측합니다
+status: published
+level: intermediate
+role: model
+problem: classification
+target: [binary, multiclass]
+features:
+  native: [continuous, discrete]
+  with_prep:
+    nominal: fam-encoding
+    ordinal: fam-encoding
+requires: [no-missing, scaled]
+fit: true
+params:
+  - name: n_neighbors
+    label: 이웃 수 k
+    type: int
+    default: 5
+    range: [1, null]
+    advice:
+      small-data: { value: 3, reason: 표본이 적으면 먼 이웃까지 들어와 경계가 흐려집니다 }
+  - name: weights
+    label: 이웃의 무게
+    type: enum
+    default: uniform
+    options: [uniform, distance]
+  - name: p
+    label: 거리의 거듭제곱
+    type: int
+    default: 2
+    range: [1, null]
+contexts:
+  realtime-inference: caution
+  high-dimensional: avoid
+impl:
+  python: sklearn.neighbors.KNeighborsClassifier
+sources:
+  - title: scikit-learn 문서 — Nearest Neighbors
+    url: https://scikit-learn.org/stable/modules/neighbors.html
+theories: []
+tags: []
+created: 2026-12-25
+---
+
+## 한눈에 보기
+
+<Block id="summary">
+
+새 관측치와 가장 가까운 학습 데이터 k개를 찾아, 그 가운데 가장 많은 범주로 예측합니다. 학습할 때 데이터를 저장해 두기만 하고 계산은 예측할 때 합니다.
+
+</Block>
+
+## 언제 쓰고, 언제 쓰지 말아야 하나
+
+- 변수가 적고 경계가 곧지 않을 때 비교 기준으로 씁니다.
+- 변수가 많거나 예측을 빨리 돌려줘야 하면 피합니다.
+
+## 데이터 조건
+
+연속형과 이산형 변수를 그대로 받습니다. 거리로 계산하므로 척도를 맞추고 결측을 채운 뒤 씁니다.
+
+## 주요 파라미터
+
+<Block id="params">
+
+| 파라미터 | 뜻 | 기본값 |
+| --- | --- | --- |
+| `n_neighbors` | 볼 이웃 수 | 5 |
+| `weights` | 가까운 이웃에 무게를 더 둘지 | `uniform` |
+| `p` | 거리 계산 방식 | 2 |
+
+</Block>
+
+## 결과 해석
+
+<Block id="interpret">
+
+- **미탐 비용이 큼**: 재현율을 먼저 봅니다.
+- **범주 불균형**: 이웃 대부분이 다수 범주가 되기 쉬우므로 정확도만 보지 않습니다.
+
+</Block>
+
+## 흔한 실수
+
+- 척도를 맞추지 않아 단위가 큰 변수가 거리를 정해 버립니다.
+
+## 코드
+
+<NotebookCell src="notebooks/sklearn/knn-classifier.ipynb#knn-fit" />

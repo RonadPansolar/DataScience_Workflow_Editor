@@ -44,3 +44,23 @@ export function changelogEntry(text: string, version: number): string | null {
   const match = new RegExp(`^\\|\\s*${version}\\s*\\|[^|]*\\|\\s*(.*?)\\s*\\|\\s*$`, 'm').exec(text);
   return match ? match[1]!.replace(/\\\|/g, '|') : null;
 }
+
+const EXTENSION_HEADING = '## 어휘·레시피 변경';
+
+/**
+ * CHANGELOG의 두 번째 표 "어휘·레시피 변경"(11.2, 21.2의 8) 맨 아래에 `| 날짜 | 바뀐 점 |`을 더합니다.
+ * 표가 없으면 파일 끝에 제목과 함께 만듭니다.
+ */
+export function appendExtensionRow(text: string, date: string, line: string): string {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.replace(/\s+$/, '').split(/\r?\n/);
+  const row = `| ${date} | ${tableCell(line)} |`;
+  const heading = lines.findIndex((item) => item.trim() === EXTENSION_HEADING);
+  let last = heading < 0 ? -1 : lines.findIndex((item, i) => i > heading && /^\|\s*-+/.test(item));
+  if (last < 0) lines.push(...(heading < 0 ? ['', EXTENSION_HEADING] : []), '', '| 날짜 | 바뀐 점 |', '| --- | --- |', row);
+  else {
+    while (last + 1 < lines.length && lines[last + 1]!.startsWith('|')) last++;
+    lines.splice(last + 1, 0, row);
+  }
+  return `${lines.join(eol)}${eol}`;
+}

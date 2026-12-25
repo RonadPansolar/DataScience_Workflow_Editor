@@ -28,9 +28,16 @@ function fieldsChanged(a: Readonly<Record<string, unknown>>, b: Readonly<Record<
   return [...keys].filter((key) => JSON.stringify(norm(a[key])) !== JSON.stringify(norm(b[key]))).sort();
 }
 
-function changeOf(target: 'node' | 'edge', id: string, kind: string, fields: string[]): RoadmapChange | null {
+/** 슬롯은 제목·설명만 바뀌면 판을 올리지 않습니다(11.1). 그 밖의 필드나 슬롯의 수·차례가 바뀌면 구조가 바뀐 것입니다. */
+function onlySlotText(a: unknown, b: unknown): boolean {
+  const shape = (slots: unknown) =>
+    JSON.stringify(Array.isArray(slots) ? slots.map((slot) => Object.fromEntries(Object.entries(slot as Record<string, unknown>).filter(([key]) => key !== 'title' && key !== 'description').sort(([x], [y]) => (x < y ? -1 : 1)))) : []);
+  return shape(a) === shape(b);
+}
+
+function changeOf(target: 'node' | 'edge', id: string, kind: string, fields: string[], textOnly: readonly string[] = []): RoadmapChange | null {
   if (fields.length === 0) return null;
-  const structural = fields.filter((field) => !TEXT_FIELDS.has(field));
+  const structural = fields.filter((field) => !TEXT_FIELDS.has(field) && !textOnly.includes(field));
   const action: ChangeAction = structural.length === 0 ? 'update' : structural.every((field) => LAYOUT_FIELDS.has(field)) ? (target === 'node' ? 'move' : 'layout') : 'update';
   return { action, target, id, kind, fields, bumps: structural.length > 0 };
 }
@@ -46,7 +53,8 @@ export function roadmapChanges(base: RoadmapFile, file: RoadmapFile): RoadmapCha
     const before = baseNodes.get(node.id);
     if (!before) changes.push({ action: 'add', target: 'node', id: node.id, kind: node.type, fields: [], bumps: true });
     else {
-      const change = changeOf('node', node.id, node.type, fieldsChanged(before, node));
+      const slotText = 'slots' in before && 'slots' in node && onlySlotText(before.slots, node.slots);
+      const change = changeOf('node', node.id, node.type, fieldsChanged(before, node), slotText ? ['slots'] : []);
       if (change) changes.push(change);
     }
   }
@@ -87,6 +95,21 @@ function phaseTitleOf(file: RoadmapFile, base: RoadmapFile, id: string): string 
   return parent?.type === 'phase' ? PHASE_INFO[parent.phase].title : null;
 }
 
+/** 슬롯만 바뀐 작업의 구절: 슬롯은 `{작업}.{슬롯}`으로 적습니다(12.7) */
+function slotPhrases(taskId: string, base: RoadmapFile, file: RoadmapFile): string[] {
+  const slotsOf = (roadmap: RoadmapFile) => {
+    const node = roadmap.nodes.find((item) => item.id === taskId);
+    return new Map((node?.type === 'task' ? (node.slots ?? []) : []).map((slot) => [slot.id, JSON.stringify(slot)]));
+  };
+  const before = slotsOf(base);
+  const now = slotsOf(file);
+  const phrases = [
+    ...[...now].filter(([id, text]) => before.get(id) !== text).map(([id]) => `슬롯 ${taskId}.${id} ${before.has(id) ? '수정' : '추가'}`),
+    ...[...before.keys()].filter((id) => !now.has(id)).map((id) => `슬롯 ${taskId}.${id} 삭제`),
+  ];
+  return phrases.length > 0 ? phrases : [`${taskId} 슬롯 순서 변경`];
+}
+
 /**
  * CHANGELOG 한 줄 초안(11.2): 쉼표로 이은 짧은 구절. 예: "판단 dec-eval-ok 추가, branch 2개 추가, 평가 단계 배치 변경"
  * 노드는 id를 적고, 엣지는 종류별 개수로 줄이고, 배치는 단계별로 모읍니다.
@@ -97,7 +120,8 @@ export function changelogLine(base: RoadmapFile, file: RoadmapFile, changes: rea
   for (const change of changes.filter((item) => item.target === 'node' && item.action !== 'move')) {
     if (change.action === 'update' && change.fields.length === 1 && change.fields[0] === 'optional') {
       parts.push(`${change.id} 선택 작업 ${(file.nodes.find((node) => node.id === change.id) as { optional?: boolean } | undefined)?.optional ? '표시' : '해제'}`);
-    } else parts.push(`${KIND_LABEL[change.kind] ?? change.kind} ${change.id} ${verb[change.action]}`);
+    } else if (change.action === 'update' && change.fields.length === 1 && change.fields[0] === 'slots') parts.push(...slotPhrases(change.id, base, file));
+    else parts.push(`${KIND_LABEL[change.kind] ?? change.kind} ${change.id} ${verb[change.action]}`);
   }
   const edgeCounts = new Map<string, number>();
   for (const change of changes.filter((item) => item.target === 'edge')) {

@@ -2847,13 +2847,20 @@ button.obs-link-row:hover {
   --phase-ev-tint: #fff1f2;
   --phase-de: #047857;
   --phase-de-tint: #ecfdf5;
+  /* 글자용 단계 색: 라이브러리 app/global.css의 밝은 화면 값과 같음 */
+  --phase-bu-ink: #0369a1;
+  --phase-du-ink: #0f766e;
+  --phase-dp-ink: #a04607;
+  --phase-mo-ink: #6d28d9;
+  --phase-ev-ink: #be123c;
+  --phase-de-ink: #047857;
 }
-.ps-root [data-phase='bu'] { --phase: var(--phase-bu); --phase-tint: var(--phase-bu-tint); }
-.ps-root [data-phase='du'] { --phase: var(--phase-du); --phase-tint: var(--phase-du-tint); }
-.ps-root [data-phase='dp'] { --phase: var(--phase-dp); --phase-tint: var(--phase-dp-tint); }
-.ps-root [data-phase='mo'] { --phase: var(--phase-mo); --phase-tint: var(--phase-mo-tint); }
-.ps-root [data-phase='ev'] { --phase: var(--phase-ev); --phase-tint: var(--phase-ev-tint); }
-.ps-root [data-phase='de'] { --phase: var(--phase-de); --phase-tint: var(--phase-de-tint); }
+.ps-root [data-phase='bu'] { --phase: var(--phase-bu); --phase-tint: var(--phase-bu-tint); --phase-ink: var(--phase-bu-ink, var(--phase-bu)); }
+.ps-root [data-phase='du'] { --phase: var(--phase-du); --phase-tint: var(--phase-du-tint); --phase-ink: var(--phase-du-ink, var(--phase-du)); }
+.ps-root [data-phase='dp'] { --phase: var(--phase-dp); --phase-tint: var(--phase-dp-tint); --phase-ink: var(--phase-dp-ink, var(--phase-dp)); }
+.ps-root [data-phase='mo'] { --phase: var(--phase-mo); --phase-tint: var(--phase-mo-tint); --phase-ink: var(--phase-mo-ink, var(--phase-mo)); }
+.ps-root [data-phase='ev'] { --phase: var(--phase-ev); --phase-tint: var(--phase-ev-tint); --phase-ink: var(--phase-ev-ink, var(--phase-ev)); }
+.ps-root [data-phase='de'] { --phase: var(--phase-de); --phase-tint: var(--phase-de-tint); --phase-ink: var(--phase-de-ink, var(--phase-de)); }
 
 .rm-flow-wrap {
   position: absolute;
@@ -2922,10 +2929,6 @@ button.obs-link-row:hover {
 .roadmap-flow .react-flow__node.selected .rm-edit-handle::after,
 .roadmap-flow .react-flow__node:focus-visible .rm-edit-handle::after {
   opacity: 1;
-}
-/* 작성 중(초안) 작업: 공용 부품의 흐림 60%는 글자 대비가 3.4:1이라 읽을 수 있을 만큼만 흐리게(WCAG 1.4.3). "작성 중" 글자는 그대로 */
-.roadmap-flow .react-flow__node-task > .opacity-60 {
-  opacity: 0.85;
 }
 /* 화살표 모양 손잡이(공용 부품 @dsl/roadmap-ui/edge-editor)의 색 */
 .roadmap-flow {

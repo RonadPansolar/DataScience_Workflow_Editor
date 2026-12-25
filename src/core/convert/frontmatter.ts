@@ -4,7 +4,7 @@ import { Reporter } from './types.ts';
 
 // 속성(P 규칙, 정책 4.2)과 속성 태그(T-1~T-4). 값의 형식은 라이브러리 lib/kb-schema.ts를 따릅니다.
 
-export type FieldType = 'string' | 'id' | 'enum' | 'int' | 'bool' | 'date' | 'list' | 'idlist' | 'sources';
+export type FieldType = 'string' | 'id' | 'enum' | 'int' | 'bool' | 'date' | 'list' | 'idlist' | 'sources' | 'data';
 
 export interface FieldSpec {
   readonly type: FieldType;
@@ -54,6 +54,26 @@ const BY_KIND: Record<Exclude<PageKind, 'hub'>, Record<string, FieldSpec>> = {
     code: { type: 'idlist' },
   },
   term: { term_en: { type: 'string', required: true }, abbreviation: { type: 'string' }, theory: { type: 'id' } },
+  // 구조 속성(로드맵 편집기 정책안 8.3)의 모양은 @dsl/schema/extension이 정하고, 값은 규칙 M-2·M-6·M-7이 봅니다.
+  // data는 묶음과 목록이 든 값으로, 뜻을 바꾸지 않고 템플릿과 같은 모양으로만 씁니다.
+  method: {
+    role: { type: 'string', required: true },
+    problem: { type: 'string' },
+    target: { type: 'data' },
+    features: { type: 'data' },
+    requires: { type: 'data' },
+    ensures: { type: 'data' },
+    fit: { type: 'bool' },
+    params: { type: 'data' },
+    params_note: { type: 'string' },
+    contexts: { type: 'data' },
+    impl: { type: 'data' },
+    direction: { type: 'string' },
+    range: { type: 'data' },
+    theories: { type: 'idlist' },
+    sources: { type: 'sources' },
+  },
+  family: { order: { type: 'int', required: true }, theory: { type: 'id' } },
   guide: { dataset: { type: 'string', required: true }, duration_min: { type: 'int', required: true }, steps: { type: 'idlist' } },
 };
 
@@ -80,6 +100,8 @@ export const DEFAULT_TEMPLATE_ORDER: Record<PageKind, readonly string[]> = {
   error: ['id', 'title', 'type', 'description', 'status', 'level', 'library', 'error_type', 'error_message', 'environment', 'occurred', 'resolved', 'steps', 'code', 'tags', 'aliases', 'created'],
   term: ['id', 'title', 'type', 'description', 'status', 'term_en', 'theory', 'tags', 'aliases', 'created'],
   guide: ['id', 'title', 'type', 'description', 'status', 'level', 'dataset', 'duration_min', 'steps', 'tags', 'aliases', 'created'],
+  method: ['id', 'title', 'type', 'description', 'status', 'level', 'role', 'problem', 'target', 'features', 'requires', 'fit', 'params', 'contexts', 'theories', 'sources', 'tags', 'aliases', 'created'],
+  family: ['id', 'title', 'type', 'description', 'status', 'order', 'tags', 'aliases', 'created'],
   hub: ['id', 'type', 'phase', 'title', 'description', 'status', 'aliases'],
 };
 
@@ -252,7 +274,8 @@ export function convertFrontMatter(raw: string | null, ctx: ConvertContext, repo
   for (const [key, spec] of Object.entries(specs)) {
     if (spec.required && !(key in out) && !(key in data)) report.error('P-12', `필수 속성 ${key}가 없습니다.`, line);
   }
-  if (ctx.kind !== 'hub' && typeof out.id === 'string' && out.id !== ctx.fileId) {
+  // 방법군은 파일 이름이 index라 id를 파일 이름과 견주지 않습니다(M-1이 fam- 모양을 봄).
+  if (ctx.kind !== 'hub' && ctx.kind !== 'family' && typeof out.id === 'string' && out.id !== ctx.fileId) {
     report.error('P-13', `id(${out.id})가 파일 이름(${ctx.fileId})과 다릅니다.`, line, ['id를 파일 이름으로']);
   }
   if (typeof out.type === 'string' && out.type !== ctx.kind) {
@@ -369,10 +392,49 @@ function normalizeValue(
     }
     case 'sources':
       return toList(value);
+    case 'data':
+      return value;
   }
 }
 
+/** 한 줄 모양({ a: 1 }, [a, b]) 안의 값. 쉼표와 괄호가 든 글자도 따옴표로 감쌉니다. */
+function flow(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(flow).join(', ')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>);
+    return entries.length === 0 ? '{}' : `{ ${entries.map(([k, v]) => `${yamlString(k)}: ${flow(v)}`).join(', ')} }`;
+  }
+  if (value === null || value === undefined) return 'null';
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  const text = String(value);
+  return /[,[\]{}]/.test(text) ? `'${text.replace(/'/g, "''")}'` : yamlString(text);
+}
+
+/**
+ * 묶음과 목록이 든 값(type: data)을 templates/method.mdx의 모양으로 씁니다. 값만 든 목록은 한 줄([a, b]),
+ * 묶음의 목록(params)은 항목마다 여러 줄, 셋째 층부터의 묶음(advice의 값)은 한 줄({ value: 3, reason: … })입니다.
+ */
+function renderData(key: string, value: unknown, indent: string, depth: number): string[] {
+  const name = `${indent}${yamlString(key)}:`;
+  const isMap = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+  if (isMap(value) && Object.keys(value).length > 0 && depth < 2) {
+    return [name, ...Object.entries(value).flatMap(([k, v]) => renderData(k, v, `${indent}  `, depth + 1))];
+  }
+  if (Array.isArray(value) && value.length > 0 && value.every((item) => isMap(item) && Object.keys(item).length > 0)) {
+    const lines = [name];
+    for (const item of value as Record<string, unknown>[]) {
+      const inner = Object.entries(item).flatMap(([k, v]) => renderData(k, v, `${indent}    `, depth + 1));
+      inner[0] = `${indent}  - ${inner[0]!.trimStart()}`;
+      lines.push(...inner);
+    }
+    return lines;
+  }
+  if (value === null || typeof value === 'object') return [`${name} ${flow(value)}`];
+  return [`${name} ${scalar(value, false)}`];
+}
+
 function renderField(key: string, value: unknown, spec: FieldSpec): string[] {
+  if (spec.type === 'data') return renderData(key, value, '', 0);
   if (Array.isArray(value)) {
     if (value.length === 0) return [`${key}: []`];
     const lines = [`${key}:`];

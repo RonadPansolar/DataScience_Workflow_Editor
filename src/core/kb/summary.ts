@@ -26,9 +26,11 @@ export interface CollectionDef {
   readonly sitePath: string;
   /** 사이트의 컬렉션 목록이 작성 중 페이지도 보이는지(steps/index.mdx의 includeDrafts) */
   readonly listsDrafts: boolean;
+  /** 페이지가 하나도 없으면 목록에서 뺌 */
+  readonly optional?: boolean;
 }
 
-/** 지식 베이스 첫 화면(content/kb/index.mdx)의 컬렉션 6개 */
+/** 지식 베이스 첫 화면(content/kb/index.mdx)의 컬렉션 6개와, 방법 카탈로그(페이지가 있을 때만 보임) */
 export const COLLECTIONS: readonly CollectionDef[] = [
   { type: 'step', title: '작업 단계', sitePath: 'kb/steps/', listsDrafts: true },
   { type: 'theory', title: '이론', sitePath: 'kb/theory/', listsDrafts: false },
@@ -36,6 +38,8 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { type: 'error', title: '에러 복기', sitePath: 'kb/errors/', listsDrafts: false },
   { type: 'term', title: '용어집', sitePath: 'kb/glossary/', listsDrafts: false },
   { type: 'guide', title: '튜토리얼', sitePath: 'kb/guides/', listsDrafts: false },
+  { type: 'method', title: '방법', sitePath: 'kb/methods/', listsDrafts: false, optional: true },
+  { type: 'family', title: '방법군', sitePath: 'kb/methods/', listsDrafts: false, optional: true },
 ];
 
 /** 관계 속성(라이브러리 lib/kb-schema.ts): 페이지 유형마다 다른 페이지를 가리키는 칸 */
@@ -142,7 +146,7 @@ export function summarizeKb(kb: KbIndex): KbSummary {
     for (const page of members) byStatus[statusOf(page)] += 1;
     const listed = members.filter((page) => page.status !== 'deprecated' && (def.listsDrafts || isPublic(page))).length;
     return { ...def, total: members.length, byStatus, listed, pages: members };
-  });
+  }).filter((item) => !item.optional || item.total > 0);
 
   const steps = body.filter((page) => page.type === 'step' && page.status !== 'deprecated');
   const phases = PHASES.map((phase): PhaseSummary => {

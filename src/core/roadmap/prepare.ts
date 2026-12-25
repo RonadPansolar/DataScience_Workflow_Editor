@@ -2,7 +2,8 @@ import type { CheckItem } from '../bundle/manifest.ts';
 import type { KbIndex } from '../kb/kb-index.ts';
 import type { Draft } from '../edit/types.ts';
 import { changelogLine, decideVersion, roadmapCommitMessage, type RoadmapChange } from './changes.ts';
-import { appendChangelogRow, CHANGELOG_PATH, changelogEntry } from './files.ts';
+import { acceptsExtension, extensionChangeLine, isExtensionPath, recipeForVersion, type ExtensionInput } from './extension.ts';
+import { appendChangelogRow, appendExtensionRow, CHANGELOG_PATH, changelogEntry } from './files.ts';
 import { checkRoadmapRules, formatIssue, type OpenRoadmapPullRequest, type RoadmapIssue } from './rules.ts';
 import { PHASE_INFO, ROADMAP_PATH, roadmapSchema, type RoadmapFile } from './schema.ts';
 import { writeRoadmap } from './write.ts';
@@ -36,6 +37,10 @@ export interface RoadmapPrepareInput {
   readonly converter: string | null;
   /** H-4 확인 결과. undefined면 확인하지 않음(검토용 zip), null이면 확인하지 못함 */
   readonly openPullRequests?: readonly OpenRoadmapPullRequest[] | null;
+  /** 어휘·레시피와 main의 지식 베이스(확장 규칙, H-5) */
+  readonly extension?: ExtensionInput;
+  /** 기준 원본 묶음 파일의 SHA-256(판이 올라 레시피를 함께 고칠 때 초안의 기준) */
+  readonly baseSha256?: (path: string) => string | null;
 }
 
 export interface RoadmapPrepared {
@@ -48,6 +53,8 @@ export interface RoadmapPrepared {
   readonly to: number;
   /** CHANGELOG 판 표에 더한 줄의 바뀐 점. 판이 그대로면 null */
   readonly changelog: string | null;
+  /** CHANGELOG "어휘·레시피 변경" 표에 더한 줄. 바뀐 것이 없으면 null */
+  readonly extensionChangelog: string | null;
   /** 자동으로 만든 한 줄 초안(관리자가 고치기 전) */
   readonly suggestedChangelog: string;
   readonly commit: string;
@@ -61,9 +68,10 @@ export interface RoadmapPrepared {
 
 const ACTION_WORD = { add: '추가', remove: '삭제', update: '수정', move: '배치', layout: '손잡이' } as const;
 
-function pullRequestLines(input: { from: number; to: number; changelog: string | null; changes: readonly RoadmapChange[]; issues: readonly RoadmapIssue[]; reordered: readonly string[] }): string[] {
+function pullRequestLines(input: { from: number; to: number; changelog: string | null; extensionChangelog: string | null; changes: readonly RoadmapChange[]; issues: readonly RoadmapIssue[]; reordered: readonly string[] }): string[] {
   const lines = [`- 로드맵 판: v${input.from}${input.to !== input.from ? ` → v${input.to}` : '(그대로)'}`];
   if (input.changelog) lines.push(`- CHANGELOG: ${input.changelog}`);
+  if (input.extensionChangelog) lines.push(`- 어휘·레시피: ${input.extensionChangelog}`);
   if (input.reordered.length > 0) lines.push(`- 작업 순서를 바꾼 단계: ${input.reordered.join(', ')}(작업 단계 페이지의 order)`);
   if (input.changes.length > 0) {
     lines.push('', '바뀐 노드·엣지', '');
@@ -90,7 +98,8 @@ function parseRoadmap(text: string): { raw: unknown; file: RoadmapFile | null } 
   return { raw, file: parsed.success ? parsed.data : null };
 }
 
-function issueItem(issue: RoadmapIssue): CheckItem {
+/** 문제 한 건 → 반영 zip의 검사 목록 한 줄 */
+export function issueItem(issue: RoadmapIssue): CheckItem {
   return { level: issue.level, rule: issue.rule, path: issue.file ?? ROADMAP_PATH, line: null, message: formatIssue(issue).slice(0, 2000) };
 }
 
@@ -106,11 +115,12 @@ function reorderedPhases(drafts: readonly Draft[], kb: KbIndex): string[] {
   return [...phases].sort();
 }
 
-function changeReport(input: { from: number; to: number; changelog: string | null; changes: readonly RoadmapChange[]; issues: readonly RoadmapIssue[]; reordered: readonly string[] }): string {
+function changeReport(input: { from: number; to: number; changelog: string | null; extensionChangelog: string | null; changes: readonly RoadmapChange[]; issues: readonly RoadmapIssue[]; reordered: readonly string[] }): string {
   const lines = ['# 로드맵 변경 보고서(편집기, 근사)', ''];
   lines.push('> 편집기가 브라우저에서 만든 근사 보고서입니다. 기준은 Pull Request 댓글의 저장소 변경 보고서입니다(로드맵 편집기 정책안 21.4).', '');
   lines.push(`- 판: v${input.from}${input.to !== input.from ? ` → v${input.to}` : '(그대로)'}`);
   if (input.changelog) lines.push(`- CHANGELOG: ${input.changelog}`);
+  if (input.extensionChangelog) lines.push(`- 어휘·레시피: ${input.extensionChangelog}`);
   if (input.reordered.length > 0) lines.push(`- 작업 순서를 바꾼 단계: ${input.reordered.map((phase) => PHASE_INFO[phase as keyof typeof PHASE_INFO]?.title ?? phase).join(', ')}`);
   lines.push('');
   if (input.changes.length > 0) {
@@ -142,12 +152,12 @@ export function prepareRoadmapExport(input: RoadmapPrepareInput): RoadmapPrepare
   const current = roadmapDraft ? parseRoadmap(roadmapDraft.source) : base;
   const baseFile = base.file;
   if (!current.file || !baseFile) {
-    const checked = checkRoadmapRules({ raw: current.raw, base: baseFile, kb: input.kb });
+    const checked = checkRoadmapRules({ raw: current.raw, base: baseFile, kb: input.kb, ...(input.extension ? { extension: input.extension } : {}) });
     const issues = checked.issues.length > 0 ? checked.issues : [{ rule: 'N-1', level: 'error' as const, target: null, message: 'crisp-dm.json을 JSON으로 읽지 못했습니다', fix: '그 필드로 이동' }];
     const commit = roadmapCommitMessage({ version: null, changes: [], reordered, summary: input.summary, roadmapEditor: ROADMAP_EDITOR_VERSION, converter: input.converter });
-    return { drafts: input.drafts, issues, items: issues.map(issueItem), changes: [], from: baseFile?.version ?? 1, to: baseFile?.version ?? 1, changelog: null, suggestedChangelog: '', commit, reordered, changeReport: '', pullRequestLines: [] };
+    return { drafts: input.drafts, issues, items: issues.map(issueItem), changes: [], from: baseFile?.version ?? 1, to: baseFile?.version ?? 1, changelog: null, extensionChangelog: null, suggestedChangelog: '', commit, reordered, changeReport: '', pullRequestLines: [] };
   }
-  const editing = checkRoadmapRules({ raw: current.raw, base: baseFile, kb: input.kb });
+  const editing = checkRoadmapRules({ raw: current.raw, base: baseFile, kb: input.kb, ...(input.extension ? { extension: input.extension } : {}) });
   const changes = editing.changes;
   const from = baseFile.version;
   const to = decideVersion(baseFile, changes);
@@ -163,28 +173,37 @@ export function prepareRoadmapExport(input: RoadmapPrepareInput): RoadmapPrepare
     const prepared = { ...current.file, version: to };
     replace(ROADMAP_PATH, writeRoadmap(prepared, current.file));
   }
-  if (to !== from && input.baseChangelog !== null) {
-    changelog = ((changelogDraft ? changelogEntry(changelogDraft.source, to) : null) || suggested || '로드맵 변경').slice(0, 400);
-    changelogText = appendChangelogRow(input.baseChangelog, to, input.today, changelog);
-    if (changelogText !== null) {
-      if (changelogDraft) replace(CHANGELOG_PATH, changelogText);
-      else {
-        const now = new Date().toISOString();
-        drafts.push({
-          key: `${input.drafts[0]!.bundleId}|${CHANGELOG_PATH}`,
-          bundleId: input.drafts[0]!.bundleId,
-          path: CHANGELOG_PATH,
-          source: changelogText,
-          baseSha256: input.baseChangelogSha256,
-          isNew: input.baseChangelogSha256 === null,
-          updatedAt: now,
-          kind: 'text',
-        });
-      }
+  const upsert = (path: string, source: string, baseSha256: string | null) => {
+    if (drafts.some((draft) => draft.path === path)) {
+      replace(path, source);
+      return;
     }
-  } else if (changelogDraft && input.baseChangelog !== null) {
-    // 판이 그대로면 CHANGELOG는 바꾸지 않습니다(11.2).
-    replace(CHANGELOG_PATH, input.baseChangelog);
+    const bundleId = input.drafts[0]!.bundleId;
+    drafts.push({ key: `${bundleId}|${path}`, bundleId, path, source, baseSha256, isNew: baseSha256 === null, updatedAt: new Date().toISOString(), kind: 'text' });
+  };
+  // 판이 오르면 레시피를 새 판으로 다시 검사하고, basedOn.roadmapVersion을 새 판으로 고칩니다(10.1, Q-9).
+  let extension = input.extension;
+  if (extension && to !== from) {
+    const recipes = extension.head.recipes.map((recipe) => {
+      const text = recipeForVersion(recipe.text, from, to);
+      if (text === null) return recipe;
+      upsert(recipe.path, text, input.baseSha256?.(recipe.path) ?? null);
+      return { path: recipe.path, text };
+    });
+    extension = { ...extension, head: { ...extension.head, recipes } };
+  }
+  // CHANGELOG(11.2): 판 표의 줄과 "어휘·레시피 변경" 표의 줄. 판만 맞춘 레시피는 적지 않습니다.
+  const extensionLine = input.extension && acceptsExtension(input.extension.base, input.extension.baseKb) ? extensionChangeLine(input.extension.base, input.extension.head) : '';
+  const extensionChangelog = extensionLine ? extensionLine.slice(0, 400) : null;
+  if (input.baseChangelog !== null) {
+    if (to !== from) {
+      changelog = ((changelogDraft ? changelogEntry(changelogDraft.source, to) : null) || suggested || '로드맵 변경').slice(0, 400);
+      changelogText = appendChangelogRow(input.baseChangelog, to, input.today, changelog);
+    }
+    if (extensionChangelog && changelogText !== null) changelogText = appendExtensionRow(changelogText, input.today, extensionChangelog);
+    if (changelogText !== null && changelogText !== input.baseChangelog) upsert(CHANGELOG_PATH, changelogText, input.baseChangelogSha256);
+    // 판이 그대로이고 어휘·레시피도 그대로면 CHANGELOG는 바꾸지 않습니다(11.2).
+    else if (changelogDraft && changelogText === input.baseChangelog) replace(CHANGELOG_PATH, input.baseChangelog);
   }
   const checked = checkRoadmapRules({
     raw: roadmapDraft ? JSON.parse(drafts.find((draft) => draft.path === ROADMAP_PATH)!.source) : base.raw,
@@ -192,6 +211,7 @@ export function prepareRoadmapExport(input: RoadmapPrepareInput): RoadmapPrepare
     kb: input.kb,
     prepared: true,
     changelog: to !== from ? changelogText : null,
+    ...(extension ? { extension } : {}),
     ...(input.openPullRequests !== undefined ? { openPullRequests: input.openPullRequests } : {}),
   });
   const commit = roadmapCommitMessage({
@@ -201,6 +221,7 @@ export function prepareRoadmapExport(input: RoadmapPrepareInput): RoadmapPrepare
     summary: input.summary,
     roadmapEditor: ROADMAP_EDITOR_VERSION,
     converter: input.converter,
+    otherFiles: input.drafts.filter((draft) => isExtensionPath(draft.path)).map((draft) => draft.path.split('/').pop()!),
   });
   return {
     drafts,
@@ -210,10 +231,11 @@ export function prepareRoadmapExport(input: RoadmapPrepareInput): RoadmapPrepare
     from,
     to,
     changelog,
+    extensionChangelog,
     suggestedChangelog: suggested,
     commit,
     reordered,
-    changeReport: changeReport({ from, to, changelog, changes, issues: checked.issues, reordered }),
-    pullRequestLines: pullRequestLines({ from, to, changelog, changes, issues: checked.issues, reordered }),
+    changeReport: changeReport({ from, to, changelog, extensionChangelog, changes, issues: checked.issues, reordered }),
+    pullRequestLines: pullRequestLines({ from, to, changelog, extensionChangelog, changes, issues: checked.issues, reordered }),
   };
 }

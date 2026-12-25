@@ -11,20 +11,27 @@
 // 라이브러리 사이트의 작업자 모드가 내보낸 파일을 지금 로드맵에 다시 얹고, 노드·연결선 제안을 모두 제안한 정본 id로 받아들입니다
 // (자리 제안과 숨김은 받아들이지 않음).
 //
-//   node tests/library/build-roadmap-sample.ts --repo <라이브러리 복제본> [--zip <반영 zip을 남길 경로>] [--worker <파일>]
+//   node tests/library/build-roadmap-sample.ts --repo <라이브러리 복제본> [--zip <반영 zip을 남길 경로>] [--worker <파일> | --extension]
+//
+// --extension을 주면 1 대신 로드맵 확장 표본(samples/extension: 방법군 5개, 견본 방법 3개, 슬롯 1개, 레시피 1개)을
+// 담습니다(정책안 7~10절, 구축 6-2). 라이브러리 복제본이 확장 스키마를 받아야 합니다(H-5). 편집기는 노트북을 아직
+// 고치지 않으므로(7단계) samples/extension/notebooks/를 복제본에 먼저 커밋해 둡니다. 시험 자료이고 라이브러리에는 넣지 않습니다.
 //
 // 끝 코드: 0 준비됨, 1 사용법 오류, 2 검사를 통과하지 못함, 3 적용 도구가 멈춤
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import pkg from '../../package.json' with { type: 'json' };
 import { decodeUtf8 } from '../../src/core/bytes.ts';
-import { buildConvertLibrary } from '../../src/core/convert/context.ts';
+import { buildConvertLibrary, fileIdOf } from '../../src/core/convert/context.ts';
+import { reversePage } from '../../src/core/convert/reverse.ts';
+import { CONVERTER_VERSION } from '../../src/core/convert/types.ts';
 import { exportBundle, planBundle } from '../../src/core/edit/export.ts';
 import { buildOverlay } from '../../src/core/edit/overlay.ts';
 import type { Draft, EditBundle } from '../../src/core/edit/types.ts';
 import { loadLibraryData } from '../../src/core/library/load.ts';
 import { addDecision, addEdge, reorderTasks } from '../../src/core/roadmap/edit.ts';
+import { overlayExtensionFiles, readExtensionFiles, writeRecipe } from '../../src/core/roadmap/extension.ts';
 import { CHANGELOG_PATH, setOrderLine } from '../../src/core/roadmap/files.ts';
 import { prepareRoadmapExport, ROADMAP_EDITOR_VERSION } from '../../src/core/roadmap/prepare.ts';
 import { ROADMAP_PATH, roadmapSchema } from '../../src/core/roadmap/schema.ts';
@@ -36,14 +43,14 @@ import { ApplyError, applyBundle } from '../../tools/apply-bundle/apply.ts';
 const REPO = { owner: 'RonadPansolar', name: 'DataScience_Workflow_Library' };
 const BUNDLE_ID = 'bnd-01M9SAMP1E5W8B9G3K7R2Q4D6R';
 
-function parseArgs(argv: readonly string[]): { repo: string; zip: string | null; worker: string | null } {
+function parseArgs(argv: readonly string[]): { repo: string; zip: string | null; worker: string | null; extension: boolean } {
   const at = (flag: string) => {
     const i = argv.indexOf(flag);
     return i >= 0 ? (argv[i + 1] ?? null) : null;
   };
   const repo = at('--repo');
   if (!repo) throw new Error('사용법: node tests/library/build-roadmap-sample.ts --repo <라이브러리 복제본> [--zip <경로>]');
-  return { repo: resolve(repo), zip: at('--zip'), worker: at('--worker') };
+  return { repo: resolve(repo), zip: at('--zip'), worker: at('--worker'), extension: argv.includes('--extension') };
 }
 
 async function main(): Promise<number> {
@@ -76,7 +83,29 @@ async function main(): Promise<number> {
   const orderOf = (id: string) => data.kb.byId.get(id)?.order ?? null;
   let file = base;
   let reorder: ReturnType<typeof reorderTasks> = { orders: new Map(), rewired: null };
-  if (args.worker) {
+  const extra: { path: string; source: string; kind: 'page' | 'text' }[] = [];
+  if (args.extension) {
+    // 1''. 확장 표본: 페이지는 편집 원문으로 바꿔 페이지 초안으로(변환기를 거침), 나머지는 글 초안으로 둡니다.
+    const dir = resolve(import.meta.dirname, '../../samples/extension');
+    const slots = JSON.parse(readFileSync(join(dir, 'slots.json'), 'utf8')) as Record<string, unknown[]>;
+    file = roadmapSchema.parse({ ...base, nodes: base.nodes.map((node) => (slots[node.id] ? { ...node, slots: slots[node.id] } : node)) });
+    for (const name of readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort()) {
+      const path = name.replaceAll('\\', '/');
+      if (!/^content\/.+\.(?:mdx|json)$/.test(path)) continue;
+      const source = readFileSync(join(dir, name), 'utf8');
+      if (path.endsWith('.mdx')) extra.push({ path, kind: 'page', source: reversePage(source, { fileId: fileIdOf(path), index: library.index }).source });
+      else if (path.includes('/recipes/')) {
+        const recipe = JSON.parse(source) as { basedOn: object };
+        extra.push({ path, kind: 'text', source: writeRecipe({ ...recipe, basedOn: { ...recipe.basedOn, roadmapVersion: base.version } }) });
+      } else extra.push({ path, kind: 'text', source });
+    }
+    const meta = JSON.parse(text('content/kb/meta.json')) as { pages?: string[] };
+    if (meta.pages && !meta.pages.includes('methods')) extra.push({ path: 'content/kb/meta.json', kind: 'text', source: `${JSON.stringify({ ...meta, pages: [...meta.pages, 'methods'] }, null, 2)}\n` });
+    console.log(`  확장 표본: 슬롯 ${Object.values(slots).flat().length}개, 파일 ${extra.length}개`);
+  }
+  if (args.extension) {
+    // 위에서 만듦
+  } else if (args.worker) {
     // 1'. 작업자 편집 가져오기(24.6): 판단 노드 하나와 그 갈래·진행을 정본 id로 받아들임(24.9의 6)
     const read = readWorkerEdit(readFileSync(args.worker, 'utf8'), args.worker, base, orderOf);
     if (!read.ok) {
@@ -114,7 +143,14 @@ async function main(): Promise<number> {
     drafts.push({ key: `${BUNDLE_ID}|${path}`, bundleId: BUNDLE_ID, path, source: setOrderLine(text(path), order)!, baseSha256: shaByPath.get(path)!, isNew: false, updatedAt: stamp, kind: 'text' });
   }
 
+  for (const item of extra) {
+    const sha = shaByPath.get(item.path) ?? null;
+    drafts.push({ key: `${BUNDLE_ID}|${item.path}`, bundleId: BUNDLE_ID, path: item.path, source: item.source, baseSha256: sha, isNew: sha === null, updatedAt: stamp, kind: item.kind });
+  }
+
   // 2. 판·CHANGELOG와 내보내기 전 검사
+  const readText = (path: string) => (read(path) ? text(path) : null);
+  const main = readExtensionFiles(paths, readText);
   const overlay = buildOverlay({ base: { kb: data.kb, library, paths }, drafts, assets: [], today });
   const prepared = prepareRoadmapExport({
     drafts,
@@ -123,9 +159,11 @@ async function main(): Promise<number> {
     baseChangelogSha256: shaByPath.get(CHANGELOG_PATH) ?? null,
     kb: overlay.kb,
     today,
-    summary: args.worker ? 'worker-import-sample' : 'roadmap-build-sample',
-    converter: null,
+    summary: args.extension ? 'extension-sample' : args.worker ? 'worker-import-sample' : 'roadmap-build-sample',
+    converter: args.extension ? CONVERTER_VERSION : null,
     openPullRequests: [],
+    extension: { base: main, baseKb: data.kb, head: overlayExtensionFiles(main, drafts.map((draft) => ({ path: draft.path, source: draft.source, deleted: false }))) },
+    baseSha256: (path) => shaByPath.get(path) ?? null,
   });
   const plan = await planBundle({ drafts: prepared.drafts, assets: [], source: loaded.bundle, read, library: overlay.library, today });
   const items = [...prepared.items, ...plan.checks.items];
@@ -138,8 +176,8 @@ async function main(): Promise<number> {
   }
   const bundle: EditBundle = {
     id: BUNDLE_ID,
-    name: args.worker ? '작업자 편집 가져오기 표본' : '로드맵 빌드 시험 표본',
-    summary: args.worker ? 'worker-import-sample' : 'roadmap-build-sample',
+    name: args.extension ? '로드맵 확장 표본' : args.worker ? '작업자 편집 가져오기 표본' : '로드맵 빌드 시험 표본',
+    summary: args.extension ? 'extension-sample' : args.worker ? 'worker-import-sample' : 'roadmap-build-sample',
     kind: 'content',
     sourceId: loaded.bundle.id,
     repo: `${REPO.owner}/${REPO.name}`,

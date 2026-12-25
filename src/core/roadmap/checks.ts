@@ -1,3 +1,4 @@
+import { feedbackStandsIn } from '@dsl/validate';
 import type { RoadmapFile } from './schema.ts';
 
 // 불러온 로드맵을 읽기만 하고 하는 검사입니다. 라이브러리 저장소 검사(pnpm index) 가운데
@@ -36,7 +37,7 @@ export function checkRoadmap(roadmap: RoadmapFile, hasPage: (id: string) => bool
     }
     if (node.type === 'decision') {
       const labelled = roadmap.edges.filter((edge) => edge.from === node.id && edge.type === 'branch' && edge.label);
-      if (labelled.length < 2) {
+      if (labelled.length < 2 && !feedbackStandsIn(roadmap, node.id)) {
         problems.push({ level: 'error', message: `판단 노드 "${node.id}"에서 라벨 붙은 branch 엣지가 2개 이상 나가야 합니다`, target: node.id });
       }
     }
