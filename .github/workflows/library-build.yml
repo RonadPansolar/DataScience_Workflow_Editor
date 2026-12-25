@@ -178,6 +178,32 @@ jobs:
         working-directory: library
         run: pnpm exec next build
 
+      # 로드맵 확장(정책안 7~10절, 구축 6-2): 견본 방법 3개, 방법군 5개, 슬롯, 레시피를 담은 반영 zip을 main에서 새로 적용합니다.
+      # 편집기는 노트북을 고치지 않으므로(구축 7단계) 견본의 노트북은 복제본에 먼저 커밋해 둡니다.
+      - name: 확장 표본을 위해 main으로 돌아가기
+        working-directory: library
+        run: |
+          git reset --quiet --hard
+          git clean -fdq -e node_modules -e .next -e out -e .generated
+          git switch --quiet main
+          cp -r ../editor/samples/extension/notebooks/. notebooks/
+          git add notebooks
+          git -c user.name=sample -c user.email=sample@example.invalid commit --quiet -m "표본 노트북"
+          # 적용 도구는 로컬 main이 origin/main과 같은지 봅니다. 이 복제본 안에서만 origin/main을 표본 커밋으로 옮깁니다.
+          git update-ref refs/remotes/origin/main HEAD
+
+      - name: 확장 표본 반영 zip 만들기와 적용
+        working-directory: editor
+        run: node tests/library/build-roadmap-sample.ts --repo ../library --extension --zip ../extension-bundle.zip
+
+      - name: 확장 표본의 라이브러리 검사(pnpm index)
+        working-directory: library
+        run: pnpm index --report .generated/extension-check-report.json
+
+      - name: 확장 표본의 라이브러리 사이트 빌드
+        working-directory: library
+        run: pnpm exec next build
+
       - name: 결과 요약
         if: always()
         working-directory: library
@@ -199,8 +225,10 @@ jobs:
             sample-bundle.zip
             roadmap-bundle.zip
             worker-bundle.zip
+            extension-bundle.zip
             library/.generated/check-report.json
             library/.generated/roadmap-check-report.json
             library/.generated/worker-check-report.json
+            library/.generated/extension-check-report.json
           if-no-files-found: ignore
           retention-days: 7

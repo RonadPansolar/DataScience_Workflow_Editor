@@ -15,12 +15,14 @@ import { describeError, EditorError } from '../core/errors.ts';
 import { fetchOpenPullRequestsTouching, fetchPullRequestForBranch, type PullRequestInfo } from '../core/source/github.ts';
 import { ROADMAP_ROOT } from '../core/bundle/manifest.ts';
 import { appendChangelogRow, CHANGELOG_PATH } from '../core/roadmap/files.ts';
-import { prepareRoadmapExport, ROADMAP_EDITOR_VERSION, touchesRoadmap, type RoadmapPrepared } from '../core/roadmap/prepare.ts';
-import { formatIssue, type OpenRoadmapPullRequest } from '../core/roadmap/rules.ts';
+import { isMethodPath } from '../core/roadmap/extension.ts';
+import { issueItem, prepareRoadmapExport, ROADMAP_EDITOR_VERSION, touchesRoadmap, type RoadmapPrepared } from '../core/roadmap/prepare.ts';
+import { checkMethodPages, formatIssue, type OpenRoadmapPullRequest } from '../core/roadmap/rules.ts';
 import { ROADMAP_PATH } from '../core/roadmap/schema.ts';
 import type { SourceBundle } from '../core/source/types.ts';
 import { EDITOR_VERSION } from './build-info.ts';
 import { getSourceFiles, loadMathCheck } from './convert-library.ts';
+import { extensionInput } from './extension-input.ts';
 import { saveBytes } from './format.ts';
 import { getLibraryData } from './library-data.ts';
 import { checkMermaid, mermaidBlocks, prepareMermaid } from './mermaid-check.ts';
@@ -94,19 +96,23 @@ export async function planEditBundle(bundle: EditBundle, options: { readonly ope
         summary: bundle.summary,
         converter: stored.some((draft) => draftKind(draft) === 'page') ? CONVERTER_VERSION : null,
         ...(options.openPullRequests !== undefined ? { openPullRequests: options.openPullRequests } : {}),
+        extension: extensionInput(source, files, stored),
+        baseSha256: (path) => source.files.find((file) => file.path === path)?.sha256 ?? null,
       });
       drafts = [...roadmap.drafts];
     }
   }
   const plan = await planBundle({ drafts, assets, source, read, library: overlay.library, today, checkMath, checkMermaid });
-  if (!roadmap) return { ...plan, roadmap: null };
+  // 방법·방법군 페이지만 고친 묶음도 확장 규칙(S·M·K·Q)과 H-5를 봅니다.
+  const items = roadmap?.items ?? (stored.some((draft) => isMethodPath(draft.path)) ? checkMethodPages({ extension: extensionInput(source, files, stored), roadmap: data.roadmap?.file ?? null, kb: overlay.kb }).map(issueItem) : []);
+  if (items.length === 0) return { ...plan, roadmap };
   const counts = { errors: plan.checks.errors, warnings: plan.checks.warnings, notices: plan.checks.notices };
-  for (const item of roadmap.items) {
+  for (const item of items) {
     if (item.level === 'error') counts.errors++;
     else if (item.level === 'warning') counts.warnings++;
     else counts.notices++;
   }
-  return { ...plan, checks: { ...counts, items: [...roadmap.items, ...plan.checks.items].slice(0, 1000) }, roadmap };
+  return { ...plan, checks: { ...counts, items: [...items, ...plan.checks.items].slice(0, 1000) }, roadmap };
 }
 
 export type PlanState = { readonly status: 'loading' } | { readonly status: 'ready'; readonly plan: EditPlan } | { readonly status: 'error'; readonly message: string };

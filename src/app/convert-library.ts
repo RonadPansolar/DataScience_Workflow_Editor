@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { buildConvertLibrary, type ConvertLibrary } from '../core/convert/context.ts';
 import type { ConvertContext } from '../core/convert/types.ts';
+import type { KbIndex } from '../core/kb/kb-index.ts';
 import type { SourceBundle } from '../core/source/types.ts';
 import { getLibraryData } from './library-data.ts';
 import { appStore } from './store.ts';
@@ -14,6 +15,8 @@ const cache = new Map<string, Promise<ConvertLibrary>>();
 export interface SourceFiles {
   readonly library: ConvertLibrary;
   readonly read: (path: string) => Uint8Array | undefined;
+  /** 원본 묶음의 지식 베이스(초안을 얹지 않은 것) */
+  readonly kb: KbIndex;
 }
 
 const fileCache = new Map<string, Promise<SourceFiles>>();
@@ -34,7 +37,7 @@ export function getSourceFiles(bundle: SourceBundle): Promise<SourceFiles> {
       );
       const read = (path: string) => files.get(path);
       const library = buildConvertLibrary({ kb: data.kb, read, paths: bundle.files.map((file) => file.path) });
-      return { library, read };
+      return { library, read, kb: data.kb };
     })();
     pending.catch(() => fileCache.delete(bundle.id));
     fileCache.set(bundle.id, pending);

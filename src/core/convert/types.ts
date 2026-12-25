@@ -2,7 +2,7 @@
 // 변환(C): 편집 원문(Obsidian 표기) → 출력(라이브러리 입력 형식, 명세 1.1). 역변환(R): 출력 → 편집 원문.
 
 /** 변환기와 역변환기의 판(정책 13.1). 커밋 마지막 줄 `Converter: <판>`과 반영 zip의 manifest에 적힙니다. */
-export const CONVERTER_VERSION = '1.1.0';
+export const CONVERTER_VERSION = '1.2.0';
 
 /** 정책 3.5의 등급 가운데 화면에 알리는 것. 차단 → error, 근사 → notice, 11절 경고 → warning */
 export type DiagnosticLevel = 'error' | 'warning' | 'notice';
@@ -19,7 +19,7 @@ export interface Diagnostic {
 }
 
 /** 페이지 유형(라이브러리 lib/kb-schema.ts의 KB_TYPES) */
-export type PageKind = 'step' | 'theory' | 'code' | 'error' | 'term' | 'guide' | 'hub';
+export type PageKind = 'step' | 'theory' | 'code' | 'error' | 'term' | 'guide' | 'method' | 'family' | 'hub';
 
 export interface LinkTarget {
   readonly id: string;

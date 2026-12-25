@@ -13,6 +13,7 @@ const TYPE_FOLDER: Record<string, Exclude<PageKind, 'hub'>> = {
   errors: 'error',
   glossary: 'term',
   guides: 'guide',
+  methods: 'method',
 };
 
 /** 저장소 경로 → 페이지 유형(라이브러리 lib/kb-schema.ts의 kindForPath). 지식 베이스 밖이면 null */
@@ -21,7 +22,8 @@ export function kindForPath(path: string): PageKind | null {
   if (!match) return null;
   const segments = match[1]!.split('/');
   const file = segments[segments.length - 1]!;
-  if (file === 'index.md' || file === 'index.mdx') return 'hub';
+  // methods/ 아래 폴더의 index는 방법군, methods/index는 다른 컬렉션처럼 개요입니다(로드맵 편집기 정책안 8.1, 8.4).
+  if (file === 'index.md' || file === 'index.mdx') return segments[0] === 'methods' && segments.length > 2 ? 'family' : 'hub';
   return TYPE_FOLDER[segments[0]!] ?? null;
 }
 
@@ -80,7 +82,8 @@ export function buildLinkIndex(pages: readonly IndexPage[], assetPaths: readonly
   const urls = new Map<string, LinkTarget>();
   const formers: [string, LinkTarget][] = [];
   for (const page of pages) {
-    if (page.isIndex) continue;
+    // 개요는 링크 대상이 아니지만 방법군(methods/ 아래 폴더의 index)은 id로 잇습니다.
+    if (page.isIndex && kindForPath(page.path) !== 'family') continue;
     const anchors = pageAnchors(page.body);
     const target: LinkTarget = { id: page.id, title: page.title, aliases: page.aliases, blocks: anchors.blocks, headings: anchors.headings, url: siteUrlOf(page.path), path: page.path };
     targets.push(target);

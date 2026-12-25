@@ -3,6 +3,7 @@
  * 로드맵 노드 부품 (라이브러리 components/roadmap/nodes.tsx에서 옮김, 구축 5-1)
  *
  * 사이트의 로드맵 화면과 편집기 웹앱의 로드맵 편집기가 같은 노드를 그립니다(로드맵 편집기 정책안 24.2 @dsl/roadmap-ui).
+ * 글자에는 --phase-ink(글자용 단계 색)를 쓰고, 정하지 않은 화면에서는 --phase를 씁니다.
  * 완료 체크처럼 사이트에만 있는 기능은 RoadmapUiProvider로 받습니다. 받지 않으면 완료 체크를 그리지 않습니다.
  */
 import { memo, type ReactNode } from 'react';
@@ -100,11 +101,11 @@ export const PhaseNode = memo(function PhaseNode({ data }: NodeProps<PhaseFlowNo
       className="h-full w-full rounded-2xl border-2 border-[var(--phase)]/45 bg-[var(--phase-tint)]"
     >
       <div className="phase-drag flex h-12 cursor-grab items-center gap-2 px-3 active:cursor-grabbing">
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--phase)] text-xs font-bold text-white dark:text-black">
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--phase-ink,var(--phase))] text-xs font-bold text-white dark:text-black">
           {index}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[14px] font-bold leading-tight text-[var(--phase)]">{n.title}</span>
+          <span className="block truncate text-[14px] font-bold leading-tight text-[var(--phase-ink,var(--phase))]">{n.title}</span>
           <span className="block truncate text-[11px] leading-tight text-fd-muted-foreground">{n.en}</span>
         </span>
         <span className="shrink-0 text-right text-[11px] leading-tight text-fd-muted-foreground">
@@ -146,23 +147,24 @@ export const TaskNode = memo(function TaskNode({ data }: NodeProps<TaskFlowNode>
       className={cn(
         'flex h-full w-full flex-col justify-between rounded-lg border border-l-4 border-fd-border border-l-[var(--phase)] bg-fd-card px-2.5 py-1.5 shadow-sm transition-[opacity,box-shadow]',
         done && 'border-[var(--done)] border-l-[var(--done)] bg-[color-mix(in_oklab,var(--done)_6%,var(--color-fd-card))]',
-        n.status === 'draft' && !done && 'opacity-60',
+        // 작성 중: 글자까지 흐리면 대비가 4.5:1에 못 미치므로 바탕·왼쪽 띠·제목만 옅게 합니다(WCAG 1.4.3). 글자로는 "작성 중" 칩이 알립니다.
+        n.status === 'draft' && !done && 'border-l-[var(--phase)]/40 bg-fd-card/40 shadow-none',
         data.highlighted && 'ring-2 ring-fd-primary ring-offset-2 ring-offset-fd-background',
       )}
       title={n.description}
     >
       <div className="flex items-center gap-1 text-[11px] leading-none text-fd-muted-foreground">
-        <span className="font-semibold text-[var(--phase)]">{n.order}</span>
+        <span className="font-semibold text-[var(--phase-ink,var(--phase))]">{n.order}</span>
         {n.level && <span className="rounded bg-fd-muted px-1 py-0.5">{LEVEL_LABEL[n.level]}</span>}
         {n.status === 'draft' && <span className="rounded bg-fd-muted px-1 py-0.5">작성 중</span>}
         {n.optional && <span>(선택)</span>}
         {n.errorsTotal > 0 && (
-          <span className="rounded bg-red-500/10 px-1 py-0.5 text-red-600 dark:text-red-300">에러 {n.errorsTotal}</span>
+          <span className="rounded bg-red-500/10 px-1 py-0.5 text-red-700 dark:text-red-300">에러 {n.errorsTotal}</span>
         )}
         <span className="ms-auto" />
         <CheckButton id={n.id} title={n.title} />
       </div>
-      <div className="truncate text-[13.5px] font-semibold leading-tight text-fd-foreground">{n.title}</div>
+      <div className={cn('truncate text-[13.5px] leading-tight', n.status === 'draft' && !done ? 'font-medium text-fd-muted-foreground' : 'font-semibold text-fd-foreground')}>{n.title}</div>
       <div className="flex items-center gap-1 overflow-hidden text-[11px] leading-tight text-fd-muted-foreground">
         <span className="truncate">{n.crispTask}</span>
         <span className="ms-auto shrink-0 truncate rounded bg-fd-muted px-1 py-0.5" title={n.outputs.join(', ')}>

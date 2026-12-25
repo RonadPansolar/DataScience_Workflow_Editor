@@ -75,7 +75,7 @@ export function buildRoadmapView(input: unknown, pages: Readonly<Record<string, 
 
   const parsed = roadmapSchema.safeParse(input);
   if (!parsed.success) {
-    for (const i of parsed.error.issues) err('N-1', `${i.path.join('.')} — ${i.message}`);
+    for (const i of parsed.error.issues) err(i.path.includes('slots') ? 'S-1' : 'N-1', `${i.path.join('.')} — ${i.message}`);
     return { findings };
   }
   const roadmap: RoadmapFile = parsed.data;
@@ -169,11 +169,11 @@ export function buildRoadmapView(input: unknown, pages: Readonly<Record<string, 
     err('E-6', 'sequence 엣지만으로 순환이 생깁니다 (되돌아가기는 feedback으로 표현합니다)');
   }
 
-  // 판단 노드: 라벨 붙은 branch 2개 이상
+  // 판단 노드: 라벨 붙은 branch 2개 이상. 하나뿐이면 단계의 되돌아가기가 나머지 갈래를 대신할 때만(feedbackStandsIn)
   for (const n of roadmap.nodes) {
     if (n.type !== 'decision') continue;
     const out = roadmap.edges.filter((e) => e.from === n.id && e.type === 'branch' && e.label);
-    if (out.length < 2) err('N-9', `판단 노드 "${n.id}"에서 라벨 붙은 branch 엣지가 2개 이상 나가야 합니다`, n.id);
+    if (out.length < 2 && !feedbackStandsIn(roadmap, n.id)) err('N-9', `판단 노드 "${n.id}"에서 라벨 붙은 branch 엣지가 2개 이상 나가야 합니다`, n.id);
   }
 
   // 도달 가능성 (경고): 첫 단계에서 sequence·branch로 닿지 않는 작업
@@ -395,6 +395,29 @@ export function hasSequenceCycle(roadmap: RoadmapFile): boolean {
     if (!state.has(id) && dfs(id)) return true;
   }
   return false;
+}
+
+/**
+ * 판단의 "아니오" 갈래를 그 판단이 든 단계의 되돌아가기(feedback)가 대신하는지(N-9의 예외, 2026-12-25 결정 L6-17).
+ * 같은 곳으로 가는 실선 "아니오"와 점선 되돌아가기를 두 줄로 그리지 않으려고 둡니다. 아래를 모두 지킬 때만 참입니다.
+ *  - 판단에서 나가는 branch가 하나뿐이고 라벨이 있으며, 뒤 단계 상자로 감
+ *  - 판단의 단계 상자에서 앞 단계 상자로 가는, 라벨 붙은 feedback이 있음
+ */
+export function feedbackStandsIn(roadmap: Pick<RoadmapFile, 'nodes' | 'edges'>, decisionId: string): boolean {
+  const phaseOrder = (id: string) => {
+    const node = roadmap.nodes.find((n) => n.id === id);
+    return node?.type === 'phase' ? PHASES.indexOf(node.phase) : -1;
+  };
+  const decision = roadmap.nodes.find((n) => n.id === decisionId);
+  if (decision?.type !== 'decision') return false;
+  const own = phaseOrder(decision.parent);
+  const branches = roadmap.edges.filter((e) => e.from === decisionId && e.type === 'branch');
+  const [only] = branches;
+  if (own < 0 || branches.length !== 1 || !only?.label || phaseOrder(only.to) <= own) return false;
+  return roadmap.edges.some((e) => {
+    const to = phaseOrder(e.to);
+    return e.type === 'feedback' && e.from === decision.parent && Boolean(e.label) && to >= 0 && to < own;
+  });
 }
 
 /**

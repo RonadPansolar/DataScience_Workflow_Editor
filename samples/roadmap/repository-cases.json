@@ -44,7 +44,7 @@
     "name": "E-6 sequence만으로 순환",
     "ops": [{ "op": "edge.add", "edge": { "id": "s-du-back", "type": "sequence", "from": "du-verify-data-quality", "to": "du-describe-data" } }]
   },
-  { "name": "N-9 판단의 갈래가 하나", "ops": [{ "op": "edge.remove", "id": "b-model-no" }] },
+  { "name": "N-9 판단의 갈래가 하나", "ops": [{ "op": "edge.remove", "id": "b-model-no" }, { "op": "edge.remove", "id": "f-mo-dp" }] },
   { "name": "N-9 판단 갈래에 라벨이 없음", "ops": [{ "op": "edge.set", "id": "b-data-no", "field": "label", "value": null }] },
   { "name": "E-7 첫 단계에서 닿지 않는 작업", "ops": [{ "op": "edge.remove", "id": "s-dp-2" }] }
 ]

@@ -107,6 +107,7 @@ export async function renamePage(workspace: Workspace, page: KbPage, input: { id
   try {
     const bundleId = requireBundle(workspace);
     const kind = kindForPath(page.path);
+    if (kind === 'family') throw new EditorError('page.invalid', '방법군은 데이터베이스 편집기에서 id를 바꾸거나 옮기지 않습니다. 로드맵 편집기의 분류 체계 화면이 맡습니다(다음 판).');
     if (!kind || kind === 'hub') throw new EditorError('page.invalid', '개요 페이지는 id를 바꾸지 않습니다.');
     const oldId = fileIdOf(page.path);
     const ext = page.path.endsWith('.mdx') ? '.mdx' : '.md';

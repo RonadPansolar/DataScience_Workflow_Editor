@@ -904,7 +904,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     // 도움말
     { id: 'help.panel', group: '도움말', label: '도구 도움말', keys: 'Alt+6', run: () => focusRegion('help') },
     { id: 'help.editing', group: '도움말', label: '로드맵 고치기 도움말', description: '편집 묶음, 도구와 키, 끌지 않는 길, 보기 모드, 반영을 한 글로 봅니다(정책안 20절).', run: () => setHelp({ topic: 'editing', anchor: null }) },
-    { id: 'help.rules', group: '도움말', label: '검사 규칙 설명', description: '규칙 번호(N·E·G·H)마다 뜻과 고치는 법(정책안 20.4).', run: () => setHelp({ topic: 'rules', anchor: null }) },
+    { id: 'help.rules', group: '도움말', label: '검사 규칙 설명', description: '규칙 번호(N·E·G·H·S·M·K·Q)마다 뜻과 고치는 법(정책안 20.4).', run: () => setHelp({ topic: 'rules', anchor: null }) },
     { id: 'help.shortcuts', group: '도움말', label: '단축키 안내', keys: 'Mod+Shift+/', run: () => setShortcutsOpen(true) },
     { id: 'help.shortcutsCanvas', group: '도움말', label: '단축키 안내(캔버스)', keys: '?', keyScope: 'canvas', run: () => setShortcutsOpen(true) },
     { id: 'help.palette', group: '도움말', label: '명령 팔레트', keys: 'Mod+P', run: () => setPaletteOpen(true) },

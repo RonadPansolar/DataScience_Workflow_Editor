@@ -1,0 +1,27 @@
+{
+  "mo-build-model": [
+    {
+      "id": "algorithm",
+      "title": "학습 알고리즘",
+      "description": "비교할 모델을 고릅니다.",
+      "role": "model",
+      "accepts": [
+        "fam-supervised"
+      ],
+      "modes": [
+        "single",
+        "variants"
+      ],
+      "min": 1,
+      "max": 5,
+      "consumes": [
+        "dataset",
+        "split"
+      ],
+      "produces": [
+        "model",
+        "predictions"
+      ]
+    }
+  ]
+}

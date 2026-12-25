@@ -414,7 +414,7 @@ export function BottomPanel({ problems, loaded, tab, onTab, onPick, onRuleHelp }
   const list = !loaded ? (
     <Empty>로드맵을 불러오면 검사 결과가 여기에 보입니다.</Empty>
   ) : problems.length === 0 ? (
-    <Empty>문제가 없습니다. 로드맵 편집기 검사(정책안 12.4의 N·E·G·H 규칙)와 같은 기준입니다.</Empty>
+    <Empty>문제가 없습니다. 로드맵 편집기 검사(정책안 12.4·12.5의 N·E·G·H·S·M·K·Q 규칙)와 같은 기준입니다.</Empty>
   ) : (
     <ul className="ps-problems">
       {problems.map((problem, index) => (

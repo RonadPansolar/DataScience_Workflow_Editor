@@ -12,6 +12,7 @@ import { buildRoadmapView, type PageInfo, type RoadmapView } from '../core/roadm
 import type { RoadmapView as SiteView } from '@dsl/schema';
 import { writeRoadmap } from '../core/roadmap/write.ts';
 import { pageInfo } from '../core/library/load.ts';
+import { extensionInput } from './extension-input.ts';
 import { appStore } from './store.ts';
 import { readSourceBytes, type Workspace } from './workspace.ts';
 
@@ -63,7 +64,7 @@ export function useRoadmapWorkspace(workspace: Workspace | null, base: RoadmapFi
     };
     const view = file ? buildRoadmapView(file, pageOf) : null;
     const baseView = buildRoadmapView(base, pageOf);
-    const checked = checkRoadmapRules({ raw, base, kb });
+    const checked = checkRoadmapRules({ raw, base, kb, extension: extensionInput(workspace.source, workspace.files, workspace.drafts) });
     return { base, baseText, file, text, raw, view, baseView, siteView: checked.view, issues: checked.issues, drafted: Boolean(draft), kb };
   }, [workspace, base, baseText]);
 }

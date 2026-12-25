@@ -19,8 +19,9 @@ export const ROADMAP_EDIT_LIMITS = { positions: 500, hidden: 500, nodes: 200, ed
  * editor에 씁니다. 편집기 웹앱 자체의 판(package.json)과는 따로 올립니다.
  * 1.0.0: 관리자 모드(구축 5-3). 1.1.0: 작업자 모드와 작업자 편집 가져오기(구축 5-4, 같은 조작의 출력은 그대로라 MINOR).
  * 1.2.0: 화살표 모양 고치기(엣지의 fromShift·toShift·bends·labelAt, 내 연결선의 fromSide·toSide). 선택 필드만 더해 MINOR.
+ * 1.3.0: 판단의 "아니오"를 단계의 되돌아가기가 대신하는 것을 받음(N-9), 관리자 모드의 확장 규칙(S·M·K·Q, 구축 6-2).
  */
-export const ROADMAP_EDITOR_VERSION = '1.2.0';
+export const ROADMAP_EDITOR_VERSION = '1.3.0';
 
 export interface RoadmapEditPosition {
   readonly x: number;

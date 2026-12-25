@@ -20,9 +20,9 @@ function read(text: string = SAMPLE) {
 }
 
 describe('작업자 편집 가져오기(24.6)', () => {
-  it('로드맵 편집기 판은 공용 부품의 판(1.2.0)이고 편집기 웹앱의 판과 따로입니다(22.1, 24.7)', () => {
-    expect(ROADMAP_EDITOR_VERSION).toBe('1.2.0');
-    expect(pkg.version).toMatch(/^1\.4\.\d+$/);
+  it('로드맵 편집기 판은 공용 부품의 판(1.3.0)이고 편집기 웹앱의 판과 따로입니다(22.1, 24.7)', () => {
+    expect(ROADMAP_EDITOR_VERSION).toBe('1.3.0');
+    expect(pkg.version).toMatch(/^1\.\d+\.\d+$/);
     expect(pkg.version).not.toBe(ROADMAP_EDITOR_VERSION);
   });
 

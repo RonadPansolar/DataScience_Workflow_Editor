@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { EDGE_SHAPE_LIMITS, EDGE_SIDES, EDGE_STEP, type EdgeShape } from './edge-shape.ts';
 import { PHASES } from './phases.ts';
+import { roadmapSlotSchema } from './slots.ts';
 
 export const GRID = 20;
 
@@ -64,6 +65,8 @@ export const roadmapNodeSchema = z.discriminatedUnion('type', [
     type: z.literal('task'),
     parent: nodeId,
     optional: z.boolean().optional(),
+    /** 작업자가 고를 결정들(정책안 7절, 구축 6-1). 목록의 순서가 화면의 순서입니다. */
+    slots: z.array(roadmapSlotSchema).optional(),
   }),
   z.object({
     ...baseNode,

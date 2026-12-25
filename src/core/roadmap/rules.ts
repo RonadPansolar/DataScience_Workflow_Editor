@@ -1,14 +1,15 @@
-import { buildRoadmapView as buildLibraryView, layoutRoadmap, type RoadmapPage } from '@dsl/validate';
+import { buildRoadmapView as buildLibraryView, feedbackStandsIn, layoutRoadmap, type RoadmapPage } from '@dsl/validate';
 import { allowedEdgeTypes as sharedAllowedEdgeTypes, connectReason as sharedConnectReason, edgeEndpointsAllowed, phaseIndexOf } from '@dsl/validate/edges';
 import type { RoadmapView as LibraryView } from '@dsl/schema';
 import { listProp, stringProp } from '../kb/front-matter.ts';
 import type { KbIndex } from '../kb/kb-index.ts';
+import { acceptsExtension, checkExtensionRules, extensionData, type ExtensionInput } from './extension.ts';
 import { pagesAffectedByEdges, removedTasks, roadmapChanges, type RoadmapChange } from './changes.ts';
 import { PHASES, roadmapSchema, type Phase, type RoadmapFile, type RoadmapFileEdge, type RoadmapFileNode } from './schema.ts';
 
-// 로드맵 편집기 검사(로드맵 편집기 정책안 12.4의 N·E·G·H 규칙).
+// 로드맵 편집기 검사(로드맵 편집기 정책안 12.4의 N·E·G·H 규칙과 12.5의 S·M·K·Q 규칙).
 // 저장소 검사와 같은 규칙(12.6 대응표)은 라이브러리 공용 부품 @dsl/validate가 내는 결과와 문장을 그대로 쓰고,
-// 저장소 검사에 없는 규칙(구조 잠금, 엣지 끝점, 판 등)은 여기서 더합니다. 확장 규칙(S·M·K·Q)은 6단계에서 더합니다.
+// 저장소 검사에 없는 규칙(구조 잠금, 엣지 끝점, 판 등)은 여기서 더합니다. 확장 규칙(S·M·K·Q)은 extension.ts가 공용 부품으로 봅니다.
 
 export type IssueLevel = 'error' | 'warning' | 'notice';
 
@@ -58,6 +59,36 @@ export const QUICK_FIX: Readonly<Record<string, string>> = {
   'H-4': '그 Pull Request 열기',
   'H-5': '확장 데이터는 초안에 두고 반영에서 빼기',
   'H-7': '미리보기 열기',
+  'S-1': '그 필드로 이동',
+  'S-2': '값 고르기',
+  'S-3': '그 방법 보기',
+  'S-4': '기본값(1, 1)으로',
+  'S-5': 'single로 바꾸기',
+  'S-6': '그 레시피 열기',
+  'S-7': '커버리지 표 열기',
+  'M-1': '옛 id를 former_ids에 남기기',
+  'M-2': '값 고르기',
+  'M-3': '방법군 페이지 만들기',
+  'M-5': '폐기로 바꾸기',
+  'M-6': '빠진 항목 목록',
+  'M-7': '빠진 항목 목록',
+  'M-8': '목록 뷰 지우기',
+  'M-9': '커버리지 표 열기',
+  'K-1': '그 값으로 이동',
+  'K-2': '폐기로 바꾸기',
+  'K-3': 'replaced_by 값으로 바꾸기',
+  'K-4': 'replaced_by 값으로 바꾸기',
+  'K-5': '값 고르기',
+  'Q-1': '그 필드로 이동',
+  'Q-2': '그 슬롯 열기',
+  'Q-3': '그 슬롯 열기',
+  'Q-4': '방법 빼기',
+  'Q-5': '조합 수 계산 보기',
+  'Q-6': 'variants 슬롯 줄이기',
+  'Q-7': '순서 되돌리기',
+  'Q-8': '사유 입력',
+  'Q-9': '다시 검사하고 판 고치기',
+  'Q-10': 'replaced_by 방법으로 바꾸기',
 };
 
 /** 12.7의 모양: `[규칙 번호] 위치 내용 — 빠른 고침` */
@@ -85,6 +116,8 @@ export interface RoadmapCheckInput {
   readonly changelog?: string | null;
   /** 열린 로드맵 Pull Request(H-4). undefined면 확인하지 않음, null이면 확인하지 못함(인터넷 없음 등) */
   readonly openPullRequests?: readonly OpenRoadmapPullRequest[] | null;
+  /** 어휘·레시피와 main의 지식 베이스(확장 규칙과 H-5). 없으면 라이브러리가 확장을 받지 않는 것으로 봄 */
+  readonly extension?: ExtensionInput;
 }
 
 export interface RoadmapCheckResult {
@@ -168,12 +201,19 @@ export function checkRoadmapRules(input: RoadmapCheckInput): RoadmapCheckResult 
     issues.push({ rule, level, target, message, fix: QUICK_FIX[rule] ?? null, ...(file ? { file } : {}) });
 
   // H-5: 라이브러리가 아직 받지 않는 확장 데이터(슬롯)
+  const accepts = input.extension ? acceptsExtension(input.extension.base, input.extension.baseKb) : false;
   const rawNodes = (input.raw as { nodes?: unknown } | null)?.nodes;
-  if (Array.isArray(rawNodes)) {
+  if (!accepts && Array.isArray(rawNodes)) {
     for (const node of rawNodes) {
       if (node && typeof node === 'object' && 'slots' in node) {
         add('H-5', 'error', String((node as { id?: unknown }).id ?? '') || null, '라이브러리 main이 아직 슬롯(확장 스키마)을 받지 않아 반영할 수 없습니다');
       }
+    }
+  }
+
+  if (!accepts && input.extension) {
+    for (const item of extensionData(input.extension.head, input.kb)) {
+      add('H-5', 'error', null, `라이브러리 main이 아직 ${item.what}(확장 스키마)를 받지 않아 반영할 수 없습니다`, item.file);
     }
   }
 
@@ -188,6 +228,11 @@ export function checkRoadmapRules(input: RoadmapCheckInput): RoadmapCheckResult 
   const base = input.base;
   const baseNodes = new Map((base?.nodes ?? []).map((node) => [node.id, node]));
   const baseEdges = new Set((base?.edges ?? []).map((edge) => edge.id));
+
+  // S·M·K·Q: 확장 규칙(12.5). 라이브러리가 확장을 받을 때만 봅니다(그 전에는 H-5가 막음).
+  if (accepts && input.extension) {
+    for (const issue of checkExtensionRules({ ...input.extension, roadmap: file, baseRoadmap: base, kb: input.kb }).issues) add(issue.rule, issue.level, issue.target, issue.message, issue.file);
+  }
 
   // N-2: 노드와 엣지를 합쳐 id가 겹침(저장소 검사는 따로 봄)
   for (const edge of file.edges) if (nodes.has(edge.id)) add('N-2', 'error', edge.id, `엣지 id "${edge.id}"가 노드 id와 겹칩니다`);
@@ -221,6 +266,9 @@ export function checkRoadmapRules(input: RoadmapCheckInput): RoadmapCheckResult 
     const labels = file.edges.filter((edge) => edge.from === node.id && edge.type === 'branch' && edge.label).map((edge) => edge.label!.trim());
     const dup = labels.filter((label, i) => labels.indexOf(label) !== i);
     if (dup.length > 0) add('N-9', 'error', node.id, `판단 "${node.id}"의 갈래 라벨 "${dup[0]}"가 겹칩니다`);
+    if (labels.length === 1 && feedbackStandsIn(file, node.id)) {
+      add('N-9', 'notice', node.id, `판단 "${node.id}"의 갈래가 하나뿐이라, 그 단계의 되돌아가기 엣지가 나머지 갈래를 대신합니다`);
+    }
   }
 
   // N-10: 최종 산출물로 들어오는 배포 단계의 sequence
@@ -338,6 +386,16 @@ export function checkRoadmapRules(input: RoadmapCheckInput): RoadmapCheckResult 
   }
 
   return { file, issues, changes, view: library.view ?? null };
+}
+
+/** 로드맵을 고치지 않고 방법·방법군 페이지만 고친 묶음의 검사: 확장 규칙(S·M·K·Q)과 H-5 */
+export function checkMethodPages(input: { readonly extension: ExtensionInput; readonly roadmap: RoadmapFile | null; readonly kb: KbIndex }): RoadmapIssue[] {
+  const { extension, roadmap, kb } = input;
+  const issue = (rule: string, level: IssueLevel, target: string | null, message: string, file: string): RoadmapIssue => ({ rule, level, target, message, fix: QUICK_FIX[rule] ?? null, file });
+  if (!acceptsExtension(extension.base, extension.baseKb)) {
+    return extensionData(extension.head, kb).map((item) => issue('H-5', 'error', null, `라이브러리 main이 아직 ${item.what}(확장 스키마)를 받지 않아 반영할 수 없습니다`, item.file));
+  }
+  return checkExtensionRules({ ...extension, roadmap, baseRoadmap: roadmap, kb }).issues.map((item) => issue(item.rule, item.level, item.target, item.message, item.file));
 }
 
 /** 단계 id → 단계 기호(phase-du → du) */

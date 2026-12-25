@@ -7,6 +7,9 @@ import { PHASES, type Phase, type RoadmapFile, type RoadmapFileEdge, type Roadma
 const NODE_FIELDS = ['id', 'type', 'phase', 'parent', 'title', 'description', 'optional', 'x', 'y', 'width', 'height', 'slots'] as const;
 const EDGE_FIELDS = ['id', 'type', 'from', 'to', 'label', 'fromSide', 'toSide', 'fromShift', 'toShift', 'bends', 'labelAt'] as const;
 
+/** 슬롯 필드의 차례(정책안 7.1의 표) */
+const SLOT_FIELDS = ['id', 'title', 'description', 'role', 'accepts', 'modes', 'min', 'max', 'consumes', 'produces'] as const;
+
 type Item = Readonly<Record<string, unknown>>;
 
 /** 값이 없는 필드(undefined, null, false, 빈 문자열)는 쓰지 않습니다(21.2의 3). */
@@ -14,7 +17,9 @@ function present(value: unknown): boolean {
   return value !== undefined && value !== null && value !== false && value !== '';
 }
 
+/** 배열은 한 줄에 쉼표 뒤 공백 한 칸으로 씁니다(21.2의 4): ["a", "b"], [10, -40] */
 function value(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(value).join(', ')}]`;
   return JSON.stringify(v);
 }
 
@@ -37,9 +42,7 @@ function expanded(fields: readonly [string, unknown][], indent: string): string 
   const lines = fields.map(([key, v]) => {
     if (Array.isArray(v) && key === 'slots') {
       const slots = (v as Item[]).map((slot) => {
-        const slotFields = Object.keys(slot)
-          .filter((k) => present(slot[k]))
-          .map((k): [string, unknown] => [k, slot[k]]);
+        const slotFields = fieldsOf(slot, SLOT_FIELDS);
         return `${inner}  {\n${slotFields.map(([k, sv]) => `${inner}    ${value(k)}: ${value(sv)}`).join(',\n')}\n${inner}  }`;
       });
       return `${inner}${value(key)}: [\n${slots.join(',\n')}\n${inner}]`;
