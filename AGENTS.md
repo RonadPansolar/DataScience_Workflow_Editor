@@ -40,6 +40,9 @@
 - 첫 화면의 요약 숫자(`src/core/kb/summary.ts`, `src/core/roadmap/overview.ts`)는 라이브러리 사이트가 보여 주는 기준과 같게 셉니다. 사이트의 목록 규칙(`components/kb/collection-view.tsx`)이 바뀌면 함께 고칩니다.
 - 도움말 글은 `help/<편집기>/*.md`(머리말: id, title, order, summary, sources)에 씁니다. ```` ```example ````은 입력과 결과, ```` ```source ````는 입력만, ```` ```bad ````는 쓰지 않는 표기입니다. 수식은 KaTeX가 읽지 못하면 빌드가 멈춥니다. 링크는 `https://` 주소나 `#help-<글 id>`만 씁니다.
 
+치는 동안 저장하는 입력칸은 `PropsEditor.tsx`의 `TextField`를 쓰고, 소문자로 바꾸거나 공백을 빼는 칸은 `src/editors/shared/tidy-input.ts`의 `tidyInput`을 씁니다. 포커스가 있는 칸의 값을 바깥에서 바꿔 끼우면 커서가 맨 뒤로 가고 친 글자가 사라집니다(`tests/e2e/caret.spec.ts`).
+
+
 ## 반영 zip과 적용 도구
 
 - 반영 zip의 형식은 `src/core/bundle/manifest.ts`의 스키마 하나로 정합니다. 편집기(쓰기·다시 읽기)와 적용 도구(`tools/apply-bundle/apply.ts`)가 같은 코드를 쓰므로, 형식을 바꾸면 `CHANGE_BUNDLE_SCHEMA_VERSION`과 정책(데이터베이스 편집기 정책 12.9)을 함께 고치고 관리자의 결정을 받습니다.

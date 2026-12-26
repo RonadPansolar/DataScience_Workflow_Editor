@@ -6,6 +6,7 @@ import { idProblem } from '../../core/kb/page-schema.ts';
 import type { RoadmapFile } from '../../core/roadmap/schema.ts';
 import { childrenOf, familyFolderName, fieldsForRole, menuName, methodPlaceProblem, moveProblem, type Taxonomy, type TaxonomyNode } from '../../core/roadmap/taxonomy.ts';
 import type { NewNodeInput } from '../../app/taxonomy-actions.ts';
+import { tidyId, tidyInput } from '../shared/tidy-input.ts';
 
 // 분류 체계의 입력 창(정책안 8.5): 방법군·방법 더하기, 다른 방법군으로 옮기기, 새로 만든 것의 id 바꾸기.
 
@@ -50,7 +51,7 @@ function IdField({ kind, value, hint, onChange }: { kind: TaxonomyNode['kind']; 
       <span>
         id <code className="text-xs">{kind === 'family' ? 'fam-…' : 'id'}</code> — {hint}
       </span>
-      <input className="input" value={value} autoCapitalize="off" spellCheck={false} onChange={(event) => onChange(event.target.value.trim().toLowerCase())} data-testid="taxonomy-id" />
+      <input className="input" value={value} autoCapitalize="off" spellCheck={false} onChange={(event) => onChange(tidyInput(event.target, tidyId))} data-testid="taxonomy-id" />
     </label>
   );
 }

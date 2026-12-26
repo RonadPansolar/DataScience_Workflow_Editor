@@ -21,6 +21,7 @@ import type { EditBundle } from '../core/edit/types.ts';
 import { describeError } from '../core/errors.ts';
 import type { PullRequestInfo } from '../core/source/github.ts';
 import { formatRepo } from '../core/source/types.ts';
+import { tidyInput } from '../editors/shared/tidy-input.ts';
 
 // 편집 묶음 화면(데이터베이스 편집기 정책 12.1, 12.9~12.11).
 // 묶음 목록과 만들기, 바뀐 페이지와 내보내기 전 검사, 반영 zip·검토용 zip 내보내기, 기준 옮기기(12.3),
@@ -498,7 +499,7 @@ function ReviewCard({ bundle, state, pr, onFound }: { bundle: EditBundle; state:
         >
           <label className="grid gap-1 text-sm">
             번호로 적기
-            <input className="input w-28" inputMode="numeric" value={prInput} onChange={(event) => setPrInput(event.target.value.replace(/\D/g, ''))} />
+            <input className="input w-28" inputMode="numeric" value={prInput} onChange={(event) => setPrInput(tidyInput(event.target, (text) => text.replace(/\D/g, '')))} />
           </label>
           <button type="submit" className="btn btn-secondary">
             적기

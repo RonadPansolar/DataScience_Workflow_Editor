@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { utf8 } from '../../src/core/bytes.ts';
 import { buildGitHubZip } from '../helpers/zip-builder.ts';
@@ -29,6 +29,13 @@ export function extensionFiles(): [string, Uint8Array][] {
     ['content/kb/meta.json', utf8('{\n  "title": "지식 베이스",\n  "pages": [\n    "steps",\n    "theory",\n    "..."\n  ]\n}\n')],
   ];
 }
+
+const METHODS = new URL('../../samples/extension/content/kb/methods/', import.meta.url);
+/** 견본 방법과 방법군 페이지 */
+export const methodFiles = (): [string, Uint8Array][] =>
+  readdirSync(METHODS, { recursive: true, encoding: 'utf8' })
+    .filter((name) => name.endsWith('.mdx'))
+    .map((name) => [`content/kb/methods/${name.replaceAll('\\', '/')}`, utf8(readFileSync(new URL(name, METHODS), 'utf8'))]);
 
 export async function loadRoadmapLibrary(page: Page, more: readonly (readonly [string, Uint8Array])[] = []) {
   const files = new Map([...roadmapFiles(), ...more]);

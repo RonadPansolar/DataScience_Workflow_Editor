@@ -51,6 +51,9 @@ export interface TaxonomyResult {
 }
 
 export interface TaxonomyWorkspace {
+  /** 어느 편집 묶음의 어느 때 초안으로 읽었는지(useDraftsArrived) */
+  readonly bundleId: string | null;
+  readonly loadedStamp: string | null;
   /** 불러온 라이브러리가 확장을 받지 못하면 그 까닭(H-5) */
   readonly blocked: string | null;
   readonly taxonomy: Taxonomy;
@@ -132,6 +135,8 @@ export function readTaxonomy(workspace: Workspace): TaxonomyWorkspace {
     if (profile?.target?.kind && profile.features) profiles.push({ id: path, label: `레시피: ${name}`, target: { kind: profile.target.kind }, features: profile.features, missingRate: profile.missingRate ?? 0 });
   }
   return {
+    bundleId: workspace.bundle?.id ?? null,
+    loadedStamp: workspace.loadedStamp,
     blocked: acceptsExtension(extension.base, extension.baseKb) ? null : oldBaseReason(workspace),
     taxonomy: buildTaxonomy(workspace.overlay.kb, (folder) => textAt(workspace, menuPath(folder))),
     vocab: parsed.success ? parsed.data : null,

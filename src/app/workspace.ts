@@ -28,6 +28,8 @@ export interface Workspace {
   readonly checkMermaid: ConvertContext['checkMermaid'];
   /** 초안·이미지가 바뀔 때마다 바뀌는 값(미리보기 다시 그리기 신호) */
   readonly stamp: string;
+  /** drafts가 어느 때의 초안인지. 저장소의 지금 초안과 같은지는 useDraftsArrived로 봅니다. */
+  readonly loadedStamp: string | null;
 }
 
 /** 편집 묶음의 초안을 아직 읽는 중인지. 이때는 새로 만든 페이지가 겹친 색인에 없습니다. */
@@ -89,6 +91,23 @@ export async function editingSourceOf(input: { source: SourceBundle; files: Sour
   return { text: reversed.source, origin: 'reverse', baseSha256: fileSha, baseSource: reversed.source, isNew: false, notes: reversed.diagnostics };
 }
 
+/** 편집 묶음의 초안과 이미지가 어느 때의 것인지 */
+function draftsStamp(state: Pick<ReturnType<typeof useAppState>, 'drafts' | 'assets'>, bundleId: string): string {
+  return [
+    bundleId,
+    ...state.drafts.filter((draft) => draft.bundleId === bundleId).map((draft) => `${draft.path}@${draft.updatedAt}`),
+    ...state.assets.filter((asset) => asset.bundleId === bundleId).map((asset) => `${asset.path}@${asset.updatedAt}`),
+  ]
+    .sort()
+    .join(',');
+}
+
+/** 마지막으로 저장한 초안까지 화면의 값에 들어왔는지. 저장한 뒤 초안을 다시 읽는 동안에는 거짓입니다. */
+export function useDraftsArrived(bundleId: string | null, loadedStamp: string | null): boolean {
+  const state = useAppState();
+  return bundleId === null || loadedStamp === draftsStamp(state, bundleId);
+}
+
 /** 지금 기준과 편집 묶음의 겹친 색인. 라이브러리를 아직 못 읽었으면 null */
 export function useWorkspace(source: SourceBundle | null, kb: KbIndex | null): Workspace | null {
   const state = useAppState();
@@ -96,15 +115,7 @@ export function useWorkspace(source: SourceBundle | null, kb: KbIndex | null): W
   const checkMath = useMathCheck(source !== null);
   const [today] = useState(() => localDate(new Date()));
   const bundle = state.bundles.find((item) => item.id === state.activeBundleId && item.status !== 'merged' && source !== null && item.sourceId === source.id) ?? null;
-  const stamp = bundle
-    ? [
-        bundle.id,
-        ...state.drafts.filter((draft) => draft.bundleId === bundle.id).map((draft) => `${draft.path}@${draft.updatedAt}`),
-        ...state.assets.filter((asset) => asset.bundleId === bundle.id).map((asset) => `${asset.path}@${asset.updatedAt}`),
-      ]
-        .sort()
-        .join(',')
-    : 'none';
+  const stamp = bundle ? draftsStamp(state, bundle.id) : 'none';
   const [loaded, setLoaded] = useState<{ stamp: string; bundleId: string; drafts: readonly Draft[]; assets: readonly DraftAsset[] } | null>(null);
   const bundleId = bundle?.id ?? null;
   useEffect(() => {
@@ -127,6 +138,10 @@ export function useWorkspace(source: SourceBundle | null, kb: KbIndex | null): W
     void mermaidVersion;
     return buildOverlay({ base: { kb, library: files.library, paths: source.files.map((file) => file.path) }, drafts, assets, today, ...(checkMath ? { checkMath } : {}), checkMermaid });
   }, [files, kb, source, drafts, assets, today, checkMath, mermaidVersion]);
-  if (!source || !files || !overlay) return null;
-  return { source, files, bundle, drafts, assets, overlay, today, checkMath, checkMermaid, stamp: `${current?.stamp ?? 'none'}:${mermaidVersion}` };
+  const loadedStamp = current?.stamp ?? null;
+  // 화면을 다시 그릴 때마다 새 객체를 주면 로드맵과 분류 체계를 통째로 다시 읽으므로, 내용이 바뀔 때만 새로 만듭니다.
+  return useMemo(
+    () => (source && files && overlay ? { source, files, bundle, drafts, assets, overlay, today, checkMath, checkMermaid, stamp: `${loadedStamp ?? 'none'}:${mermaidVersion}`, loadedStamp } : null),
+    [source, files, bundle, drafts, assets, overlay, today, checkMath, mermaidVersion, loadedStamp],
+  );
 }

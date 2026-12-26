@@ -167,7 +167,7 @@ async function now(bundleId: string): Promise<Workspace> {
   const drafts = await appStore.bundleDrafts(bundleId);
   const assets = await appStore.bundleAssets(bundleId);
   const overlay = buildOverlay({ base: { kb: files.kb, library: files.library, paths: source.files.map((file) => file.path) }, drafts, assets, today: '2026-12-26' });
-  return { source, files, bundle, drafts, assets, overlay, today: '2026-12-26', checkMath: undefined, checkMermaid: undefined, stamp: '' };
+  return { source, files, bundle, drafts, assets, overlay, today: '2026-12-26', checkMath: undefined, checkMermaid: undefined, stamp: '', loadedStamp: null };
 }
 
 describe('저장과 되돌리기', () => {

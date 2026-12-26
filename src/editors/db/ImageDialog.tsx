@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import type { PreparedImage } from '../../app/image-import.ts';
 import { FormDialog } from '../../components/FormDialog.tsx';
 import { assetName, DESC_PATTERN } from '../../core/image/image.ts';
+import { tidyInput } from '../shared/tidy-input.ts';
 
 // 이미지 넣기 창(정책 7.3, A-1·A-6·A-14): 이름의 설명, 대체 텍스트(필수), 폭을 받습니다.
 
@@ -75,7 +76,7 @@ export function ImageDialog({
         <label className="block font-medium" htmlFor={`${base}-desc`}>
           이름의 설명(영문)
         </label>
-        <input id={`${base}-desc`} className="input mt-1 w-full" value={value} onChange={(event) => setDesc(event.target.value.toLowerCase())} data-testid="image-desc" />
+        <input id={`${base}-desc`} className="input mt-1 w-full" value={value} onChange={(event) => setDesc(tidyInput(event.target, (text) => text.toLowerCase()))} data-testid="image-desc" />
         <p className="muted mt-1 text-xs">
           파일 이름: <code>{name}</code> · 위치: <code>_assets/{pageId}/</code>
         </p>
@@ -90,7 +91,7 @@ export function ImageDialog({
         <label className="block font-medium" htmlFor={`${base}-width`}>
           폭(픽셀, 비워 두면 원래 크기)
         </label>
-        <input id={`${base}-width`} className="input mt-1 w-32" inputMode="numeric" value={width} onChange={(event) => setWidth(event.target.value.trim())} />
+        <input id={`${base}-width`} className="input mt-1 w-32" inputMode="numeric" value={width} onChange={(event) => setWidth(tidyInput(event.target, (text) => text.trim()))} />
       </div>
     </FormDialog>
   );
