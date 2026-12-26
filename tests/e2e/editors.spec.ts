@@ -45,7 +45,7 @@ test('라이브러리가 없어도 두 편집기의 메뉴와 도구를 둘러�
   await expect(page.getByTestId('roadmap-editor')).toBeVisible();
   await expect(page.getByTestId('roadmap-canvas')).toContainText('아직 불러온 라이브러리가 없습니다.');
   await expect(page.getByRole('menubar', { name: '로드맵 편집기 메뉴' })).toBeVisible();
-  await expect(page.getByRole('toolbar', { name: '도구 상자' }).getByRole('button')).toHaveCount(9);
+  await expect(page.getByRole('toolbar', { name: '도구 상자' }).getByRole('button')).toHaveCount(7);
   await expectNoAxeViolations(page);
 
   await page.goto('./#/db');
@@ -152,8 +152,10 @@ test('로드맵 편집기: 캔버스, 메뉴 막대, 도구 상자, 패널, 명�
   const toolbox = editor.getByRole('toolbar', { name: '도구 상자' });
   await toolbox.getByRole('button', { name: '판단 더하기' }).click({ force: true });
   await expect(page.getByRole('region', { name: '알림' })).toContainText('판단 더하기: 편집 묶음이 없습니다');
-  await toolbox.getByRole('button', { name: '선택', exact: true }).hover();
-  await expect(page.getByRole('tooltip').filter({ hasText: '노드와 엣지를 눌러 고르고' })).toBeVisible();
+  // 고르기와 화면 이동은 늘 되는 기본 동작이라 도구 상자에 없습니다.
+  await expect(toolbox.getByRole('button', { name: /선택|화면 이동/ })).toHaveCount(0);
+  await toolbox.getByRole('button', { name: '흐름 보기' }).hover();
+  await expect(page.getByRole('tooltip').filter({ hasText: '진행 흐름' })).toBeVisible();
 
   // 한 글자 단축키는 캔버스에 포커스가 있을 때만: G는 격자 보기를 켭니다.
   const view = editor.getByRole('group', { name: '격자와 미니맵' });

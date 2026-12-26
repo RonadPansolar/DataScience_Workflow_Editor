@@ -9,7 +9,8 @@ interface ShortcutsDialogProps {
   readonly open: boolean;
   readonly title: string;
   readonly commands: readonly Command[];
-  readonly extra?: readonly { readonly keys: string; readonly label: string; readonly group: string }[];
+  /** mouse: 키가 아니라 마우스 조작이면 그 이름(예: 휠) */
+  readonly extra?: readonly { readonly keys: string; readonly label: string; readonly group: string; readonly mouse?: string }[];
   readonly onClose: () => void;
   /** dark·light는 로드맵 편집기의 작업 공간 색, auto는 시스템 설정을 따르는 데이터베이스 편집기 */
   readonly theme?: 'dark' | 'light' | 'auto';
@@ -32,9 +33,9 @@ export function ShortcutsDialog({ open, title, commands, extra = [], onClose, th
 
   const groups = useMemo(() => {
     const rows = [
-      ...commands.filter((command) => command.keys).map((command) => ({ keys: command.keys!, label: command.label, group: command.group, reason: command.disabledReason ?? null })),
-      ...extra.map((row) => ({ ...row, reason: null })),
-    ].filter((row) => fuzzyIncludes(`${row.label} ${row.group} ${row.keys}`, query));
+      ...commands.filter((command) => command.keys).map((command) => ({ keys: command.keys!, label: command.label, group: command.group, reason: command.disabledReason ?? null, mouse: null })),
+      ...extra.map((row) => ({ ...row, reason: null, mouse: row.mouse ?? null })),
+    ].filter((row) => fuzzyIncludes(`${row.label} ${row.group} ${row.mouse ?? row.keys}`, query));
     const map = new Map<string, typeof rows>();
     for (const row of rows) map.set(row.group, [...(map.get(row.group) ?? []), row]);
     return [...map.entries()];
@@ -80,7 +81,7 @@ export function ShortcutsDialog({ open, title, commands, extra = [], onClose, th
                       {row.reason ? <span className="shortcuts-reason"> · {row.reason}</span> : null}
                     </td>
                     <td className="text-right">
-                      <kbd>{formatKeys(row.keys)}</kbd>
+                      <kbd>{row.mouse ?? formatKeys(row.keys)}</kbd>
                     </td>
                   </tr>
                 ))}

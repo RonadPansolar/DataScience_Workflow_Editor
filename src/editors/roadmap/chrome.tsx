@@ -37,7 +37,7 @@ interface ToolButton {
 
 export function Toolbox(props: ToolboxProps) {
   const buttons: ToolButton[] = [
-    ...TOOLS.map((tool, index) => ({
+    ...TOOLS.map((tool) => ({
       key: tool.id,
       label: tool.label,
       keys: tool.keys,
@@ -46,7 +46,7 @@ export function Toolbox(props: ToolboxProps) {
       disabledReason: tool.disabledReason,
       pressed: props.tool === tool.id,
       onClick: () => props.onTool(tool.id),
-      separatorBefore: index === 2,
+      separatorBefore: tool.id === 'flow',
     })),
     {
       key: 'auto-layout',
@@ -154,6 +154,8 @@ export function Toolbox(props: ToolboxProps) {
 
 interface OptionsBarProps {
   readonly tool: ToolDef;
+  /** 지금 도구를 그만두고 기본 동작으로 */
+  readonly onToolDone: () => void;
   readonly flowDirection: 'both' | 'forward' | 'backward';
   readonly onFlowDirection: (direction: 'both' | 'forward' | 'backward') => void;
   readonly flowActive: boolean;
@@ -265,6 +267,9 @@ export function OptionsBar(props: OptionsBarProps) {
           <span className="ps-options-hint" title={props.tool.hint}>
             {props.tool.hint}
           </span>
+          <button type="button" className="ps-button ps-button-sm shrink-0" aria-keyshortcuts="Escape" onClick={props.onToolDone}>
+            그만두기 <kbd aria-hidden="true">Esc</kbd>
+          </button>
         </>
       ) : null}
       {canvas && props.tool.id === 'flow' ? (

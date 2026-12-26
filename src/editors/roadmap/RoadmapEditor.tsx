@@ -49,7 +49,7 @@ import { CoverageView } from './CoverageView.tsx';
 import { BottomPanel, LeftPanel, RightPanel } from './panels.tsx';
 import { acceptEdge, acceptMove, acceptNode, type WorkerImport } from '../../core/roadmap/worker-import.ts';
 import { proposalGhosts, WorkerFileDialog, WorkerImportPanel, type WorkerImportState } from './WorkerImport.tsx';
-import { clampZoom, nextZoom, TOOLS, type ToolId } from './tools.ts';
+import { clampZoom, DEFAULT_TOOL, nextZoom, TOOLS, type ToolId } from './tools.ts';
 
 // 로드맵 편집기(정책안 14~17절). 화면은 포토샵처럼 메뉴 막대, 옵션 막대, 왼쪽 도구 상자,
 // 가운데 캔버스, 옆과 아래의 패널, 상태 표시줄로 나뉩니다. 편집 묶음이 있으면 로드맵을 고쳐 그 묶음의 초안으로 저장합니다(5-3).
@@ -233,7 +233,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   const [vocabGroup, setVocabGroup] = useState<VocabGroup>('var_types');
   const [markedTerm, setMarkedTerm] = useState<string | null>(null);
 
-  const toolDef = TOOLS.find((candidate) => candidate.id === tool) ?? TOOLS[0]!;
+  const toolDef = TOOLS.find((candidate) => candidate.id === tool) ?? DEFAULT_TOOL;
   // 캔버스의 배지와 분류 체계 나무에는 알림(M-10 "실행 불가" 등)을 뺀 문제만 셉니다.
   const problemCounts = useMemo(() => {
     const map = new Map<string, number>();
@@ -721,6 +721,22 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     }
     setTool('connect');
   };
+  /** 도구를 그만두고 기본 동작(고르기·화면 이동)으로 */
+  const endTool = () => {
+    setConnectFrom(null);
+    setFlowStart(null);
+    setTool('select');
+  };
+  /** 도구 상자·메뉴·단축키가 함께 씁니다. 쓰고 있는 도구를 다시 고르면 그만둡니다. */
+  const pickTool = (next: ToolId) => {
+    setScreen('canvas');
+    if (next === 'select' || next === tool) return endTool();
+    if (next === 'decision') return openNode('add-decision', true);
+    if (next === 'deliverable') return openNode('add-deliverable', true);
+    setFlowStart(null);
+    if (next === 'connect') return startConnect();
+    setTool(next);
+  };
   const connectReason = (from: string, to: string) => (file ? connectReasonOf(file, from, to, orderOf) : '로드맵이 없습니다.');
   const connectNodes = (from: string, to: string) => {
     setConnectFrom(null);
@@ -933,7 +949,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       disabledReason: noRoadmap,
       run: () => setSelection(new Set(view?.nodes.map((node) => node.id) ?? [])),
     },
-    { id: 'edit.deselect', group: '편집', label: '고르기 풀기', keys: 'Escape', keyScope: 'canvas', run: () => (flowStart ? setFlowStart(null) : selection.size ? setSelection(new Set()) : regionElement('canvas')?.focus()) },
+    { id: 'edit.deselect', group: '편집', label: '고르기 풀기', keys: 'Escape', keyScope: 'canvas', run: () => (tool !== 'select' ? endTool() : selection.size ? setSelection(new Set()) : regionElement('canvas')?.focus()) },
     { id: 'edit.rename', group: '편집', label: '바로 고치기', keys: 'F2', keyScope: 'canvas', disabledReason: editReason ?? (selection.size === 1 ? null : '노드나 엣지를 하나 고르세요.'), run: rename },
     // 보기
     { id: 'view.edit', group: '보기', label: '편집 모드', keys: 'Mod+Alt+1', checked: mode === 'edit', radio: true, run: () => setMode('edit') },
@@ -1014,25 +1030,18 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       run: () => setLayout({ ...layout, theme: 'system' }),
     },
     // 도구
-    ...TOOLS.map(
+    ...[DEFAULT_TOOL, ...TOOLS].map(
       (definition): Command => ({
         id: `tool.${definition.id}`,
         group: '도구',
-        label: `${definition.label} 도구`,
+        label: definition.id === 'select' ? definition.label : `${definition.label} 도구`,
         keys: definition.keys,
         keyScope: 'canvas',
         description: definition.description,
         checked: tool === definition.id,
         radio: true,
         disabledReason: definition.disabledReason,
-        run: () => {
-          setScreen('canvas');
-          if (definition.id === 'decision') return openNode('add-decision', true);
-          if (definition.id === 'deliverable') return openNode('add-deliverable', true);
-          if (definition.id === 'connect') return startConnect();
-          setTool(definition.id);
-          if (definition.id !== 'flow') setFlowStart(null);
-        },
+        run: () => pickTool(definition.id),
       }),
     ),
     { id: 'tool.autoLayout', group: '배치', label: '자동 배치', description: '고른 노드가 있는 단계의 좌표를 지워 기본 배치로 돌립니다. 고른 것이 없으면 전체.', keys: 'Shift+L', keyScope: 'canvas', disabledReason: editReason, run: autoLayout },
@@ -1238,7 +1247,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     {
       id: 'tools',
       label: '도구',
-      entries: [cmd('tool.select'), cmd('tool.pan'), cmd('tool.flow'), SEPARATOR, menuLabel('더하기·잇기'), cmd('tool.decision'), cmd('tool.deliverable'), cmd('tool.connect')],
+      entries: [cmd('tool.select'), cmd('tool.flow'), SEPARATOR, menuLabel('더하기·잇기'), cmd('tool.decision'), cmd('tool.deliverable'), cmd('tool.connect')],
     },
     {
       id: 'node',
@@ -1362,6 +1371,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       </div>
       <OptionsBar
         tool={toolDef}
+        onToolDone={endTool}
         flowDirection={flowDirection}
         onFlowDirection={setFlowDirection}
         flowActive={Boolean(flowStart)}
@@ -1381,14 +1391,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       <div className="ps-body">
         {screen === 'canvas' ? <Toolbox
           tool={tool}
-          onTool={(next) => {
-            setScreen('canvas');
-            if (next === 'decision') return openNode('add-decision', true);
-            if (next === 'deliverable') return openNode('add-deliverable', true);
-            if (next === 'connect') return startConnect();
-            setTool(next);
-            if (next !== 'flow') setFlowStart(null);
-          }}
+          onTool={pickTool}
           expanded={layout.expanded}
           onExpanded={(expanded) => setLayout({ ...layout, expanded })}
           onDisabled={onDisabled}
@@ -1766,7 +1769,10 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         extra={[
           { keys: 'Tab', label: '흐름 순서로 다음 노드', group: '캔버스' },
           { keys: 'Enter', label: '고른 노드의 속성 열기', group: '캔버스' },
-          { keys: 'Space', label: '노드 고르기·빼기, 누르고 끌면 화면 이동', group: '캔버스' },
+          { keys: 'Space', label: '노드 고르기·빼기, 누르고 끌면 노드 위에서도 화면 이동', group: '캔버스' },
+          { keys: '', mouse: '빈 곳 끌기', label: '화면 이동(단계 상자 안에서도)', group: '캔버스' },
+          { keys: '', mouse: '휠', label: '포인터 자리를 중심으로 확대·축소', group: '캔버스' },
+          { keys: '', mouse: 'Shift+빈 곳 끌기', label: '사각형 안의 노드 여럿 고르기', group: '캔버스' },
           { keys: 'ArrowLeft', label: '화면 옮기기(화살표, Shift는 크게)', group: '캔버스' },
           { keys: 'ArrowDown', label: '다음 줄(↑·↓), 펼치기·접기(→·←), 첫째·마지막(Home·End)', group: '분류 체계' },
           { keys: 'Enter', label: '속성 폼 열기', group: '분류 체계' },

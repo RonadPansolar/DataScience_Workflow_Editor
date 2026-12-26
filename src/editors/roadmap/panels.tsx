@@ -359,7 +359,7 @@ export function RightPanel(props: RightPanelProps) {
   else if (node) properties = <NodeProps node={node} view={view} problems={props.problems} onPick={props.onPick} onOpenInDb={props.onOpenInDb} editor={props.editor ?? null} />;
   else if (edge) properties = <EdgeProps edge={edge} view={view} onPick={props.onPick} editor={props.editor ?? null} />;
   else if (ids.length > 1) properties = props.editor ?? <Empty>{ids.length}개를 골랐습니다. 편집 묶음을 열면 공통 필드(선택 작업, 기본 배치로)를 한꺼번에 고칩니다.</Empty>;
-  else properties = <Empty>캔버스나 개요에서 고칠 것을 고르세요.</Empty>;
+  else properties = <Empty>캔버스나 개요에서 고칠 것을 고르세요. 여럿을 고르려면 Shift를 누른 채 빈 곳을 끕니다.</Empty>;
 
   // 고른 것도 없고 고칠 수 없는 까닭도 없으면 안내할 것이 없습니다.
   const readOnlyNote = props.editor || (!props.readOnlyReason && ids.length === 0) ? null : (
