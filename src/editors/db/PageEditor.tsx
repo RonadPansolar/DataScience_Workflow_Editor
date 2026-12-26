@@ -23,6 +23,7 @@ import { describeError } from '../../core/errors.ts';
 import { uniqueDesc } from '../../core/image/image.ts';
 import type { KbPage } from '../../core/kb/kb-index.ts';
 import { imageNames } from '../../core/preview/render.ts';
+import { MoreMenu } from '../../components/MoreMenu.tsx';
 import { CodeEditor, type CodeEditorHandle } from './cm/CodeEditor.tsx';
 import type { CompletionHost } from './cm/completion.ts';
 import { splitFixes, type FixHost } from './cm/diagnostics.ts';
@@ -437,10 +438,7 @@ export const PageEditor = forwardRef<PageEditorHandle, PageEditorProps>(function
   return (
     <div className={`obs-editor ${settings.split ? 'is-split' : ''}`} data-testid="page-editor">
       <div className="obs-editor-bar" role="toolbar" aria-label="편집 도구">
-        <span className="obs-editor-bundle">
-          편집 묶음 <strong>{bundle.name}</strong>
-        </span>
-        <span className={`obs-editor-save is-${save.kind}`} data-testid="draft-save-state" aria-live="polite">
+        <span className={`obs-editor-save is-${save.kind}`} data-testid="draft-save-state" aria-live="polite" title={`${ORIGIN_TEXT[loaded.origin]} 고친 내용은 1초 뒤 편집 묶음 "${bundle.name}"의 초안으로 이 브라우저에 저장됩니다.`}>
           {saveText}
         </span>
         <span className="flex-1" />
@@ -458,23 +456,24 @@ export const PageEditor = forwardRef<PageEditorHandle, PageEditorProps>(function
         <button type="button" className="obs-button" aria-disabled={readOnly ? true : undefined} onClick={() => (readOnly ? undefined : fileInput.current?.click())} data-testid="insert-image">
           <ImagePlus className="size-3.5" aria-hidden="true" /> 이미지 넣기
         </button>
-        <button type="button" className="obs-button" aria-pressed={showOutput} onClick={() => setShowOutput(!showOutput)}>
-          <FileCode2 className="size-3.5" aria-hidden="true" /> 출력(MDX) 보기
-        </button>
-        <button type="button" className="obs-button" onClick={() => setSnapshotsOpen(true)} data-testid="open-snapshots">
-          <History className="size-3.5" aria-hidden="true" /> 지난 상태
-        </button>
-        <button
-          type="button"
-          className="obs-button"
-          aria-disabled={save.kind === 'clean' && loaded.origin !== 'draft' ? true : undefined}
-          onClick={() => {
-            if (save.kind === 'clean' && loaded.origin !== 'draft') appStore.toast('info', '초안 버리기: 이 페이지에는 아직 초안이 없습니다.');
-            else setConfirmDiscard(true);
-          }}
-        >
-          <Trash2 className="size-3.5" aria-hidden="true" /> 초안 버리기
-        </button>
+        <MoreMenu className="obs-button" testId="editor-more">
+          <button type="button" aria-pressed={showOutput} onClick={() => setShowOutput(!showOutput)}>
+            <FileCode2 className="size-3.5" aria-hidden="true" /> 출력(MDX) {showOutput ? '숨기기' : '보기'}
+          </button>
+          <button type="button" onClick={() => setSnapshotsOpen(true)} data-testid="open-snapshots">
+            <History className="size-3.5" aria-hidden="true" /> 지난 상태
+          </button>
+          <button
+            type="button"
+            aria-disabled={save.kind === 'clean' && loaded.origin !== 'draft' ? true : undefined}
+            onClick={() => {
+              if (save.kind === 'clean' && loaded.origin !== 'draft') appStore.toast('info', '초안 버리기: 이 페이지에는 아직 초안이 없습니다.');
+              else setConfirmDiscard(true);
+            }}
+          >
+            <Trash2 className="size-3.5" aria-hidden="true" /> 초안 버리기…
+          </button>
+        </MoreMenu>
         <input
           ref={fileInput}
           type="file"
@@ -490,10 +489,12 @@ export const PageEditor = forwardRef<PageEditorHandle, PageEditorProps>(function
           }}
         />
       </div>
-      <p className="obs-hint px-1">
-        {ORIGIN_TEXT[loaded.origin]} {loaded.isNew ? `새 페이지입니다(반영 뒤 주소 ${siteUrlOf(page.path)}). ` : ''}고친 내용은 1초 뒤 이 브라우저에 초안으로 저장되고, 편집 묶음 화면에서 반영 zip으로 내보냅니다.
-        {readOnly ? ' 다른 탭에서 고치는 중이라 읽기 전용입니다.' : ''}
-      </p>
+      {loaded.isNew || readOnly ? (
+        <p className="obs-hint px-1">
+          {loaded.isNew ? `새 페이지입니다. 반영하면 주소는 ${siteUrlOf(page.path)}입니다. ` : ''}
+          {readOnly ? '다른 탭에서 고치는 중이라 읽기 전용입니다.' : ''}
+        </p>
+      ) : null}
       {loaded.notes.length > 0 ? (
         <p className="obs-hint px-1">역변환 알림 {loaded.notes.length}개: {loaded.notes.map((note) => `${note.rule} ${note.message}`).join(' · ')}</p>
       ) : null}

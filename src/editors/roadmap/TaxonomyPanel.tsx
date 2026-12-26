@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, FolderPlus, FolderTree, MoveRight, Pencil, Shapes, SquarePlus, Trash2, type LucideIcon } from 'lucide-react';
 import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { MoreMenu } from '../../components/MoreMenu.tsx';
 import { fuzzyIncludes } from '../shared/keys.ts';
 import { href } from '../../app/router.ts';
 import type { TaxonomyWorkspace } from '../../app/taxonomy-actions.ts';
@@ -38,7 +39,13 @@ interface TaxonomyPanelProps extends TaxonomyHandlers {
 type Zone = 'before' | 'into' | 'after';
 
 function StatusBadge({ status }: { status: string }) {
-  if (status === 'published') return <span className="ps-tree-note">공개</span>;
+  if (status === 'published') return null;
+  if (status === 'draft')
+    return (
+      <span className="ps-tree-draft" title="작성 중">
+        <span className="sr-only">작성 중</span>
+      </span>
+    );
   return <span className={`ps-tree-note ps-status-${status}`}>{STATUS_LABEL[status as keyof typeof STATUS_LABEL] ?? status}</span>;
 }
 
@@ -96,15 +103,15 @@ export function TaxonomyPanel(props: TaxonomyPanelProps) {
     requestAnimationFrame(() => tree.current?.querySelector<HTMLElement>(`[data-tax="${CSS.escape(id)}"]`)?.focus());
   };
 
-  const buttons: { label: string; icon: LucideIcon; reason: string | null; run: () => void; text?: boolean }[] = [
+  const buttons: { label: string; icon: LucideIcon; reason: string | null; run: () => void; text?: boolean; more?: boolean }[] = [
     { label: '방법군 더하기', icon: FolderPlus, reason: editReason, run: props.onAddFamily, text: true },
     { label: '방법 더하기', icon: SquarePlus, reason: editReason ?? (taxonomy.roots.length ? null : '방법을 넣을 방법군을 먼저 만드세요.'), run: props.onAddMethod, text: true },
     { label: '위로', icon: ArrowUp, reason: editReason ?? needNode, run: () => props.onStep(-1) },
     { label: '아래로', icon: ArrowDown, reason: editReason ?? needNode, run: () => props.onStep(1) },
-    { label: '다른 방법군으로 옮기기', icon: MoveRight, reason: editReason ?? needNode, run: props.onMoveDialog },
-    { label: 'id 바꾸기', icon: Pencil, reason: editReason ?? needNode, run: props.onRename },
+    { label: '다른 방법군으로 옮기기', icon: MoveRight, reason: editReason ?? needNode, run: props.onMoveDialog, more: true },
+    { label: 'id 바꾸기', icon: Pencil, reason: editReason ?? needNode, run: props.onRename, more: true },
     { label: '지우기', icon: Trash2, reason: editReason ?? needNode, run: props.onDelete },
-    { label: '본문 열기', icon: BookOpen, reason: needNode, run: props.onOpenBody },
+    { label: '본문 열기', icon: BookOpen, reason: needNode, run: props.onOpenBody, more: true },
   ];
 
   const onKey = (event: KeyboardEvent<HTMLElement>, item: TaxonomyNode) => {
@@ -269,7 +276,7 @@ export function TaxonomyPanel(props: TaxonomyPanelProps) {
   return (
     <div className="ps-tax" data-testid="taxonomy-panel">
       <div role="toolbar" aria-label="분류 체계 도구" className="ps-tax-tools">
-        {buttons.map((button) => (
+        {buttons.filter((button) => !button.more).map((button) => (
           <button
             key={button.label}
             type="button"
@@ -283,8 +290,18 @@ export function TaxonomyPanel(props: TaxonomyPanelProps) {
             {button.text ? button.label : null}
           </button>
         ))}
+        <MoreMenu className="ps-button ps-button-sm" align="left">
+          {buttons
+            .filter((button) => button.more)
+            .map((button) => (
+              <button key={button.label} type="button" title={button.reason ?? undefined} aria-disabled={button.reason ? true : undefined} onClick={act(button.label, button.reason, button.run)}>
+                <button.icon className="size-3.5" aria-hidden="true" />
+                {button.label}
+              </button>
+            ))}
+        </MoreMenu>
       </div>
-      {editReason ? <p className="ps-note mb-2">{editReason}</p> : null}
+      {editReason ? <p className="ps-readonly">{editReason}</p> : null}
       {taxonomy.roots.length === 0 ? (
         <div className="ps-empty">
           <p>아직 방법군이 없습니다. "방법군 더하기"로 첫 방법군을 만들고, 그 안에 방법을 더합니다.</p>

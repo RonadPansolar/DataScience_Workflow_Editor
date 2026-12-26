@@ -176,7 +176,7 @@ export function propertyFields(kind: PageKind, order: readonly string[] = DEFAUL
       key === 'id'
         ? 'id는 id 바꾸기(F2)로 바꿉니다. 링크·이미지 이름·옛 id를 함께 고칩니다.'
         : key === 'created'
-          ? '만든 날은 고치지 않습니다(정책 12.4).'
+          ? '만든 날은 고치지 않습니다.'
           : key === 'type'
             ? '유형은 페이지 폴더가 정합니다.'
             : key === 'former_ids'

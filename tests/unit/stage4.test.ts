@@ -211,7 +211,7 @@ describe('새 페이지 규칙과 속성 칸(정책 12.4, 3.1)', () => {
     expect(domain.options?.map((option) => option.value)).toEqual(['business', 'statistics', 'preprocessing', 'visualization', 'modeling', 'evaluation']);
     expect(fields.find((field) => field.key === 'prerequisites')!.relation).toEqual(['theory']);
     expect(fields.find((field) => field.key === 'id')!.locked).toMatch('id 바꾸기');
-    expect(fields.find((field) => field.key === 'created')!.locked).toMatch('12.4');
+    expect(fields.find((field) => field.key === 'created')!.locked).toMatch('고치지 않습니다');
     expect(propertyFields('step').find((field) => field.key === 'theories')!.relation).toEqual(['theory']);
   });
 });

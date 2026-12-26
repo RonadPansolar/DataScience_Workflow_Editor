@@ -124,7 +124,7 @@ export function SourceScreen({ id }: { id: string | null }) {
     <>
       <ScreenHeader
         title="원본 묶음"
-        description="편집기가 불러온 라이브러리 파일과 그 기준 커밋입니다. 편집과 반영은 이 묶음을 기준으로 합니다(정책 12.9)."
+        description="편집기가 불러온 라이브러리 파일과 그 기준 커밋입니다. 편집과 반영은 이 묶음을 기준으로 합니다."
       />
       <div className="grid gap-4">
         <MissingContents bundle={bundle} />

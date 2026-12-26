@@ -1,3 +1,4 @@
+import { Fold } from '../editors/shared/Fold.tsx';
 import { useState, type FormEvent } from 'react';
 import { href } from '../app/router.ts';
 import { appStore, useAppState } from '../app/store.ts';
@@ -22,8 +23,7 @@ function TargetForm({ target, disabled }: { target: SourceTarget; disabled: bool
   }
 
   return (
-    <details className="mt-4">
-      <summary className="btn-link cursor-pointer">다른 저장소나 브랜치에서 불러오기</summary>
+    <Fold id="load-target" title="다른 저장소나 브랜치에서 불러오기" className="fold mt-3">
       <form className="mt-3 grid gap-3 sm:grid-cols-3" onSubmit={submit}>
         <label className="grid gap-1 text-sm">
           소유자
@@ -60,7 +60,7 @@ function TargetForm({ target, disabled }: { target: SourceTarget; disabled: bool
           </p>
         ) : null}
       </form>
-    </details>
+    </Fold>
   );
 }
 
@@ -79,7 +79,7 @@ export function LoadScreen() {
     <>
       <ScreenHeader
         title="라이브러리 불러오기"
-        description="편집기가 쓰는 원본 묶음(파일과 기준 커밋)을 만듭니다. content/, notebooks/, templates/ 아래 파일만 가져오고, 이 브라우저의 원문 보관소에 저장합니다."
+        description="라이브러리 파일을 이 브라우저로 가져옵니다. 고치기 전에 최신 main을 불러오세요."
       />
       <div className="grid gap-4">
         {!state.online ? (
@@ -104,7 +104,13 @@ export function LoadScreen() {
             <DetailList items={lastLoad.details} />
             {lastBundle ? (
               <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-                <a className="btn btn-primary" href={href(`/source/${lastBundle.id}`)}>
+                <a className="btn btn-secondary" href={href('/db')}>
+                  데이터베이스 편집기 열기
+                </a>
+                <a className="btn btn-secondary" href={href('/roadmap')}>
+                  로드맵 편집기 열기
+                </a>
+                <a className="btn-link" href={href(`/source/${lastBundle.id}`)}>
                   원본 묶음 보기
                 </a>
                 {sameCommit.map((other) => (
@@ -127,7 +133,7 @@ export function LoadScreen() {
             <code>
               {target.owner}/{target.name}
             </code>
-            의 <code>{target.ref}</code> 브랜치에서 파일을 받습니다. 로그인 없이 GitHub API를 두 번 부르고(시간당 60번 한도), 파일은 raw 주소로 받아 하나씩 해시를 대조합니다.
+            의 <code>{target.ref}</code> 브랜치에서 파일을 받고, 하나씩 해시를 대조합니다. 로그인은 필요 없습니다.
           </p>
           <div className="mt-4">
             <button type="button" className="btn btn-primary" disabled={busy || !state.online} onClick={() => void appStore.loadFromGitHub()}>

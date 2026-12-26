@@ -2,8 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { utf8 } from '../../src/core/bytes.ts';
 import { readChangeBundle } from '../../src/core/bundle/read.ts';
-import { expectNoAxeViolations, expectNoPageScroll, routeGitHub, watchPage } from './helpers.ts';
-import { createBundle, extensionFiles, loadRoadmapLibrary } from './roadmap-helpers.ts';
+import { expectClearControls, expectNoAxeViolations, expectNoPageScroll, openFold, routeGitHub, watchPage } from './helpers.ts';
+import { createBundle, extensionFiles, loadRoadmapLibrary, openProblems } from './roadmap-helpers.ts';
 
 // 슬롯 탭, 커버리지 표, 어휘 표, 화면 전환 탭(정책안 7절, 9절, 14.5, 15.11).
 
@@ -28,7 +28,8 @@ test('작업에 슬롯을 더해 고치고, 커버리지와 어휘 표에서 보
   // 1) 커버리지에서 작업을 골라 권장안으로 슬롯을 만듭니다.
   await screens.getByRole('button', { name: '커버리지' }).click();
   const coverage = page.getByTestId('coverage');
-  await expect(coverage).toContainText('슬롯 0개');
+  await expect(coverage.getByRole('button', { name: '만든 슬롯 0' })).toBeVisible();
+  await expectClearControls(page, '커버리지');
   await coverage.getByRole('button', { name: /^슬롯 더하기.*mo-build-model/ }).click();
   const dialog = page.getByTestId('slot-new-dialog');
   await dialog.getByRole('button', { name: /^학습 알고리즘/ }).click();
@@ -43,11 +44,12 @@ test('작업에 슬롯을 더해 고치고, 커버리지와 어휘 표에서 보
   // 2) 오른쪽 "슬롯" 탭: 이어서 누른 값도 잃지 않습니다.
   const panel = right.getByTestId('slot-panel');
   await expect(panel.getByRole('button', { name: /^학습 알고리즘/, expanded: true })).toBeVisible();
+  await openFold(panel, 'slot-more');
   await panel.locator('[data-field="consumes"]').getByRole('checkbox').nth(1).check();
   await panel.locator('[data-field="consumes"]').getByRole('checkbox').nth(3).check();
   await panel.locator('[data-field="produces"]').getByRole('checkbox').nth(5).check();
-  await panel.getByLabel('설명 description').fill('비교할 모델을 고릅니다');
-  await panel.getByLabel('설명 description').blur();
+  await panel.getByRole('textbox', { name: '설명' }).fill('비교할 모델을 고릅니다');
+  await panel.getByRole('textbox', { name: '설명' }).blur();
   await expect(panel.locator('[data-field="consumes"]').getByRole('checkbox', { checked: true })).toHaveCount(4);
   await expect(panel.locator('[data-field="produces"]').getByRole('checkbox', { checked: true })).toHaveCount(3);
   await expectNoAxeViolations(page);
@@ -72,18 +74,21 @@ test('작업에 슬롯을 더해 고치고, 커버리지와 어휘 표에서 보
   await expect(badge).toHaveAttribute('data-level', /warning|error/);
   await screens.getByRole('button', { name: '캔버스' }).click();
   await right.getByRole('tab', { name: '속성' }).click();
-  const warning = editor.getByRole('region', { name: '아래 패널' }).locator('li', { hasText: '[S-7]' }).filter({ hasText: 'baseline' });
-  await warning.getByRole('button', { name: '보기' }).click();
+  const problems = await openProblems(page);
+  await problems.getByRole('button', { name: /\[S-7\].*baseline/ }).click();
   await expect(panel.getByRole('button', { name: /^기준 모델/, expanded: true })).toBeVisible();
-  await warning.getByRole('button', { name: '커버리지 표' }).click();
-  await expect(coverage).toContainText('슬롯 2개');
+  await problems.getByRole('button', { name: '커버리지 표' }).click();
+  await expect(coverage.getByRole('button', { name: '만든 슬롯 2' })).toBeVisible();
+  // 표 화면은 표만으로 시작하고, 줄을 누르면 오른쪽 패널이 열립니다.
+  await expect(right).toHaveCount(0);
+  await coverage.getByRole('button', { name: '기준 모델' }).click();
 
   // 5) 지우고 되돌립니다.
   await panel.getByRole('button', { name: '기준 모델 지우기' }).click();
   await page.getByRole('dialog').getByRole('button', { name: /지우기/ }).last().click();
-  await expect(coverage).toContainText('슬롯 1개');
+  await expect(coverage.getByRole('button', { name: '만든 슬롯 1' })).toBeVisible();
   await page.keyboard.press('ControlOrMeta+z');
-  await expect(coverage).toContainText('슬롯 2개');
+  await expect(coverage.getByRole('button', { name: '만든 슬롯 2' })).toBeVisible();
 
   // 6) 어휘: 쓰는 곳에서 슬롯으로 가고, 더하고 거두고 폐기합니다.
   await screens.getByRole('button', { name: '어휘' }).click();
@@ -100,13 +105,14 @@ test('작업에 슬롯을 더해 고치고, 커버리지와 어휘 표에서 보
   await term.getByTestId('vocab-description').fill('메모리가 적은 기기에서 돌립니다');
   await term.getByRole('button', { name: '더하기', exact: true }).click();
   await expect(vocab.locator('[data-term="edge-device"]')).toContainText('새 값');
+  await expectClearControls(page, '어휘');
   await expectNoAxeViolations(page);
   const first = vocab.locator('[data-term]').first();
   await first.getByRole('button', { name: /^폐기 ?: / }).click();
   await page.getByTestId('vocab-deprecate').getByRole('button', { name: '폐기하기' }).click();
   await expect(first).toContainText('폐기 풀기');
   await page.keyboard.press('ControlOrMeta+z');
-  await expect(first).toContainText('쓰는 중');
+  await expect(first).not.toContainText('폐기 풀기');
   await vocab.locator('[data-term="edge-device"]').getByRole('button', { name: /더하기 거두기/ }).click();
   await expect(vocab.locator('[data-term="edge-device"]')).toHaveCount(0);
 
@@ -118,6 +124,8 @@ test('작업에 슬롯을 더해 고치고, 커버리지와 어휘 표에서 보
   await expectNoAxeViolations(page);
 
   // 8) 반영 zip에 슬롯이 든 로드맵과 CHANGELOG가 담기고, main이 더 나아가 저절로 닫히지 않아도 합쳐진 것을 알립니다.
+  // 내보내기 단추의 수는 편집 묶음 화면과 같습니다(저절로 더하는 CHANGELOG 포함).
+  await expect(editor.getByRole('button', { name: /^내보내기/ })).toContainText('바뀐 파일 2');
   await page.goto('./#/bundle');
   await expect(page.getByTestId('roadmap-version')).toContainText('v2');
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-applicable').click()]);
@@ -162,6 +170,7 @@ test('낮은 창에서도 표와 패널은 칸 안에서만 스크롤하고 창 
     await tab.click();
     await expectNoPageScroll(page, `어휘 ${await tab.innerText()}`);
   }
+  await editor.getByRole('button', { name: '왼쪽 패널', exact: true }).click();
   await editor.getByRole('tab', { name: '분류 체계' }).click();
   await editor.getByRole('treeitem', { name: /^로지스틱 회귀 / }).click();
   await expect(page.getByTestId('method-form')).toBeVisible();

@@ -3,6 +3,7 @@ import { useId, useState } from 'react';
 import { VOCAB_GROUP_LABEL, VOCAB_GROUPS, type Vocab, type VocabGroup, type VocabValue } from '@dsl/schema/extension';
 import { FormDialog } from '../../components/FormDialog.tsx';
 import { addTerm, deprecateProblem, deprecateTerm, keyProblem, restoreTerm, termKey, updateTerm, withdrawTerm, type TermUse } from '../../core/roadmap/vocab-edit.ts';
+import { useHint } from '../shared/Fold.tsx';
 import { PanelTabs } from '../shared/PanelTabs.tsx';
 
 // 어휘 표(정책안 9절, 15.11): 묶음마다 탭 하나. 지우기는 없고 폐기만 있습니다(9.3). 캔버스 자리를 씁니다(14.5).
@@ -130,60 +131,64 @@ export function VocabView({
   const isNew = (key: string) => base !== null && !base[group].some((item) => item.key === key);
   const blocked = Boolean(editReason);
   const name = (key: string) => `${VOCAB_GROUP_LABEL[group]} ${key}`;
+  const help = useHint('어휘', 'vocab-hint', '방법, 슬롯, 레시피가 함께 쓰는 낱말입니다. 값은 지우거나 key를 바꾸지 않고, 더 쓰지 않을 값은 폐기합니다. 어휘를 바꿔도 로드맵 판은 오르지 않습니다.');
   const table = (
     <>
-      <p className="ps-note">{GROUP_HINT[group]}</p>
+      <div className="ps-screen-head">
+        <p className="ps-note flex-1">{GROUP_HINT[group]}</p>
+        <button type="button" className="ps-button" disabled={blocked} title={editReason ?? undefined} onClick={() => setDialog({ kind: 'add' })}>
+          <Plus className="size-3.5" aria-hidden="true" /> {VOCAB_GROUP_LABEL[group]} 더하기
+        </button>
+      </div>
       <div className="ps-table-wrap" tabIndex={0} role="region" aria-label={`${VOCAB_GROUP_LABEL[group]} 표`}>
         <table className="ps-table">
           <thead>
             <tr>
-              <th scope="col">화면 이름</th>
-              <th scope="col">key</th>
+              <th scope="col">이름</th>
               <th scope="col">설명</th>
-              <th scope="col">설명 페이지</th>
-              <th scope="col" className="is-number">
-                쓰는 곳
-              </th>
-              <th scope="col">상태</th>
-              <th scope="col">할 일</th>
+              <th scope="col">쓰는 곳</th>
+              <th scope="col">고치기</th>
             </tr>
           </thead>
           <tbody>
             {vocab[group].map((value) => {
               const count = usesOf(value.key).length;
+              const mark = value.deprecated ? `폐기${value.replaced_by ? ` → ${value.replaced_by}` : ''}` : isNew(value.key) ? '새 값' : null;
               return (
                 <tr key={value.key} data-term={value.key} className={marked === termKey(group, value.key) ? 'is-selected' : ''}>
-                  <th scope="row">{value.label}</th>
+                  <th scope="row">
+                    {value.label}
+                    {mark ? <span className="ps-mark">{mark}</span> : null}
+                    <code className="ps-note block">{value.key}</code>
+                  </th>
                   <td>
-                    <code>{value.key}</code>
+                    {value.description}
+                    {value.page ? <span className="ps-note block">설명 페이지 {value.page}</span> : null}
                   </td>
-                  <td>{value.description}</td>
-                  <td>{value.page ? <code>{value.page}</code> : ''}</td>
-                  <td className="is-number">
+                  <td>
                     {count ? (
-                      <button type="button" className="ps-link" onClick={() => setDialog({ kind: 'uses', value })}>
+                      <button type="button" className="ps-button ps-button-sm" onClick={() => setDialog({ kind: 'uses', value })}>
                         {count}곳<span className="sr-only"> 보기: {value.label}</span>
                       </button>
                     ) : (
-                      '0곳'
+                      <span className="ps-note">0곳</span>
                     )}
                   </td>
-                  <td>{value.deprecated ? `폐기${value.replaced_by ? ` → ${value.replaced_by}` : ''}` : isNew(value.key) ? '새 값' : '쓰는 중'}</td>
                   <td>
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" className="ps-link" disabled={blocked} onClick={() => setDialog({ kind: 'edit', value })}>
+                    <div className="flex gap-1.5">
+                      <button type="button" className="ps-button ps-button-sm" disabled={blocked} title={editReason ?? undefined} onClick={() => setDialog({ kind: 'edit', value })}>
                         고치기<span className="sr-only">: {value.label}</span>
                       </button>
                       {isNew(value.key) ? (
-                        <button type="button" className="ps-link" disabled={blocked || count > 0} title={count > 0 ? '쓰는 곳이 있어 거둘 수 없습니다.' : undefined} onClick={() => onEdit(`${name(value.key)} 더하기 거두기`, (now) => withdrawTerm(now, base, group, value.key))}>
+                        <button type="button" className="ps-button ps-button-sm" disabled={blocked || count > 0} title={count > 0 ? '쓰는 곳이 있어 거둘 수 없습니다.' : undefined} onClick={() => onEdit(`${name(value.key)} 더하기 거두기`, (now) => withdrawTerm(now, base, group, value.key))}>
                           더하기 거두기<span className="sr-only">: {value.label}</span>
                         </button>
                       ) : value.deprecated ? (
-                        <button type="button" className="ps-link" disabled={blocked} onClick={() => onEdit(`${name(value.key)} 폐기 풀기`, (now) => restoreTerm(now, group, value.key))}>
+                        <button type="button" className="ps-button ps-button-sm" disabled={blocked} onClick={() => onEdit(`${name(value.key)} 폐기 풀기`, (now) => restoreTerm(now, group, value.key))}>
                           폐기 풀기<span className="sr-only">: {value.label}</span>
                         </button>
                       ) : (
-                        <button type="button" className="ps-link" disabled={blocked} onClick={() => setDialog({ kind: 'deprecate', value })}>
+                        <button type="button" className="ps-button ps-button-sm" disabled={blocked} title={editReason ?? undefined} onClick={() => setDialog({ kind: 'deprecate', value })}>
                           폐기<span className="sr-only">: {value.label}</span>
                         </button>
                       )}
@@ -199,14 +204,12 @@ export function VocabView({
   );
   return (
     <div className="ps-screen-body" data-testid="vocab">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="ps-screen-head">
         <h2 className="ps-screen-title">어휘</h2>
-        <button type="button" className="ps-button" disabled={blocked} title={editReason ?? undefined} onClick={() => setDialog({ kind: 'add' })}>
-          <Plus className="size-3.5" aria-hidden="true" /> {VOCAB_GROUP_LABEL[group]} 더하기
-        </button>
+        {help.button}
       </div>
-      <p className="ps-note">방법, 슬롯, 레시피가 함께 쓰는 낱말입니다. 값은 지우거나 key를 바꾸지 않고, 더 쓰지 않을 값은 폐기합니다. 어휘를 바꿔도 로드맵 판은 오르지 않습니다.</p>
-      {editReason ? <p className="ps-readonly">{editReason}</p> : null}
+      {help.text}
+      {editReason ? <p className="ps-readonly mt-2">{editReason}</p> : null}
       <PanelTabs
         label="어휘 묶음"
         active={group}

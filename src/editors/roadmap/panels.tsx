@@ -1,8 +1,9 @@
-import { CircleAlert, ExternalLink, Info, Lock, TriangleAlert } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleAlert, CircleHelp, ExternalLink, Info, Lock, TriangleAlert, X } from 'lucide-react';
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import type { RoadmapProblem } from '../../core/roadmap/checks.ts';
 import type { RoadmapView, ViewEdge, ViewNode } from '../../core/roadmap/view.ts';
 import { formatKeys, fuzzyIncludes } from '../shared/keys.ts';
+import { Fold } from '../shared/Fold.tsx';
 import { PanelTabs } from '../shared/PanelTabs.tsx';
 import { levelLabel, nodeTypeLabel, statusLabel } from './Canvas.tsx';
 import { ACTION_TOOLS, TOOLS, type ToolDef } from './tools.ts';
@@ -12,6 +13,15 @@ const SIDE_LABEL: Record<string, string> = { top: '위', right: '오른쪽', bot
 
 function Empty({ children }: { children: ReactNode }) {
   return <p className="ps-empty">{children}</p>;
+}
+
+/** 패널 머리의 접기 단추(정책안 14.6) */
+function ClosePanel({ label, onClose }: { label: string; onClose: () => void }) {
+  return (
+    <button type="button" className="ps-icon-button ps-panel-close" aria-label={`${label} 접기`} title={`${label} 접기`} onClick={onClose}>
+      <X className="size-3.5" aria-hidden="true" />
+    </button>
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -26,9 +36,10 @@ interface LeftPanelProps {
   readonly onTab: (tab: string) => void;
   /** "분류 체계" 탭(14.5) */
   readonly taxonomy: ReactNode;
+  readonly onClose: () => void;
 }
 
-function NodeLink({ node, selected, onPick, prefix }: { node: ViewNode; selected: boolean; onPick: (id: string) => void; prefix?: string }) {
+function NodeLink({ node, selected, onPick, prefix, note }: { node: ViewNode; selected: boolean; onPick: (id: string) => void; prefix?: string; note?: string }) {
   return (
     <button type="button" className="ps-tree-item" aria-current={selected ? 'true' : undefined} onClick={() => onPick(node.id)}>
       <span className={`ps-tree-dot ps-tree-dot-${node.type}`} style={{ '--phase': node.color } as CSSProperties} aria-hidden="true" />
@@ -36,51 +47,82 @@ function NodeLink({ node, selected, onPick, prefix }: { node: ViewNode; selected
         {prefix}
         {node.title}
       </span>
-      {node.type === 'task' && node.status === 'draft' ? <span className="ps-tree-note">작성 중</span> : null}
+      {note ? <span className="ps-tree-note">{note}</span> : null}
+      {node.type === 'task' && node.status === 'draft' ? (
+        <span className="ps-tree-draft" title="작성 중">
+          <span className="sr-only">작성 중</span>
+        </span>
+      ) : null}
     </button>
   );
 }
 
-export function LeftPanel({ view, selection, onPick, tab, onTab, taxonomy }: LeftPanelProps) {
+export function LeftPanel({ view, selection, onPick, tab, onTab, taxonomy, onClose }: LeftPanelProps) {
   const [query, setQuery] = useState('');
+  // 단계는 접어 두고, 고른 노드가 든 단계만 저절로 폅니다. 직접 접고 편 것이 먼저입니다.
+  const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map());
   const phases = useMemo(() => (view?.nodes ?? []).filter((node) => node.type === 'phase').sort((a, b) => (a.order ?? 0) - (b.order ?? 0)), [view]);
   const results = useMemo(() => {
     if (!view || !query.trim()) return [];
     return view.nodes.filter((node) => fuzzyIncludes(`${node.title} ${node.id} ${node.description} ${node.crispTask ?? ''}`, query));
   }, [view, query]);
 
+  const isOpen = (phase: ViewNode) => opened.get(phase.id) ?? (view?.nodes.some((node) => selection.has(node.id) && (node.id === phase.id || node.parent === phase.id)) ?? false);
+  const allOpen = phases.length > 0 && phases.every(isOpen);
+  const drafts = view?.nodes.some((node) => node.type === 'task' && node.status === 'draft') ?? false;
   const outline = view ? (
-    <ul className="ps-tree" aria-label="로드맵 개요">
-      {phases.map((phase) => {
-        const kids = view.nodes.filter((node) => node.parent === phase.id).sort((a, b) => a.y - b.y);
-        return (
-          <li key={phase.id}>
-            <NodeLink node={phase} selected={selection.has(phase.id)} onPick={onPick} prefix={`${phase.order}. `} />
+    <>
+      <div className="ps-outline-head">
+        <button type="button" className="ps-button ps-button-sm" onClick={() => setOpened(new Map(phases.map((phase) => [phase.id, !allOpen])))}>
+          {allOpen ? <ChevronsDownUp className="size-3.5" aria-hidden="true" /> : <ChevronsUpDown className="size-3.5" aria-hidden="true" />}
+          {allOpen ? '모두 접기' : '모두 펼치기'}
+        </button>
+        {drafts ? (
+          <span className="ps-note" aria-hidden="true">
+            <span className="ps-tree-draft" /> 작성 중
+          </span>
+        ) : null}
+      </div>
+      <ul className="ps-tree" aria-label="로드맵 개요">
+        {phases.map((phase) => {
+          const kids = view.nodes.filter((node) => node.parent === phase.id).sort((a, b) => a.y - b.y);
+          const open = isOpen(phase);
+          return (
+            <li key={phase.id}>
+              <div className="ps-tree-row">
+                <button type="button" className="ps-tree-toggle" aria-expanded={open} aria-label={`${phase.title} ${open ? '접기' : '펼치기'}`} onClick={() => setOpened(new Map(opened).set(phase.id, !open))}>
+                  {open ? <ChevronDown className="size-3.5" aria-hidden="true" /> : <ChevronRight className="size-3.5" aria-hidden="true" />}
+                </button>
+                <NodeLink node={phase} selected={selection.has(phase.id)} onPick={onPick} prefix={`${phase.order}. `} {...(open ? {} : { note: `${kids.length}개` })} />
+              </div>
+              {open ? (
+                <ul className="ps-tree-children">
+                  {kids.map((node) => (
+                    <li key={node.id}>
+                      <NodeLink node={node} selected={selection.has(node.id)} onPick={onPick} prefix={node.type === 'task' ? `${node.order ?? '–'} · ` : ''} />
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </li>
+          );
+        })}
+        {view.nodes.some((node) => node.type === 'deliverable') ? (
+          <li>
+            <p className="ps-tree-group">최종 산출물</p>
             <ul className="ps-tree-children">
-              {kids.map((node) => (
-                <li key={node.id}>
-                  <NodeLink node={node} selected={selection.has(node.id)} onPick={onPick} prefix={node.type === 'task' ? `${node.order ?? '–'} · ` : '◇ '} />
-                </li>
-              ))}
+              {view.nodes
+                .filter((node) => node.type === 'deliverable')
+                .map((node) => (
+                  <li key={node.id}>
+                    <NodeLink node={node} selected={selection.has(node.id)} onPick={onPick} />
+                  </li>
+                ))}
             </ul>
           </li>
-        );
-      })}
-      {view.nodes.some((node) => node.type === 'deliverable') ? (
-        <li>
-          <p className="ps-tree-group">최종 산출물</p>
-          <ul className="ps-tree-children">
-            {view.nodes
-              .filter((node) => node.type === 'deliverable')
-              .map((node) => (
-                <li key={node.id}>
-                  <NodeLink node={node} selected={selection.has(node.id)} onPick={onPick} />
-                </li>
-              ))}
-          </ul>
-        </li>
-      ) : null}
-    </ul>
+        ) : null}
+      </ul>
+    </>
   ) : (
     <Empty>로드맵을 불러오면 단계와 작업이 여기에 나무 모양으로 보입니다.</Empty>
   );
@@ -126,9 +168,9 @@ export function LeftPanel({ view, selection, onPick, tab, onTab, taxonomy }: Lef
       tabs={[
         { id: 'outline', label: '개요', content: outline },
         { id: 'taxonomy', label: '분류 체계', content: taxonomy },
-        { id: 'changes', label: '변경', content: <Empty>아직 바뀐 것이 없습니다. 노드를 옮기거나 더하면 편집 묶음에 쌓여 여기에 보입니다(5단계).</Empty> },
         { id: 'find', label: '찾기', content: find },
       ]}
+      trailing={<ClosePanel label="왼쪽 패널" onClose={onClose} />}
     />
   );
 }
@@ -157,21 +199,20 @@ interface RightPanelProps {
   readonly slotPanel?: ReactNode;
   /** 더 보일 탭(작업자 제안 등) */
   readonly extraTabs?: readonly { readonly id: string; readonly label: string; readonly content: ReactNode }[];
+  readonly onClose: () => void;
 }
 
-function Field({ label, children, locked = true }: { label: string; children: ReactNode; locked?: boolean }) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
-      <dt>
-        {label}
-        {locked ? <Lock className="ml-1 inline size-3 opacity-70" aria-label="읽기 전용" /> : null}
-      </dt>
+      <dt>{label}</dt>
       <dd>{children}</dd>
     </>
   );
 }
 
-function NodeProps({ node, view, problems, onPick, onOpenInDb }: { node: ViewNode; view: RoadmapView; problems: readonly RoadmapProblem[]; onPick: (id: string) => void; onOpenInDb: (id: string) => void }) {
+/** 고른 노드: 제목과 상태 → 고칠 값 → 문제 → 접어 둔 것(엣지, 자세한 정보) */
+function NodeProps({ node, view, problems, onPick, onOpenInDb, editor }: { node: ViewNode; view: RoadmapView; problems: readonly RoadmapProblem[]; onPick: (id: string) => void; onOpenInDb: (id: string) => void; editor: ReactNode }) {
   const parent = node.parent ? view.nodes.find((candidate) => candidate.id === node.parent) : null;
   const out = view.edges.filter((edge) => edge.from === node.id);
   const incoming = view.edges.filter((edge) => edge.to === node.id);
@@ -179,125 +220,123 @@ function NodeProps({ node, view, problems, onPick, onOpenInDb }: { node: ViewNod
   const relX = parent ? node.x - parent.x : node.x;
   const relY = parent ? node.y - parent.y : node.y;
   const mine = problems.filter((problem) => problem.target === node.id);
+  const status = node.type === 'task' ? statusLabel(node.status) : null;
   return (
     <div className="ps-props">
-      <h3 className="ps-props-title">
-        {nodeTypeLabel(node)} · {node.title}
-      </h3>
-      <dl className="ps-kv">
-        <Field label="id">
-          <code>{node.id}</code>
-        </Field>
-        <Field label="종류">{nodeTypeLabel(node)}</Field>
-        {parent ? (
-          <Field label="부모 단계">
-            <button type="button" className="ps-link" onClick={() => onPick(parent.id)}>
-              {parent.title}
-            </button>
-          </Field>
-        ) : null}
-        <Field label="제목">
-          {node.title}
-          {node.type === 'task' ? <span className="ps-note"> · 작업 단계 페이지의 값</span> : null}
-        </Field>
-        {node.description ? <Field label="설명">{node.description}</Field> : null}
-        {node.type === 'task' ? (
-          <>
-            <Field label="순서">{node.order ?? '없음'}번째</Field>
-            <Field label="상태">{statusLabel(node.status) ?? '없음'}</Field>
-            {node.level ? <Field label="난이도">{levelLabel(node.level)}</Field> : null}
-            <Field label="선택 작업">{node.optional ? '예' : '아니오'}</Field>
-            {node.crispTask ? <Field label="CRISP-DM 작업">{node.crispTask}</Field> : null}
-            {node.outputs.length ? (
-              <Field label="산출물">
-                <ul className="ps-list">
-                  {node.outputs.map((output) => (
-                    <li key={output}>{output}</li>
-                  ))}
-                </ul>
-              </Field>
-            ) : null}
-          </>
-        ) : null}
-        <Field label="위치">
-          x {relX}, y {relY}
-          <span className="ps-note"> · {parent ? '단계 상자 안, ' : ''}{node.placed ? 'JSON에 적은 좌표' : '기본 배치'}</span>
-        </Field>
-        <Field label="크기">
-          {node.width} × {node.height}
-        </Field>
-        {node.page ? (
-          <Field label="짝 페이지">
-            <code className="break-all">{node.page.path}</code>
-          </Field>
-        ) : null}
-      </dl>
+      <p className="ps-props-kind">
+        {nodeTypeLabel(node)}
+        {parent ? ` · ${parent.title}` : ''}
+        {status ? ` · ${status}` : ''}
+      </p>
+      <h3 className="ps-props-title">{node.title}</h3>
+      {node.description && node.type === 'task' ? <p className="ps-props-desc">{node.description}</p> : null}
       {node.page ? (
-        <button type="button" className="ps-button mt-2" onClick={() => onOpenInDb(node.id)}>
-          <ExternalLink className="size-3.5" aria-hidden="true" /> 데이터베이스 편집기에서 열기
+        <button type="button" className="ps-button mb-3" onClick={() => onOpenInDb(node.id)}>
+          <ExternalLink className="size-3.5" aria-hidden="true" /> 제목·설명·본문 고치기
         </button>
       ) : null}
-      <h4 className="ps-subhead">이어진 엣지</h4>
-      {out.length + incoming.length === 0 ? <Empty>이어진 엣지가 없습니다.</Empty> : null}
-      <ul className="ps-list">
-        {out.map((edge) => (
-          <li key={edge.id}>
-            <button type="button" className="ps-link" onClick={() => onPick(edge.to)}>
-              나감 · {EDGE_TYPE_LABEL[edge.type]}
-              {edge.label ? `(${edge.label})` : ''} → {titleOf(edge.to)}
-            </button>
-          </li>
-        ))}
-        {incoming.map((edge) => (
-          <li key={edge.id}>
-            <button type="button" className="ps-link" onClick={() => onPick(edge.from)}>
-              들어옴 · {EDGE_TYPE_LABEL[edge.type]}
-              {edge.label ? `(${edge.label})` : ''} ← {titleOf(edge.from)}
-            </button>
-          </li>
-        ))}
-      </ul>
-      <h4 className="ps-subhead">이 노드의 문제</h4>
+      {editor}
       {mine.length ? (
+        <>
+          <h4 className="ps-subhead">이 노드의 문제</h4>
+          <ul className="ps-list mb-3">
+            {mine.map((problem, index) => (
+              <li key={index} className={problem.level === 'error' ? 'ps-error-text' : ''}>
+                {problem.message.replace(/^\[[A-Z]+-\d+\]\s*/, '').replace(`${node.id} `, '')}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      <Fold id="node-edges" title="이어진 엣지" note={`${out.length + incoming.length}개`}>
         <ul className="ps-list">
-          {mine.map((problem, index) => (
-            <li key={index} className={problem.level === 'error' ? 'ps-error-text' : ''}>
-              {problem.message}
+          {out.map((edge) => (
+            <li key={edge.id}>
+              <button type="button" className="ps-link" onClick={() => onPick(edge.to)}>
+                나감 · {EDGE_TYPE_LABEL[edge.type]}
+                {edge.label ? `(${edge.label})` : ''} → {titleOf(edge.to)}
+              </button>
+            </li>
+          ))}
+          {incoming.map((edge) => (
+            <li key={edge.id}>
+              <button type="button" className="ps-link" onClick={() => onPick(edge.from)}>
+                들어옴 · {EDGE_TYPE_LABEL[edge.type]}
+                {edge.label ? `(${edge.label})` : ''} ← {titleOf(edge.from)}
+              </button>
             </li>
           ))}
         </ul>
-      ) : (
-        <Empty>문제가 없습니다.</Empty>
-      )}
+      </Fold>
+      <Fold id="node-details" title="자세한 정보">
+        <dl className="ps-kv">
+          <Field label="id">
+            <code>{node.id}</code>
+          </Field>
+          {node.description && node.type !== 'task' ? <Field label="설명">{node.description}</Field> : null}
+          {node.type === 'task' ? (
+            <>
+              {node.level ? <Field label="난이도">{levelLabel(node.level)}</Field> : null}
+              {editor ? null : (
+                <>
+                  <Field label="순서">{node.order ?? '없음'}번째</Field>
+                  <Field label="선택 작업">{node.optional ? '예' : '아니오'}</Field>
+                </>
+              )}
+              {node.crispTask ? <Field label="CRISP-DM 작업">{node.crispTask}</Field> : null}
+              {node.outputs.length ? <Field label="산출물">{node.outputs.join(', ')}</Field> : null}
+            </>
+          ) : null}
+{editor ? null : (<>
+          <Field label="위치">
+            x {relX}, y {relY}
+            <span className="ps-note"> · {parent ? '단계 상자 안, ' : ''}{node.placed ? 'JSON에 적은 좌표' : '기본 배치'}</span>
+          </Field>
+          <Field label="크기">
+            {node.width} × {node.height}
+          </Field>
+</>)}
+          {node.page ? (
+            <Field label="짝 페이지">
+              <code className="break-all">{node.page.path}</code>
+            </Field>
+          ) : null}
+        </dl>
+      </Fold>
     </div>
   );
 }
 
-function EdgeProps({ edge, view, onPick }: { edge: ViewEdge; view: RoadmapView; onPick: (id: string) => void }) {
+function EdgeProps({ edge, view, onPick, editor }: { edge: ViewEdge; view: RoadmapView; onPick: (id: string) => void; editor: ReactNode }) {
   const titleOf = (id: string) => view.nodes.find((candidate) => candidate.id === id)?.title ?? id;
   return (
     <div className="ps-props">
-      <h3 className="ps-props-title">엣지 · {EDGE_TYPE_LABEL[edge.type]}</h3>
-      <dl className="ps-kv">
-        <Field label="id">
-          <code>{edge.id}</code>
-        </Field>
-        <Field label="종류">{EDGE_TYPE_LABEL[edge.type]}</Field>
-        <Field label="출발">
-          <button type="button" className="ps-link" onClick={() => onPick(edge.from)}>
-            {titleOf(edge.from)}
-          </button>
-        </Field>
-        <Field label="도착">
-          <button type="button" className="ps-link" onClick={() => onPick(edge.to)}>
-            {titleOf(edge.to)}
-          </button>
-        </Field>
-        <Field label="라벨">{edge.label ?? '없음'}</Field>
-        <Field label="손잡이">
-          {SIDE_LABEL[edge.fromSide]} → {SIDE_LABEL[edge.toSide]}
-        </Field>
-      </dl>
+      <p className="ps-props-kind">엣지 · {EDGE_TYPE_LABEL[edge.type]}</p>
+      <h3 className="ps-props-title">
+        <button type="button" className="ps-link" onClick={() => onPick(edge.from)}>
+          {titleOf(edge.from)}
+        </button>{' '}
+        →{' '}
+        <button type="button" className="ps-link" onClick={() => onPick(edge.to)}>
+          {titleOf(edge.to)}
+        </button>
+      </h3>
+      {editor}
+      <Fold id="edge-details" title="자세한 정보">
+        <dl className="ps-kv">
+          <Field label="id">
+            <code>{edge.id}</code>
+          </Field>
+          {editor ? null : (
+            <>
+              <Field label="라벨">{edge.label ?? '없음'}</Field>
+              <Field label="방향">
+                {SIDE_LABEL[edge.fromSide]} → {SIDE_LABEL[edge.toSide]}
+              </Field>
+            </>
+          )}
+        </dl>
+      </Fold>
     </div>
   );
 }
@@ -317,10 +356,10 @@ export function RightPanel(props: RightPanelProps) {
 
   let properties: ReactNode;
   if (!view) properties = <Empty>로드맵을 불러오면 고른 노드나 엣지의 속성이 여기에 보입니다.</Empty>;
-  else if (node) properties = <NodeProps node={node} view={view} problems={props.problems} onPick={props.onPick} onOpenInDb={props.onOpenInDb} />;
-  else if (edge) properties = <EdgeProps edge={edge} view={view} onPick={props.onPick} />;
-  else if (ids.length > 1) properties = props.editor ? null : <Empty>{ids.length}개를 골랐습니다. 편집 묶음을 열면 공통 필드(선택 작업, 기본 배치로)를 한꺼번에 고칩니다.</Empty>;
-  else properties = <Empty>캔버스나 개요에서 노드를 고르면 속성이 보입니다. Tab으로 노드를 옮겨 다니고 Enter로 여기를 엽니다.</Empty>;
+  else if (node) properties = <NodeProps node={node} view={view} problems={props.problems} onPick={props.onPick} onOpenInDb={props.onOpenInDb} editor={props.editor ?? null} />;
+  else if (edge) properties = <EdgeProps edge={edge} view={view} onPick={props.onPick} editor={props.editor ?? null} />;
+  else if (ids.length > 1) properties = props.editor ?? <Empty>{ids.length}개를 골랐습니다. 편집 묶음을 열면 공통 필드(선택 작업, 기본 배치로)를 한꺼번에 고칩니다.</Empty>;
+  else properties = <Empty>캔버스나 개요에서 고칠 것을 고르세요.</Empty>;
 
   // 고른 것도 없고 고칠 수 없는 까닭도 없으면 안내할 것이 없습니다.
   const readOnlyNote = props.editor || (!props.readOnlyReason && ids.length === 0) ? null : (
@@ -348,7 +387,6 @@ export function RightPanel(props: RightPanelProps) {
             <tool.icon className="size-4 shrink-0" aria-hidden="true" />
             <span>
               <strong>{tool.label}</strong> <kbd>{formatKeys(tool.keys)}</kbd> — {tool.description}
-              {tool.disabledReason ? <span className="ps-note"> (5단계)</span> : null}
             </span>
           </li>
         ))}
@@ -379,7 +417,6 @@ export function RightPanel(props: RightPanelProps) {
       content: props.taxonomyForm ?? (
         <>
           {readOnlyNote}
-          {props.editor}
           {properties}
         </>
       ),
@@ -400,76 +437,124 @@ export function RightPanel(props: RightPanelProps) {
       tabClassName="ps-tab"
       panelClassName="ps-tabpanel"
       tabs={tabs}
+      trailing={<ClosePanel label="오른쪽 패널" onClose={props.onClose} />}
     />
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* 아래 패널: 문제, 변경 보고서, 기록                                      */
+/* 아래 패널: 문제                                                       */
 /* ------------------------------------------------------------------ */
 
 interface BottomPanelProps {
   readonly problems: readonly RoadmapProblem[];
   readonly loaded: boolean;
-  readonly tab: string;
-  readonly onTab: (tab: string) => void;
   readonly onPick: (problem: RoadmapProblem) => void;
   /** S-7의 빠른 고침: 커버리지 표 열기 */
-  readonly onCoverage?: () => void;
+  readonly onCoverage?: (() => void) | undefined;
   /** 규칙 설명(정책안 20.4) */
-  readonly onRuleHelp?: (rule: string) => void;
+  readonly onRuleHelp: (rule: string) => void;
+  /** 노드·엣지·방법의 이름. 모르면 null */
+  readonly nameOf: (id: string) => string | null;
+  readonly onClose: () => void;
 }
 
-export function BottomPanel({ problems, loaded, tab, onTab, onPick, onCoverage, onRuleHelp }: BottomPanelProps) {
-  const list = !loaded ? (
-    <Empty>로드맵을 불러오면 검사 결과가 여기에 보입니다.</Empty>
-  ) : problems.length === 0 ? (
-    <Empty>문제가 없습니다. 로드맵 편집기 검사(정책안 12.4·12.5의 N·E·G·H·S·M·K·Q 규칙)와 같은 기준입니다.</Empty>
-  ) : (
-    <ul className="ps-problems">
-      {problems.map((problem, index) => (
-        <li key={index} className="ps-problem">
-          {problem.level === 'error' ? (
-            <CircleAlert className="size-4 shrink-0 text-red-400" aria-label="오류" />
-          ) : problem.level === 'warning' ? (
-            <TriangleAlert className="size-4 shrink-0 text-amber-300" aria-label="경고" />
-          ) : (
-            <Info className="size-4 shrink-0 text-sky-300" aria-label="알림" />
-          )}
-          <span className="flex-1">{problem.message}</span>
-          {onRuleHelp && /^\[([NEGHSMKQ]-\d+)\]/.test(problem.message) ? (
-            <button type="button" className="ps-link" onClick={() => onRuleHelp(/^\[([NEGHSMKQ]-\d+)\]/.exec(problem.message)![1]!)}>
-              규칙 설명<span className="sr-only">: {/^\[([NEGHSMKQ]-\d+)\]/.exec(problem.message)![1]}</span>
-            </button>
-          ) : null}
-          {onCoverage && problem.rule === 'S-7' ? (
-            <button type="button" className="ps-link" onClick={onCoverage}>
-              커버리지 표
-            </button>
-          ) : null}
-          {problem.target || problem.term ? (
-            <button type="button" className="ps-link" onClick={() => onPick(problem)}>
-              보기
-            </button>
-          ) : null}
-        </li>
-      ))}
-    </ul>
-  );
+const LEVEL_ORDER = { error: 0, warning: 1, notice: 2 } as const;
+
+/** 메시지에서 규칙 번호를 떼고, 같은 규칙의 문제를 한 묶음으로 */
+function groupProblems(problems: readonly RoadmapProblem[]) {
+  const groups = new Map<string, { rule: string | null; level: RoadmapProblem['level']; items: { problem: RoadmapProblem; text: string }[] }>();
+  problems.forEach((problem, index) => {
+    const match = /^\[([A-Z]+-\d+)\]\s*/.exec(problem.message);
+    const rule = match?.[1] ?? null;
+    const key = rule ? `${rule}:${problem.level}` : `#${index}`;
+    const group = groups.get(key) ?? { rule, level: problem.level, items: [] };
+    group.items.push({ problem, text: match ? problem.message.slice(match[0].length) : problem.message });
+    groups.set(key, group);
+  });
+  return [...groups.values()].sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
+}
+
+function LevelIcon({ level }: { level: RoadmapProblem['level'] }) {
+  if (level === 'error') return <CircleAlert className="ps-level-error size-4 shrink-0" aria-label="오류" />;
+  if (level === 'warning') return <TriangleAlert className="ps-level-warning size-4 shrink-0" aria-label="경고" />;
+  return <Info className="ps-level-notice size-4 shrink-0" aria-label="알림" />;
+}
+
+export function BottomPanel({ problems, loaded, onPick, onCoverage, onRuleHelp, nameOf, onClose }: BottomPanelProps) {
+  const count = (level: RoadmapProblem['level']) => problems.filter((problem) => problem.level === level).length;
   return (
-    <PanelTabs
-      label="아래 패널"
-      active={tab}
-      onChange={onTab}
-      className="ps-panel-body"
-      tabListClassName="ps-tabs"
-      tabClassName="ps-tab"
-      panelClassName="ps-tabpanel"
-      tabs={[
-        { id: 'problems', label: `문제 ${problems.length}`, content: list },
-        { id: 'report', label: '변경 보고서', content: <Empty>편집 묶음이 없어 보고서가 비어 있습니다. 반영 zip을 만들 때 바뀐 노드·엣지와 검사 결과가 여기에 정리됩니다(3·5단계).</Empty> },
-        { id: 'history', label: '기록', content: <Empty>되돌리기 기록이 없습니다. 고친 일이 생기면 한 줄씩 쌓이고, 누르면 그때로 돌아갑니다(5단계).</Empty> },
-      ]}
-    />
+    <div className="ps-panel-body">
+      <div className="ps-tabs ps-problems-head">
+        <h2 className="font-semibold">문제 {problems.length}</h2>
+        {problems.length ? (
+          <span className="ps-note">
+            오류 {count('error')} · 경고 {count('warning')} · 알림 {count('notice')}
+            {count('error') === 0 ? ' — 오류가 없어 내보낼 수 있습니다' : ' — 오류를 고쳐야 내보낼 수 있습니다'}
+          </span>
+        ) : null}
+        <span className="flex-1" />
+        <ClosePanel label="아래 패널" onClose={onClose} />
+      </div>
+      <div className="ps-tabpanel" tabIndex={0} role="group" aria-label="문제 목록">
+        {!loaded ? (
+          <Empty>로드맵을 불러오면 검사 결과가 여기에 보입니다.</Empty>
+        ) : problems.length === 0 ? (
+          <Empty>문제가 없습니다.</Empty>
+        ) : (
+          <ul className="ps-problems">
+            {groupProblems(problems).map((group) => (
+              <li key={`${group.rule ?? group.items[0]!.text}:${group.level}`} className="ps-problem-group">
+                <LevelIcon level={group.level} />
+                <ul className="ps-problem-items">
+                  {group.items.map(({ problem, text }, index) => {
+                    const [whole = text, fix] = text.split(' — ');
+                    // 문장 앞의 id는 이름으로 바꿔 보이고, id는 올리면 보입니다.
+                    const name = problem.target && whole.startsWith(`${problem.target} `) ? nameOf(problem.target) : null;
+                    const body = name ? whole.slice(problem.target!.length + 1) : whole;
+                    const content = (
+                      <>
+                        <span className="sr-only">{group.rule ? `[${group.rule}] ` : ''}</span>
+                        {name ? (
+                          <strong title={problem.target ?? undefined}>
+                            {name}
+                            <span className="sr-only"> ({problem.target})</span>:{' '}
+                          </strong>
+                        ) : null}
+                        {body}
+                        {fix && !(onCoverage && group.rule === 'S-7') ? <span className="ps-problem-fix">고치는 법: {fix}</span> : null}
+                      </>
+                    );
+                    return (
+                      <li key={index} className="ps-problem">
+                        {problem.target || problem.term ? (
+                          <button type="button" className="ps-problem-go" title="그 자리로 가기" onClick={() => onPick(problem)}>
+                            <span>{content}</span>
+                            <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
+                          </button>
+                        ) : (
+                          <p className="ps-problem-text">{content}</p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {onCoverage && group.rule === 'S-7' ? (
+                  <button type="button" className="ps-button ps-button-sm" onClick={onCoverage}>
+                    커버리지 표
+                  </button>
+                ) : null}
+                {group.rule ? (
+                  <button type="button" className="ps-button ps-button-sm" aria-label={`규칙 설명: ${group.rule}`} title="규칙 설명" onClick={() => onRuleHelp(group.rule!)}>
+                    <CircleHelp className="size-3.5" aria-hidden="true" />
+                    {group.rule}
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
   );
 }

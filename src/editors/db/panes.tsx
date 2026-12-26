@@ -38,7 +38,7 @@ function PageItem({ page, depth, active, onOpen }: { page: KbPage; depth: number
       >
         <FileText className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
         <span className="truncate">{page.isIndex ? `개요 · ${page.title}` : page.title}</span>
-        {page.status === 'draft' ? <span className="obs-tree-badge">작성 중</span> : null}
+        {page.status === 'draft' && page.root !== 'templates' ? <span className="obs-tree-badge">작성 중</span> : null}
       </button>
     </li>
   );

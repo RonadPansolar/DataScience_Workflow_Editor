@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { expectNoAxeViolations, watchPage } from './helpers.ts';
-import { createBundle, loadRoadmapLibrary } from './roadmap-helpers.ts';
+import { expectNoAxeViolations, openFold, watchPage } from './helpers.ts';
+import { createBundle, expectEditable, loadRoadmapLibrary, openProblems } from './roadmap-helpers.ts';
 
 // React Flow 13 캔버스의 마우스 조작과 끌지 않는 길(로드맵 편집기 정책안 16.1, 22.4의 8·11):
 // 끌어 옮기기, 손잡이로 잇기, 도구로 누른 자리에 더하기, 캔버스 위 바로 고치기(한글 조합 중 Enter), 패널 입력란, 비교 모드.
@@ -25,16 +25,15 @@ test('마우스로 옮기고 잇고 더하며, 같은 일을 패널 입력란으
   const editor = page.getByTestId('roadmap-editor');
   const canvas = page.getByTestId('roadmap-canvas');
   const right = editor.getByRole('region', { name: '오른쪽 패널' });
-  await expect(canvas).toContainText('편집 모드');
-  // 미니맵(M)은 오른쪽 아래 노드를 가리므로 끕니다.
-  await page.keyboard.press('Alt+0');
-  await page.keyboard.press('KeyM');
+  await expectEditable(page);
+  // 미니맵은 오른쪽 아래 노드를 가리므로 기본이 꺼짐입니다.
   await expect(editor.locator('.react-flow__minimap')).toHaveCount(0);
   await editor.getByRole('button', { name: '전체 보기' }).click();
 
   // 1) 끌어 옮기기(16.2): 최종 산출물을 아래로 끌면 20px 격자에 맞춰 좌표가 적힙니다.
   const report = editor.locator('[data-node="deliv-final-report"]');
   await report.click();
+  await openFold(right, 'node-position');
   const yInput = right.getByLabel('위치 y', { exact: false }).first();
   const before = Number(await yInput.inputValue());
   const zoom = await page.evaluate(() => {
@@ -85,6 +84,7 @@ test('마우스로 옮기고 잇고 더하며, 같은 일을 패널 입력란으
   // 4) 캔버스 위 바로 고치기(15.9): 두 번 누르면 입력란. 한글 조합 중의 Enter는 확정하지 않습니다(17.4, 22.4의 11).
   // 접근성 검사는 100%에서 합니다(작게 줄인 캔버스의 노드는 그림이라 누를 크기 기준의 예외, 정책안 19.6). 개요에서 고르면 그 노드로 화면을 옮깁니다.
   await editor.getByRole('button', { name: /100%로/ }).click();
+  await editor.getByRole('button', { name: '모두 펼치기' }).click();
   await editor.getByRole('region', { name: '왼쪽 패널' }).getByRole('button', { name: /준비가 끝났는가/ }).click();
   await added.dblclick();
   const inline = page.getByTestId('roadmap-inline');
@@ -123,8 +123,8 @@ test('마우스로 옮기고 잇고 더하며, 같은 일을 패널 입력란으
   await expect(editor.locator('[data-node="dec-prep-ok-2"]')).toBeVisible();
   await page.keyboard.press('ControlOrMeta+z');
   await expect(editor.locator('[data-node="dec-prep-ok-2"]')).toHaveCount(0);
-  const bottom = editor.getByRole('region', { name: '아래 패널' });
-  await bottom.getByRole('button', { name: /^규칙 설명 ?: N-9$/ }).first().click();
+  const bottom = await openProblems(page);
+  await bottom.getByRole('button', { name: '규칙 설명: N-9' }).first().click();
   const helpDialog = page.getByRole('dialog').filter({ hasText: '로드맵 검사 규칙' });
   await expect(helpDialog).toBeVisible();
   await expect(helpDialog.locator('#help-rules-n-9')).toBeInViewport();
@@ -148,7 +148,7 @@ test('같은 편집 묶음의 로드맵은 한 탭만 고치고, 다른 탭은 �
   await loadRoadmapLibrary(page);
   await createBundle(page);
   await page.goto('./#/roadmap');
-  await expect(page.getByTestId('roadmap-canvas')).toContainText('편집 모드');
+  await expectEditable(page);
   await expect(page.getByTestId('roadmap-locked')).toHaveCount(0);
   const second = await context.newPage();
   await second.goto('./#/roadmap');

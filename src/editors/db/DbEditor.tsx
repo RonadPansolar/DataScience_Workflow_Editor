@@ -105,7 +105,7 @@ function EditPane({ page, active, state, workspace, settings, onSettings, editor
             <ul className="obs-quick-list">
               {open.map((item) => (
                 <li key={item.id}>
-                  <button type="button" className="obs-link-button" onClick={() => void appStore.selectBundle(item.id)}>
+                  <button type="button" className="obs-button" onClick={() => void appStore.selectBundle(item.id)}>
                     {item.name}
                   </button>
                 </li>
@@ -151,7 +151,7 @@ function EditPane({ page, active, state, workspace, settings, onSettings, editor
   if (lock.state === 'other') {
     return (
       <EditGate title="이 페이지를 다른 탭에서 고치고 있습니다">
-        <p className="obs-hint">같은 브라우저에서는 한 탭에서만 고칩니다(정책 12.3). 여기서 고치면 다른 탭은 초안을 저장하고 읽기 전용이 됩니다.</p>
+        <p className="obs-hint">같은 브라우저에서는 한 탭에서만 고칩니다. 여기서 고치면 다른 탭은 초안을 저장하고 읽기 전용이 됩니다.</p>
         <button type="button" className="obs-button obs-button-primary" onClick={lock.takeOver} data-testid="take-over">
           여기서 편집
         </button>
@@ -618,7 +618,7 @@ export function DbEditor({ open, edit = false }: { open: string | null; edit?: b
         {draftHere && activeBundle ? (
           <p className="obs-draft-note" data-testid="draft-note">
             이 페이지에는 편집 묶음 "{activeBundle.name}"의 초안이 있습니다. {raw ? '아래는 저장소 파일입니다.' : '아래는 초안을 겹친 미리보기입니다.'}{' '}
-            <button type="button" className="obs-link-button" onClick={toggleEdit}>
+            <button type="button" className="obs-button obs-button-small" onClick={toggleEdit}>
               편집에서 이어 고치기
             </button>
           </p>
@@ -832,25 +832,25 @@ export function DbEditor({ open, edit = false }: { open: string | null; edit?: b
         ) : null}
       </div>
       <footer className="obs-statusbar" aria-label="상태 표시줄">
-        <span>{kb ? `지식 베이스 ${kb.pages.filter((item) => item.root === 'content/kb').length}쪽` : '페이지 없음'}</span>
+        <span className="mr-auto">
+          <a className="obs-status-link" href={href('/bundle')} title="편집 묶음 화면으로" data-testid="db-bundle-status">
+            {activeBundle
+              ? `편집 묶음 ${activeBundle.name} · 초안 ${appState.drafts.filter((draft) => draft.bundleId === activeBundle.id).length}`
+              : '편집 묶음 없음'}
+          </a>
+        </span>
         {page ? (
-          <>
-            <span>들어오는 링크 {kb?.backlinks.get(page.id)?.length ?? 0}</span>
-            <span>낱말 {page.scan.words.toLocaleString('ko-KR')}</span>
-            <span>글자 {page.scan.characters.toLocaleString('ko-KR')}</span>
-            <span>{isEditing ? '편집 중' : editReason ? '읽기 전용' : '읽기'}</span>
-          </>
+          <span>
+            낱말 {page.scan.words.toLocaleString('ko-KR')} · 글자 {page.scan.characters.toLocaleString('ko-KR')}
+          </span>
         ) : null}
-        <span>기준 {base ?? '없음'}</span>
-        <a className="obs-status-link" href={href('/bundle')} data-testid="db-bundle-status">
-          {activeBundle
-            ? `편집 묶음 ${activeBundle.name} · 초안 ${appState.drafts.filter((draft) => draft.bundleId === activeBundle.id).length}`
-            : '편집 묶음 없음'}
-        </a>
-        <span title={saveStatus.detail} data-testid="db-save-status">
+        <a className="obs-status-link" href={href('/archive')} title={saveStatus.detail} data-testid="db-save-status">
           <span aria-hidden="true">{saveStatus.icon} </span>저장: {saveStatus.label}
           {saveStatus.reminder.due && saveStatus.label !== '작업 보관 파일을 내보낼 때' ? ' · ▲ 작업 보관 파일을 내보낼 때' : ''}
-        </span>
+        </a>
+        <a className="obs-status-link" href={href('/source')} title="불러온 라이브러리의 기준 커밋">
+          기준 {base ?? '없음'}
+        </a>
       </footer>
       <p className="sr-only" aria-live="polite">
         {announcement}

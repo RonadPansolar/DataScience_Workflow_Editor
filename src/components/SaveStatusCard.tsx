@@ -1,9 +1,9 @@
 import { formatBytes, formatDateTime, formatRelative } from '../app/format.ts';
-import { href } from '../app/router.ts';
 import { ARCHIVE_REMIND_MS } from '../app/save-status.ts';
 import { appStore, useAppState } from '../app/store.ts';
 import { useNow, useSaveStatus } from '../app/use-save-status.ts';
 import { MAX_SOURCES } from '../core/store/sources.ts';
+import { Fold } from '../editors/shared/Fold.tsx';
 import { Card, StatusChip } from './ui.tsx';
 
 // 첫 화면의 "저장 상태와 작업 보관" 카드(계획 7절 2단계, 로드맵 편집기 정책안 18.3, 데이터베이스 편집기 정책 12.2).
@@ -21,7 +21,6 @@ export function SaveStatusCard() {
     <Card
       title="저장 상태와 작업 보관"
       actions={
-        <>
           <button
             type="button"
             className="btn btn-secondary"
@@ -30,10 +29,6 @@ export function SaveStatusCard() {
           >
             {exporting ? '내보내는 중…' : '작업 보관 파일 내보내기'}
           </button>
-          <a className="btn btn-secondary" href={href('/archive')}>
-            작업 보관으로
-          </a>
-        </>
       }
     >
       <p className="flex flex-wrap items-center gap-2" data-testid="save-status">
@@ -45,7 +40,8 @@ export function SaveStatusCard() {
           <StatusChip tone="warn">작업 보관 파일을 내보낼 때입니다</StatusChip>
         </p>
       ) : null}
-      <dl className="kv mt-3">
+      <Fold id="home-storage" title="저장소 자세히" className="fold mt-2" note={state.lastArchiveExportAt ? `작업 보관 파일 ${formatRelative(state.lastArchiveExportAt, now)} 내보냄` : '작업 보관 파일 내보낸 적 없음'}>
+      <dl className="kv">
         <dt>저장 위치</dt>
         <dd>
           이 브라우저의 원문 보관소(IndexedDB <code>dsl-editor</code>). 어디에도 보내지 않습니다.
@@ -96,6 +92,7 @@ export function SaveStatusCard() {
             : `지금은 내보내지 않은 초안이 ${status.reminder.unexported}개라 권할 것이 없습니다.`}
         </dd>
       </dl>
+      </Fold>
     </Card>
   );
 }

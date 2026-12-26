@@ -181,7 +181,7 @@ export function RenameDialog({
     : kind === 'hub'
       ? '개요 페이지는 id를 바꾸지 않습니다.'
       : kind === 'step' && id !== currentId
-        ? '작업 단계는 로드맵 작업 노드와 짝이라 id를 바꾸지 않습니다(정책 12.4, 14절).'
+        ? '작업 단계는 로드맵 작업 노드와 짝이라 id를 바꾸지 않습니다.'
         : id === currentId && !folderChanged
           ? '새 id나 새 폴더를 고르세요.'
           : (idProblem(id, kind, idTaken(kb, workspace, currentId)) ?? (movable ? subFolderProblem(kind, sub) : null) ?? (busy ? '바꾸는 중입니다.' : null));
@@ -240,9 +240,9 @@ export function DeleteDialog({
   const reason = !workspace.bundle
     ? '편집 묶음을 먼저 만드세요.'
     : page.type === 'step'
-      ? '작업 단계는 로드맵 작업 노드와 짝이라 여기서 지우지 않습니다(정책 12.4, 14.2). 로드맵 편집기에서 노드와 함께 지웁니다.'
+      ? '작업 단계는 로드맵 작업 노드와 짝이라 여기서 지우지 않습니다. 로드맵 편집기에서 노드와 함께 지웁니다.'
       : references.length > 0
-        ? `이 페이지를 가리키는 곳 ${references.length}곳을 먼저 고치세요(정책 12.4). 아니면 폐기로 표시하세요.`
+        ? `이 페이지를 가리키는 곳 ${references.length}곳을 먼저 고치세요. 아니면 폐기로 표시하세요.`
         : busy
           ? '지우는 중입니다.'
           : null;
@@ -314,7 +314,7 @@ export function SettingsDialog({ open, settings, onChange, onClose }: { open: bo
   );
   return (
     <FormDialog open={open} title="편집기 설정" confirmLabel="닫기" cancelLabel="취소" testId="db-settings" onConfirm={onClose} onCancel={onClose}>
-      <p className="muted text-xs">이 브라우저에만 남는 설정입니다. 고정 설정(엄격한 줄바꿈, 위키링크, 첨부 위치, 링크 자동 갱신, 속성 보이기)은 사이트 규칙이라 바꾸지 않습니다(정책 3.4).</p>
+      <p className="muted text-xs">이 브라우저에만 남는 설정입니다. 고정 설정(엄격한 줄바꿈, 위키링크, 첨부 위치, 링크 자동 갱신, 속성 보이기)은 사이트 규칙이라 바꾸지 않습니다.</p>
       <fieldset>
         <legend className="font-medium">화면 밝기</legend>
         {radio('theme', 'system', '시스템 따라')}

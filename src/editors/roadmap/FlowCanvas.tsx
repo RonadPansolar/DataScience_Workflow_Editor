@@ -29,7 +29,7 @@ import { memo, useEffect, useMemo, useRef, useState, type ComponentType, type Fo
 import { roundedPath, type RoadmapView } from '../../core/roadmap/view.ts';
 import { Tooltip } from '../shared/Tooltip.tsx';
 import { nodeNameParts, type ViewMode, type Viewport } from './Canvas.tsx';
-import type { ToolId } from './tools.ts';
+import { ACTION_TOOLS, type ToolId } from './tools.ts';
 
 /** 캔버스 위 바로 고치기(정책안 15.9) */
 export interface InlineEdit {
@@ -72,8 +72,13 @@ export interface FlowCanvasProps {
   readonly flow: { nodes: ReadonlySet<string>; edges: ReadonlySet<string> } | null;
   readonly onFlow: (id: string | null) => void;
   readonly showGrid: boolean;
+  readonly onGrid: () => void;
   readonly showMinimap: boolean;
+  readonly onMinimap: () => void;
+  /** 노드마다 오류·경고 수(알림은 문제 목록에만) */
   readonly problemsByTarget: ReadonlyMap<string, number>;
+  /** 오류가 있는 노드: 배지가 빨강. 나머지는 노랑 */
+  readonly errorTargets: ReadonlySet<string>;
   readonly arrowsMoveSelection: boolean;
   readonly onZoomStep: (direction: 1 | -1) => void;
   readonly onZoomReset: () => void;
@@ -106,6 +111,7 @@ type EditorNodeData = {
   readonly node: SiteNode;
   readonly highlighted?: boolean;
   readonly problems: number;
+  readonly hasError: boolean;
   /** 화면 낭독기가 읽는 이름의 앞뒤(17.2). 보이는 글은 그대로 이름에 들어갑니다(WCAG 2.5.3) */
   readonly namePrefix: string;
   readonly nameSuffix: string;
@@ -158,7 +164,7 @@ function withEditing(component: unknown) {
         <Inner {...props} />
         <span className="sr-only">{data.nameSuffix}</span>
         {data.problems ? (
-          <span className="rm-badge" aria-hidden="true">
+          <span className={`rm-badge ${data.hasError ? '' : 'is-warning'}`} aria-hidden="true">
             {data.problems}
           </span>
         ) : null}
@@ -231,6 +237,7 @@ function FlowInner(props: FlowCanvasProps) {
       const data: EditorNodeData = {
         node,
         problems,
+        hasError: props.errorTargets.has(node.id),
         namePrefix: parts.prefix,
         nameSuffix: parts.suffix,
         editHandles: editing && node.type !== 'phase',
@@ -250,7 +257,7 @@ function FlowInner(props: FlowCanvasProps) {
     });
     // props.connectReason·onResizePhase는 렌더마다 새로 만들어지지만 결과는 connectFrom과 파일에만 기댑니다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [siteView, absolute, phaseTitle, taskCount, selection, flow, compare, connectFrom, editing, tool, props.problemsByTarget]);
+  }, [siteView, absolute, phaseTitle, taskCount, selection, flow, compare, connectFrom, editing, tool, props.problemsByTarget, props.errorTargets]);
 
   // 끄는 동안의 자리는 React Flow가 바꾼 노드 목록으로 그립니다. 파일이 바뀌면 다시 받습니다(렌더 중 비교, effect 없이).
   const [state, setState] = useState<{ source: RoadmapFlowNode[]; nodes: RoadmapFlowNode[] }>({ source: derived, nodes: derived });
@@ -521,7 +528,7 @@ function FlowInner(props: FlowCanvasProps) {
         cancelDrag.current = false;
         dragStart.current = new Map(dragged.map((node) => [node.id, { ...node.position }]));
         const parents = new Set(dragged.map((node) => node.parentId ?? ''));
-        if (parents.size > 1) props.onRejected('여러 단계에 걸친 선택은 함께 옮기지 않습니다(16.2).');
+        if (parents.size > 1) props.onRejected('여러 단계에 걸친 선택은 함께 옮기지 않습니다.');
       }}
       onNodeDrag={(_, node) => alignGuides(node)}
       onNodeDragStop={(_, __, dragged) => {
@@ -645,8 +652,26 @@ function FlowInner(props: FlowCanvasProps) {
           onCancel={props.onInlineCancel}
         />
       ) : null}
-      <Panel position="bottom-left" className="ps-zoom" aria-label="확대·축소">
+      <Panel position="bottom-left" className="ps-zoom" aria-label="보기 단추">
         <ZoomButtons zoom={props.viewport.zoom} onZoomStep={props.onZoomStep} onZoomReset={props.onZoomReset} onFit={props.onFit} />
+        {mode === 'preview' ? null : (
+          <div role="group" aria-label="격자와 미니맵" className="ps-zoom-toggles">
+            {(
+              [
+                [ACTION_TOOLS.grid, props.showGrid, props.onGrid],
+                [ACTION_TOOLS.minimap, props.showMinimap, props.onMinimap],
+              ] as const
+            ).map(([tool, on, onToggle]) => (
+              <Tooltip key={tool.label} label={tool.label} keys={tool.keys} description={tool.description} side="top">
+                {(trigger) => (
+                  <button type="button" className="ps-zoom-button" aria-label={tool.label} aria-pressed={on} onClick={onToggle} {...trigger}>
+                    <tool.icon className="size-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </Tooltip>
+            ))}
+          </div>
+        )}
       </Panel>
     </ReactFlow>
     </div>
@@ -776,8 +801,8 @@ export function FlowCanvas(props: FlowCanvasProps) {
         : props.editable
           ? props.connectFrom
             ? `엣지 잇기 · 출발 ${props.connectFrom} · 도착을 누르거나 Tab으로 고르고 Enter, Esc 취소`
-            : '편집 모드'
-          : '편집 모드 · 읽기 전용(편집 묶음 없음)';
+            : null
+          : '읽기 전용';
   return (
     <div
       ref={containerRef}
@@ -795,10 +820,9 @@ export function FlowCanvas(props: FlowCanvasProps) {
         Tab으로 노드 사이를 흐름 순서대로 옮기고, Enter로 속성을 엽니다. Space는 고르기, 화살표는 고른 노드 옮기기(고른 것이 없으면 화면 이동), Esc는 고르기
         풀기입니다. E는 포커스가 있는 노드에서 엣지 잇기, F2는 바로 고치기입니다.
       </p>
-      <p className="ps-canvas-mode" aria-live="polite">
-        {modeText}
-        {props.mode === 'compare' && props.compare?.proposals ? ' · 파란 점선은 작업자 제안(오른쪽 패널에서 받아들임)' : ''}
-        {props.flow ? ' · 흐름 보기 중' : ''}
+      {/* 늘 같은 "편집 모드" 배지는 두지 않고, 평소와 다를 때만 알립니다. */}
+      <p className={modeText || props.flow ? 'ps-canvas-mode' : 'sr-only'} aria-live="polite">
+        {[modeText, props.mode === 'compare' && props.compare?.proposals ? '파란 점선은 작업자 제안(오른쪽 패널에서 받아들임)' : null, props.flow ? '흐름 보기 중' : null].filter(Boolean).join(' · ')}
       </p>
       {props.siteView ? (
         <ReactFlowProvider>

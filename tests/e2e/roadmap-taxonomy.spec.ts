@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectNoAxeViolations, watchPage } from './helpers.ts';
+import { expectNoAxeViolations, openFold, watchPage } from './helpers.ts';
 import { createBundle, extensionFiles, loadRoadmapLibrary } from './roadmap-helpers.ts';
 
 // 분류 체계와 방법 속성(정책안 8.5~8.7, 14.5, 15.11): 방법군 둘과 방법 하나를 만들어 속성을 채우고, 옮기고, 되돌리고,
@@ -43,6 +43,7 @@ test('첫 방법군과 방법을 만들고 속성을 채운 뒤, 옮기고 되�
   const form = page.getByTestId('method-form');
   const checklist = form.getByTestId('publish-checklist');
   await expect(checklist).toContainText('속성 target');
+  await openFold(form, 'method-data');
   await form.getByLabel('이진 범주').check();
   await form.getByLabel('다중 범주').check();
   await form.locator('[data-field="features"]').getByLabel('이산형').selectOption('native');
@@ -50,13 +51,14 @@ test('첫 방법군과 방법을 만들고 속성을 채운 뒤, 옮기고 되�
   await form.locator('[data-field="features"]').getByLabel('명목형').selectOption('prep:fam-preprocessing');
   await form.locator('[data-field="features"]').getByLabel('순서형').selectOption('prep:fam-preprocessing');
   await form.getByLabel('결측 없음').check();
-  await form.getByLabel('데이터에서 값을 배움').selectOption('true');
+  await form.getByLabel('데이터에서 값을 배움', { exact: true }).selectOption('true');
   await expect(checklist).not.toContainText(/속성 (?:target|features|fit|requires)/);
   await expect(checklist).toContainText('남은 템플릿 안내 글');
   await expect(form.getByLabel('이진 범주')).toBeChecked();
   await expect(form.getByLabel('다중 범주')).toBeChecked();
 
   // 3) 파라미터 창: 스키마에 맞지 않으면 저장할 수 없습니다.
+  await openFold(form, 'method-params');
   await form.getByRole('button', { name: '파라미터 더하기' }).click();
   const param = page.getByTestId('param-dialog');
   await param.getByLabel(/이름 name/).fill('C');
@@ -72,6 +74,7 @@ test('첫 방법군과 방법을 만들고 속성을 채운 뒤, 옮기고 되�
   await expect(form.getByRole('row', { name: /^C/ })).toContainText('0 ~ 끝없음');
 
   // 4) 적합성 미리보기(8.7)
+  await openFold(form, 'method-fitness');
   const fitness = form.getByTestId('fitness-preview');
   await expect(fitness).toContainText('△ 준비 필요');
   await expect(fitness).toContainText('방법군 "전처리"');
@@ -101,7 +104,7 @@ test('첫 방법군과 방법을 만들고 속성을 채운 뒤, 옮기고 되�
 
   // 6) 데이터베이스 편집기: 구조 속성은 잠기고, 공개 기준이 모자라면 공개로 바뀌지 않습니다.
   await method.click();
-  await form.getByRole('button', { name: /본문 열기/ }).click();
+  await form.getByRole('button', { name: '제목·상태·본문 고치기' }).click();
   await expect(page).toHaveURL(/#\/db\?open=logistic-regression&edit=1/);
   const props = page.getByTestId('property-editor');
   await expect(props.locator('[data-key="role"]')).toContainText('model');

@@ -16,7 +16,7 @@ export function ArchiveScreen() {
     <>
       <ScreenHeader
         title="작업 보관 파일"
-        description="이 브라우저의 원문 보관소 전체를 파일 하나로 내보내고 가져옵니다. 다른 기기나 브라우저로 옮길 때와 백업에 씁니다(정책 12.2)."
+        description="이 브라우저의 원문 보관소 전체를 파일 하나로 내보내고 가져옵니다. 다른 기기나 브라우저로 옮길 때와 백업에 씁니다."
       />
       <div className="grid gap-4">
         <Card title="내보내기">

@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { FIXTURE_COMMIT, fixtureFiles, mockGitHub, type MockGitHubOptions } from '../helpers/fixture-library.ts';
 import { buildGitHubZip } from '../helpers/zip-builder.ts';
 
@@ -103,6 +103,37 @@ export async function sourceMode(page: Page): Promise<void> {
   await page.getByTestId('mode-source').click();
   await expect(page.getByTestId('mode-source')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('page-editor-text').locator('.cm-line').first()).toBeVisible();
+}
+
+/** 접는 칸(Fold)을 폅니다. 이미 펴져 있으면 그대로 둡니다. */
+export async function openFold(scope: Page | Locator, id: string): Promise<Locator> {
+  const fold = scope.locator(`details[data-fold="${id}"]`);
+  if (!(await fold.evaluate((element) => (element as HTMLDetailsElement).open))) await fold.locator(':scope > summary').click();
+  await expect(fold).toHaveAttribute('open', '');
+  return fold;
+}
+
+/**
+ * 누를 수 있는 것은 누를 수 있게 보여야 합니다(화면 규칙 1, 관리자 제보 2026-12-26 "슬롯 더하기가 단추인 줄 몰랐다").
+ * 보이는 것마다 커서가 손 모양이고(끄는 것은 grab·resize), 못 누르는 것은 not-allowed이며, 표 안에서 무엇을 바꾸는 단추는 테두리가 있습니다.
+ */
+export async function expectClearControls(page: Page, where: string): Promise<void> {
+  const wrong = await page.evaluate(() => {
+    const out: string[] = [];
+    const selector = 'button, a[href], summary, select, [role="button"], [role="tab"], [role="treeitem"], [role="menuitem"], [role="option"], input[type="checkbox"], input[type="radio"]';
+    for (const element of document.querySelectorAll<HTMLElement>(selector)) {
+      const box = element.getBoundingClientRect();
+      if (box.width < 2 || box.height < 2 || element.closest('.sr-only')) continue;
+      const style = getComputedStyle(element);
+      const name = `${element.tagName.toLowerCase()} "${(element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 30)}"`;
+      const off = element.matches(':disabled, [aria-disabled="true"]');
+      if (off ? style.cursor !== 'not-allowed' : !/pointer|grab|resize|crosshair/.test(style.cursor)) out.push(`${name}: 커서 ${style.cursor}`);
+      // 밑줄만 있는 단추는 다른 자리로 가는 것에만 씁니다. 표 안의 아이콘 달린 단추는 무엇을 바꾸는 일이므로 테두리가 있어야 합니다.
+      if (element.matches('table button') && element.querySelector('svg') && style.borderTopStyle === 'none') out.push(`${name}: 테두리 없음`);
+    }
+    return out;
+  });
+  expect(wrong, `${where}: 누를 수 있는 것으로 보이지 않음`).toEqual([]);
 }
 
 /** 두 편집기는 창을 꽉 채우고 칸 안에서만 스크롤합니다. 문서 전체가 창보다 커지면 화면 틀 밖으로 밀려날 수 있습니다. */

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { FIXTURE_SOURCE_COUNT } from '../helpers/fixture-library.ts';
 import { expectNoAxeViolations, openRepoZip, watchPage } from './helpers.ts';
+import { openProblems } from './roadmap-helpers.ts';
 
 async function loadFixture(page: import('@playwright/test').Page): Promise<void> {
   await openRepoZip(page);
@@ -44,7 +45,7 @@ test('라이브러리가 없어도 두 편집기의 메뉴와 도구를 둘러�
   await expect(page.getByTestId('roadmap-editor')).toBeVisible();
   await expect(page.getByTestId('roadmap-canvas')).toContainText('아직 불러온 라이브러리가 없습니다.');
   await expect(page.getByRole('menubar', { name: '로드맵 편집기 메뉴' })).toBeVisible();
-  await expect(page.getByRole('toolbar', { name: '도구 상자' }).getByRole('button')).toHaveCount(11);
+  await expect(page.getByRole('toolbar', { name: '도구 상자' }).getByRole('button')).toHaveCount(9);
   await expectNoAxeViolations(page);
 
   await page.goto('./#/db');
@@ -107,17 +108,25 @@ test('로드맵 편집기: 캔버스, 메뉴 막대, 도구 상자, 패널, 명�
 
   // 문제: 시험용 로드맵은 단계가 둘뿐(N-3 네 개)이고 페이지가 없는 작업이 하나(N-5). 편집기 검사는 정책안 12.4 전부
   await expect(editor.getByRole('button', { name: '문제 5 목록 보기' })).toBeVisible();
-  const bottom = editor.getByRole('region', { name: '아래 패널' });
+  // 문제 목록은 접혀 있다가 "문제 N"으로 엽니다. 줄을 누르면 그 자리로 갑니다.
+  await expect(editor.getByRole('region', { name: '아래 패널' })).toHaveCount(0);
+  const bottom = await openProblems(page);
   await expect(bottom).toContainText('bu-goal');
-  await bottom.getByRole('button', { name: '보기' }).click();
+  await expectNoAxeViolations(page);
+  await bottom.getByRole('button', { name: /bu-goal/ }).click();
   const right = editor.getByRole('region', { name: '오른쪽 패널' });
   await expect(right).toContainText('bu-goal');
 
   // 개요에서 고르면 캔버스 가운데로 옮기고, 노드를 누르면 속성이 보입니다.
-  await editor.getByRole('region', { name: '왼쪽 패널' }).getByRole('button', { name: /데이터 탐색/ }).click();
+  const left = editor.getByRole('region', { name: '왼쪽 패널' });
+  await left.getByRole('button', { name: '모두 펼치기' }).click();
+  await left.getByRole('button', { name: /데이터 탐색/ }).click();
+  await bottom.getByRole('button', { name: '아래 패널 접기' }).click();
+  await expect(bottom).toHaveCount(0);
   await task.click();
   await expect(task).toHaveAttribute('aria-pressed', 'true');
-  await expect(right).toContainText('작업 · 데이터 탐색');
+  await expect(right).toContainText('작업 · 데이터 이해');
+  await expect(right.getByRole('heading', { name: '데이터 탐색' })).toBeVisible();
   await expect(right).toContainText('content/kb/steps/du/du-explore-data.mdx');
 
   // 메뉴 막대: 키보드로 열고 닫기
@@ -146,12 +155,13 @@ test('로드맵 편집기: 캔버스, 메뉴 막대, 도구 상자, 패널, 명�
   await toolbox.getByRole('button', { name: '선택', exact: true }).hover();
   await expect(page.getByRole('tooltip').filter({ hasText: '노드와 엣지를 눌러 고르고' })).toBeVisible();
 
-  // 한 글자 단축키는 캔버스에 포커스가 있을 때만: G는 격자 보기를 끕니다.
-  const grid = toolbox.getByRole('button', { name: '격자 보기' });
-  await expect(grid).toHaveAttribute('aria-pressed', 'true');
+  // 한 글자 단축키는 캔버스에 포커스가 있을 때만: G는 격자 보기를 켭니다.
+  const view = editor.getByRole('group', { name: '격자와 미니맵' });
+  const grid = view.getByRole('button', { name: '격자 보기' });
+  await expect(grid).toHaveAttribute('aria-pressed', 'false');
   await editor.getByTestId('roadmap-canvas').focus();
   await page.keyboard.press('g');
-  await expect(grid).toHaveAttribute('aria-pressed', 'false');
+  await expect(grid).toHaveAttribute('aria-pressed', 'true');
 
   // 명령 팔레트: 초성으로 찾기
   await page.keyboard.press('ControlOrMeta+p');
@@ -161,10 +171,12 @@ test('로드맵 편집기: 캔버스, 메뉴 막대, 도구 상자, 패널, 명�
   await expect(palette.getByRole('option').first()).toContainText('미니맵');
   await page.keyboard.press('Enter');
   await expect(palette).toBeHidden();
-  await expect(toolbox.getByRole('button', { name: '미니맵' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(view.getByRole('button', { name: '미니맵' })).toHaveAttribute('aria-pressed', 'true');
+  await expectNoAxeViolations(page);
+  await view.getByRole('button', { name: '미니맵' }).click();
 
   await task.click();
-  await right.getByRole('button', { name: '데이터베이스 편집기에서 열기' }).click();
+  await right.getByRole('button', { name: '제목·설명·본문 고치기' }).click();
   await expect(page.locator('.obs-inline-title')).toHaveText('데이터 탐색');
   expect(await watcher.problems()).toEqual([]);
 });

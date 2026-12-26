@@ -1,5 +1,4 @@
 import { useId, useMemo, useState, type KeyboardEvent } from 'react';
-import { shortSha } from '../../app/format.ts';
 import type { LibraryData } from '../../app/library-data.ts';
 import { href } from '../../app/router.ts';
 import type { KbPage } from '../../core/kb/kb-index.ts';
@@ -71,21 +70,10 @@ export function KbSummaryCard({ data, bundle }: { data: LibraryData; bundle: Sou
   };
 
   return (
-    <Card
-      title="데이터베이스 구조 요약"
-      actions={
-        <a className="btn btn-secondary" href={href('/db')}>
-          데이터베이스 편집기 열기
-        </a>
-      }
-    >
+    <Card title="데이터베이스 구조 요약">
       <p className="text-sm" data-testid="kbs-headline">
         지식 베이스 <strong data-testid="kbs-total">{summary.total}</strong>쪽: 본문 <strong data-testid="kbs-body">{summary.body}</strong> · 개요{' '}
         <strong data-testid="kbs-hubs">{summary.hubs}</strong> · 템플릿 {summary.templates}개
-        <span className="muted">
-          {' '}
-          · 기준 {bundle.ref ?? 'zip'}@{shortSha(bundle.commit)} · 열린 편집 묶음 없음
-        </span>
       </p>
       <div className="kbs-tabs mt-3" role="tablist" aria-label="구조 요약 보기">
         {TABS.map((candidate) => (

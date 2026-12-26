@@ -16,7 +16,7 @@ test('로드맵 개요는 단계 블록과 판·문제 수를 보이고, 단계�
   const meta = page.getByTestId('overview-meta');
   await expect(meta).toContainText('판 v1');
   await expect(meta).toContainText('문제 1(오류 1 · 경고 0)');
-  await expect(meta).toContainText('열린 로드맵 편집 묶음 없음');
+  await expect(meta).not.toContainText('고치는 중');
   const bu = page.getByTestId('overview-phase-bu');
   await expect(bu).toContainText('비즈니스 이해');
   await expect(bu).toContainText('작업 1');
@@ -32,7 +32,7 @@ test('로드맵 개요는 단계 블록과 판·문제 수를 보이고, 단계�
   await du.click();
   await expect(page).toHaveURL(/#\/roadmap\?focus=phase-du$/);
   const editor = page.getByTestId('roadmap-editor');
-  await expect(editor.locator('footer')).toContainText('확대 60%');
+  await expect(editor.getByRole('button', { name: /^지금 60%/ })).toBeVisible();
   await expect(editor.locator('[data-node="phase-du"]')).toHaveAttribute('aria-pressed', 'true');
   expect(await watcher.problems()).toEqual([]);
 });
@@ -177,15 +177,15 @@ test('로드맵 캔버스의 확대·축소 키는 =와 -이고, 브라우저 �
   await loadFixture(page);
   await page.goto('./#/roadmap');
   const editor = page.getByTestId('roadmap-editor');
-  const footer = editor.locator('footer');
+  const zoom = (value: number) => editor.getByRole('button', { name: new RegExp(`^지금 ${value}%`) });
   await editor.getByRole('button', { name: '100%로' }).first().click();
-  await expect(footer).toContainText('확대 100%');
+  await expect(zoom(100)).toBeVisible();
   await editor.getByTestId('roadmap-canvas').focus();
   await page.keyboard.press('Equal');
-  await expect(footer).toContainText('확대 125%');
+  await expect(zoom(125)).toBeVisible();
   await page.keyboard.press('Minus');
   await page.keyboard.press('Minus');
-  await expect(footer).toContainText('확대 75%');
+  await expect(zoom(75)).toBeVisible();
   // Ctrl/⌘+= 는 편집기가 처리하지 않으므로 캔버스 확대가 그대로입니다.
   const prevented = await page.evaluate(() => {
     const event = new KeyboardEvent('keydown', { key: '=', code: 'Equal', ctrlKey: true, metaKey: true, bubbles: true, cancelable: true });
@@ -193,6 +193,6 @@ test('로드맵 캔버스의 확대·축소 키는 =와 -이고, 브라우저 �
     return event.defaultPrevented;
   });
   expect(prevented).toBe(false);
-  await expect(footer).toContainText('확대 75%');
+  await expect(zoom(75)).toBeVisible();
   expect(await watcher.problems()).toEqual([]);
 });
