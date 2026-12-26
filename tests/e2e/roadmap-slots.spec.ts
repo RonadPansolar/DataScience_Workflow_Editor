@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { utf8 } from '../../src/core/bytes.ts';
 import { readChangeBundle } from '../../src/core/bundle/read.ts';
-import { expectNoAxeViolations, routeGitHub, watchPage } from './helpers.ts';
+import { expectNoAxeViolations, expectNoPageScroll, routeGitHub, watchPage } from './helpers.ts';
 import { createBundle, extensionFiles, loadRoadmapLibrary } from './roadmap-helpers.ts';
 
 // 슬롯 탭, 커버리지 표, 어휘 표, 화면 전환 탭(정책안 7절, 9절, 14.5, 15.11).
@@ -136,6 +136,40 @@ test('작업에 슬롯을 더해 고치고, 커버리지와 어휘 표에서 보
   await expect(page.getByRole('heading', { name: '반영한 파일' })).toBeVisible();
 
   expect(await watcher.problems()).toEqual([]);
+});
+
+test('낮은 창에서도 표와 패널은 칸 안에서만 스크롤하고 창 전체는 움직이지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 560 });
+  await loadRoadmapLibrary(page, [...extensionFiles(), ...methodFiles()]);
+  await createBundle(page);
+  await page.goto('./#/roadmap');
+  const editor = page.getByTestId('roadmap-editor');
+  const screens = editor.getByRole('group', { name: '화면', exact: true });
+  await expectNoPageScroll(page, '캔버스');
+
+  await screens.getByRole('button', { name: '커버리지' }).click();
+  const last = page.getByTestId('coverage').getByRole('row').last();
+  await expectNoPageScroll(page, '커버리지');
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await page.mouse.move(700, 300);
+  await page.mouse.wheel(0, 3000);
+  await expect(editor.getByRole('menuitem', { name: '파일' })).toBeInViewport();
+  await expectNoPageScroll(page, '커버리지를 끝까지 내린 뒤');
+
+  await screens.getByRole('button', { name: '어휘' }).click();
+  for (const tab of await page.getByTestId('vocab').getByRole('tab').all()) {
+    await tab.click();
+    await expectNoPageScroll(page, `어휘 ${await tab.innerText()}`);
+  }
+  await editor.getByRole('tab', { name: '분류 체계' }).click();
+  await editor.getByRole('treeitem', { name: /^로지스틱 회귀 / }).click();
+  await expect(page.getByTestId('method-form')).toBeVisible();
+  await expectNoPageScroll(page, '방법 속성 폼');
+
+  await page.goto('./#/db?open=logistic-regression&edit=1');
+  await expect(page.getByTestId('db-editor')).toBeVisible();
+  await expectNoPageScroll(page, '데이터베이스 편집기');
 });
 
 test('방법을 받기 전의 옛 기준이면 화면 전환 탭 대신 할 일을 알려 준다', async ({ page }) => {

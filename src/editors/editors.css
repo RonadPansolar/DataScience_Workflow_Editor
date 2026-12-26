@@ -648,7 +648,9 @@
   color: var(--ps-text);
   font-weight: 600;
 }
+/* 스크롤 칸은 모두 position: relative입니다. 그래야 안의 숨은 글(.sr-only)이 칸을 넘쳐 창 전체에 스크롤을 만들지 않습니다. */
 .ps-tabpanel {
+  position: relative;
   min-height: 0;
   flex: 1;
   overflow: auto;
@@ -1480,6 +1482,7 @@
   font-weight: 600;
 }
 .obs-sidebar-body {
+  position: relative;
   min-height: 0;
   flex: 1;
   overflow: auto;
@@ -1652,6 +1655,7 @@
   font-size: 12px;
 }
 .obs-view {
+  position: relative;
   min-height: 0;
   flex: 1;
   overflow: auto;
@@ -2013,6 +2017,7 @@
   color: var(--obs-muted);
 }
 .obs-editor-output {
+  position: relative;
   max-height: 50vh;
   margin: 0;
   padding: 12px 14px;
@@ -2214,6 +2219,7 @@ button.obs-link-row:hover {
   line-height: 1.4;
 }
 .help-dialog-body {
+  position: relative;
   min-width: 0;
   flex: 1;
   overflow: auto;
@@ -3340,6 +3346,7 @@ button.obs-link-row:hover {
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 .node-picker-list {
+  position: relative;
   max-height: 15rem;
   margin: 4px 0 0;
   padding: 4px;
@@ -3503,6 +3510,7 @@ button.obs-link-row:hover {
   font-size: 12px;
 }
 .ps-form-table {
+  position: relative;
   overflow-x: auto;
 }
 .ps-form-table table {
@@ -3626,6 +3634,7 @@ button.obs-link-row:hover {
   color: inherit;
 }
 .ps-screen {
+  position: relative;
   min-height: 0;
   flex: 1;
   overflow: auto;
@@ -3640,6 +3649,7 @@ button.obs-link-row:hover {
   font-weight: 600;
 }
 .ps-table-wrap {
+  position: relative;
   margin-top: 8px;
   overflow-x: auto;
 }
