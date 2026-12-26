@@ -9,6 +9,7 @@ import { DEFAULT_MANY, familyChoices, moveSlot, SLOT_IDEAS, SLOT_MODE_LABEL, slo
 import { vocabLabel, type Taxonomy } from '../../core/roadmap/taxonomy.ts';
 import { Fold } from '../shared/Fold.tsx';
 import { Group, toggled, VocabChecks } from './MethodForm.tsx';
+import { usePendingEdits } from './pending-edits.ts';
 import { TextField } from './PropsEditor.tsx';
 
 // 작업 노드의 "슬롯" 탭(정책안 7절, 15.11): 더하기, 고치기, 차례, 지우기. 고친 값은 로드맵 초안으로 바로 저장합니다.
@@ -63,25 +64,11 @@ function ModeChecks({ task, value, onToggle }: { task: string; value: readonly S
   );
 }
 
-/** 누른 값이 저장을 기다리지 않고 바로 보이게, 저장 중인 고침을 슬롯 위에 얹습니다. */
-function usePendingSlot(slot: RoadmapSlot, save: (label: string, patch: SlotPatch, group?: string) => Promise<boolean>) {
-  const [pending, setPending] = useState<readonly { readonly patch: SlotPatch; readonly done: boolean }[]>([]);
-  const [seen, setSeen] = useState(slot);
-  if (seen !== slot) {
-    setSeen(slot);
-    setPending((now) => now.filter((item) => !item.done));
-  }
-  const value = pending.reduce<RoadmapSlot>((current, { patch }) => ({ ...current, ...patch(current) }) as RoadmapSlot, slot);
-  const edit = (label: string, patch: SlotPatch, group?: string) => {
-    setPending((now) => [...now, { patch, done: false }]);
-    void save(label, patch, group).then((ok) => setPending((now) => (ok ? now.map((item) => (item.patch === patch ? { ...item, done: true } : item)) : now.filter((item) => item.patch !== patch))));
-  };
-  return { value, edit };
-}
+const applySlot = (slot: RoadmapSlot, patch: SlotPatch) => ({ ...slot, ...patch(slot) }) as RoadmapSlot;
 
 function SlotForm({ task, slot, data, vocab, catalog, onEdit }: { task: string; slot: RoadmapSlot; data: TaxonomyWorkspace; vocab: Vocab; catalog: Catalog | null; onEdit: SlotEdit }) {
   const base = useId();
-  const { value, edit } = usePendingSlot(slot, (label, patch, group) => onEdit(`${slot.title}: ${label}`, (file) => updateSlot(file, task, slot.id, patch), group));
+  const { value, edit } = usePendingEdits(slot, applySlot, (label, patch, group) => onEdit(`${slot.title}: ${label}`, (file) => updateSlot(file, task, slot.id, patch), group));
   const { min, max } = slotRange(value);
   const many = value.modes.some((mode) => mode !== 'single');
   const found = catalog?.slots.find((item) => item.id === slotKey(task, slot.id));

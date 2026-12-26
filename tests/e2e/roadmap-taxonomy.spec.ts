@@ -83,6 +83,8 @@ test('첫 방법군과 방법을 만들고 속성을 채운 뒤, 옮기고 되�
   await fitness.getByLabel('예시 데이터').selectOption('numeric');
   await expect(fitness).toContainText('✓ 적합');
   await expectNoAxeViolations(page);
+  // 저장된 값이 도착한 뒤에도 더한 파라미터는 한 줄입니다(얹은 고침이 두 번 보이지 않음).
+  await expect(form.getByRole('row', { name: /^C/ })).toHaveCount(1);
 
   // 5) 키보드로 옮기기(Ctrl+X·V)와 되돌리기, 마우스로 끌어 옮기기
   await method.focus();
@@ -97,7 +99,7 @@ test('첫 방법군과 방법을 만들고 속성을 채운 뒤, 옮기고 되�
   await expect(tree.getByRole('treeitem', { name: /^분류 / })).toHaveAttribute('aria-expanded', 'true');
   await tree.getByRole('treeitem', { name: /^전처리 / }).dragTo(tree.getByRole('treeitem', { name: /^분류 / }), { targetPosition: { x: 40, y: 3 } });
   await expect(tree.getByRole('treeitem').first()).toContainText('전처리');
-  await tree.getByRole('treeitem', { name: /^전처리 / }).focus();
+  await tree.getByRole('treeitem', { name: /^전처리 / }).click();
   await page.keyboard.press('Alt+ArrowDown');
   await expect(tree.getByRole('treeitem').first()).toContainText('분류');
   await expect(page.getByTestId('family-form')).toContainText('2개 가운데 2번째');
