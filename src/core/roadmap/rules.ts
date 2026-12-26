@@ -2,6 +2,7 @@ import { buildRoadmapView as buildLibraryView, feedbackStandsIn, layoutRoadmap, 
 import { allowedEdgeTypes as sharedAllowedEdgeTypes, connectReason as sharedConnectReason, edgeEndpointsAllowed, phaseIndexOf } from '@dsl/validate/edges';
 import type { RoadmapView as LibraryView } from '@dsl/schema';
 import { listProp, stringProp } from '../kb/front-matter.ts';
+import type { Catalog } from '@dsl/validate/extension';
 import type { KbIndex } from '../kb/kb-index.ts';
 import { acceptsExtension, checkExtensionRules, extensionData, type ExtensionInput } from './extension.ts';
 import { pagesAffectedByEdges, removedTasks, roadmapChanges, type RoadmapChange } from './changes.ts';
@@ -23,6 +24,10 @@ export interface RoadmapIssue {
   readonly fix: string | null;
   /** 로드맵 파일이 아닌 파일의 문제면 그 경로 */
   readonly file?: string;
+  /** 문제가 난 슬롯의 id(target은 그 작업) */
+  readonly slot?: string;
+  /** 문제가 난 어휘 값 `{묶음}.{값}` */
+  readonly term?: string;
 }
 
 /** 12.4 표의 빠른 고침 이름 */
@@ -125,6 +130,8 @@ export interface RoadmapCheckResult {
   readonly issues: readonly RoadmapIssue[];
   readonly changes: readonly RoadmapChange[];
   readonly view: LibraryView | null;
+  /** 방법·방법군·슬롯을 합친 색인(커버리지 표). 라이브러리가 확장을 받지 않으면 null */
+  readonly catalog: Catalog | null;
 }
 
 /** 편집기 색인 → @dsl/validate가 읽는 페이지 모양(라이브러리 색인의 IndexPage와 같은 필드) */
@@ -197,8 +204,8 @@ const overlaps = (a: { x: number; y: number; width: number; height: number }, b:
 /** 로드맵 편집기 검사(12.1의 편집기 검사, prepared면 내보내기 전 검사의 H 규칙까지) */
 export function checkRoadmapRules(input: RoadmapCheckInput): RoadmapCheckResult {
   const issues: RoadmapIssue[] = [];
-  const add = (rule: string, level: IssueLevel, target: string | null, message: string, file?: string) =>
-    issues.push({ rule, level, target, message, fix: QUICK_FIX[rule] ?? null, ...(file ? { file } : {}) });
+  const add = (rule: string, level: IssueLevel, target: string | null, message: string, file?: string, place: Pick<RoadmapIssue, 'slot' | 'term'> = {}) =>
+    issues.push({ rule, level, target, message, fix: level === 'notice' && rule === 'N-9' ? null : (QUICK_FIX[rule] ?? null), ...(file ? { file } : {}), ...place });
 
   // H-5: 라이브러리가 아직 받지 않는 확장 데이터(슬롯)
   const accepts = input.extension ? acceptsExtension(input.extension.base, input.extension.baseKb) : false;
@@ -222,16 +229,19 @@ export function checkRoadmapRules(input: RoadmapCheckInput): RoadmapCheckResult 
   const library = buildLibraryView(input.raw, pages);
   for (const finding of library.findings) add(finding.rule, finding.level, finding.target ?? null, finding.message, finding.file);
   const parsed = roadmapSchema.safeParse(input.raw);
-  if (!parsed.success) return { file: null, issues, changes: [], view: null };
+  if (!parsed.success) return { file: null, issues, changes: [], view: null, catalog: null };
   const file = parsed.data;
   const nodes = new Map(file.nodes.map((node) => [node.id, node]));
   const base = input.base;
   const baseNodes = new Map((base?.nodes ?? []).map((node) => [node.id, node]));
   const baseEdges = new Set((base?.edges ?? []).map((edge) => edge.id));
 
+  let catalog: Catalog | null = null;
   // S·M·K·Q: 확장 규칙(12.5). 라이브러리가 확장을 받을 때만 봅니다(그 전에는 H-5가 막음).
   if (accepts && input.extension) {
-    for (const issue of checkExtensionRules({ ...input.extension, roadmap: file, baseRoadmap: base, kb: input.kb }).issues) add(issue.rule, issue.level, issue.target, issue.message, issue.file);
+    const extension = checkExtensionRules({ ...input.extension, roadmap: file, baseRoadmap: base, kb: input.kb });
+    catalog = extension.catalog;
+    for (const issue of extension.issues) add(issue.rule, issue.level, issue.target, issue.message, issue.file, { ...(issue.slot ? { slot: issue.slot } : {}), ...(issue.term ? { term: issue.term } : {}) });
   }
 
   // N-2: 노드와 엣지를 합쳐 id가 겹침(저장소 검사는 따로 봄)
@@ -267,7 +277,7 @@ export function checkRoadmapRules(input: RoadmapCheckInput): RoadmapCheckResult 
     const dup = labels.filter((label, i) => labels.indexOf(label) !== i);
     if (dup.length > 0) add('N-9', 'error', node.id, `판단 "${node.id}"의 갈래 라벨 "${dup[0]}"가 겹칩니다`);
     if (labels.length === 1 && feedbackStandsIn(file, node.id)) {
-      add('N-9', 'notice', node.id, `판단 "${node.id}"의 갈래가 하나뿐이라, 그 단계의 되돌아가기 엣지가 나머지 갈래를 대신합니다`);
+      add('N-9', 'notice', node.id, `판단 "${node.id}"의 갈래가 하나뿐이라, 그 단계의 되돌아가기 화살표가 나머지 답(아니오)을 대신합니다. 이대로 두어도 되고, 고칠 것은 없습니다`);
     }
   }
 
@@ -385,7 +395,7 @@ export function checkRoadmapRules(input: RoadmapCheckInput): RoadmapCheckResult 
     for (const id of pagesAffectedByEdges(base, file, changes)) add('H-7', 'notice', id, '엣지가 바뀌어 이 작업 단계 페이지의 "선행 조건"·"다음 단계"가 달라집니다');
   }
 
-  return { file, issues, changes, view: library.view ?? null };
+  return { file, issues, changes, view: library.view ?? null, catalog };
 }
 
 /** 로드맵을 고치지 않고 방법·방법군 페이지만 고친 묶음의 검사: 확장 규칙(S·M·K·Q)과 H-5 */

@@ -153,6 +153,8 @@ interface RightPanelProps {
   readonly readOnlyReason?: string | null;
   /** 분류 체계에서 고른 방법·방법군의 폼. 있으면 "속성" 탭에 이것을 보입니다(14.5) */
   readonly taxonomyForm?: ReactNode;
+  /** 작업 노드의 슬롯(15.11) */
+  readonly slotPanel?: ReactNode;
   /** 더 보일 탭(작업자 제안 등) */
   readonly extraTabs?: readonly { readonly id: string; readonly label: string; readonly content: ReactNode }[];
 }
@@ -320,7 +322,8 @@ export function RightPanel(props: RightPanelProps) {
   else if (ids.length > 1) properties = props.editor ? null : <Empty>{ids.length}개를 골랐습니다. 편집 묶음을 열면 공통 필드(선택 작업, 기본 배치로)를 한꺼번에 고칩니다.</Empty>;
   else properties = <Empty>캔버스나 개요에서 노드를 고르면 속성이 보입니다. Tab으로 노드를 옮겨 다니고 Enter로 여기를 엽니다.</Empty>;
 
-  const readOnlyNote = props.editor ? null : (
+  // 고른 것도 없고 고칠 수 없는 까닭도 없으면 안내할 것이 없습니다.
+  const readOnlyNote = props.editor || (!props.readOnlyReason && ids.length === 0) ? null : (
     <p className="ps-readonly">
       <Lock className="size-3.5 shrink-0" aria-hidden="true" /> {props.readOnlyReason ?? '이 값들은 볼 수만 있습니다.'}
     </p>
@@ -382,7 +385,7 @@ export function RightPanel(props: RightPanelProps) {
       ),
     },
     ...(node?.type === 'task'
-      ? [{ id: 'slots', label: '슬롯', content: <Empty>슬롯은 확장(정책안 24절)을 켠 뒤 작업 노드에 방법군을 받는 자리입니다. 아직 확장을 쓰지 않습니다.</Empty> }]
+      ? [{ id: 'slots', label: '슬롯', content: props.slotPanel ?? <Empty>로드맵을 읽는 중입니다.</Empty> }]
       : []),
     ...(props.extraTabs ?? []),
     { id: 'help', label: '도움말', content: help },
@@ -410,12 +413,14 @@ interface BottomPanelProps {
   readonly loaded: boolean;
   readonly tab: string;
   readonly onTab: (tab: string) => void;
-  readonly onPick: (id: string) => void;
+  readonly onPick: (problem: RoadmapProblem) => void;
+  /** S-7의 빠른 고침: 커버리지 표 열기 */
+  readonly onCoverage?: () => void;
   /** 규칙 설명(정책안 20.4) */
   readonly onRuleHelp?: (rule: string) => void;
 }
 
-export function BottomPanel({ problems, loaded, tab, onTab, onPick, onRuleHelp }: BottomPanelProps) {
+export function BottomPanel({ problems, loaded, tab, onTab, onPick, onCoverage, onRuleHelp }: BottomPanelProps) {
   const list = !loaded ? (
     <Empty>로드맵을 불러오면 검사 결과가 여기에 보입니다.</Empty>
   ) : problems.length === 0 ? (
@@ -437,8 +442,13 @@ export function BottomPanel({ problems, loaded, tab, onTab, onPick, onRuleHelp }
               규칙 설명<span className="sr-only">: {/^\[([NEGHSMKQ]-\d+)\]/.exec(problem.message)![1]}</span>
             </button>
           ) : null}
-          {problem.target ? (
-            <button type="button" className="ps-link" onClick={() => onPick(problem.target!)}>
+          {onCoverage && problem.rule === 'S-7' ? (
+            <button type="button" className="ps-link" onClick={onCoverage}>
+              커버리지 표
+            </button>
+          ) : null}
+          {problem.target || problem.term ? (
+            <button type="button" className="ps-link" onClick={() => onPick(problem)}>
               보기
             </button>
           ) : null}

@@ -437,6 +437,14 @@
   color: var(--ps-muted);
   font-size: 12px;
 }
+/* 자리가 모자라면 도구 설명부터 줄여 막대를 한 줄로 둡니다. */
+.ps-options-hint {
+  min-width: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ps-segment {
   display: inline-flex;
   overflow: hidden;
@@ -497,6 +505,10 @@
 .ps-chip-button.has-problems {
   border-color: #f87171;
   color: #fecaca;
+}
+.ps-chip-button.has-warnings {
+  border-color: #fbbf24;
+  color: #fde68a;
 }
 .ps-button {
   display: inline-flex;
@@ -1201,6 +1213,10 @@
 .ps-light .ps-chip-button.has-problems {
   border-color: #dc2626;
   color: #b91c1c;
+}
+.ps-light .ps-chip-button.has-warnings {
+  border-color: #b45309;
+  color: #92400e;
 }
 .ps-light .ps-input {
   background: #ffffff;
@@ -3543,4 +3559,151 @@ button.obs-link-row:hover {
   display: flex;
   align-items: flex-start;
   gap: 6px;
+}
+
+/* 슬롯 탭과 캔버스 자리의 표 화면(정책안 14.5, 15.11) */
+.ps-slots {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ps-slot {
+  border: 1px solid var(--ps-border);
+  border-radius: 6px;
+}
+.ps-slot.is-target {
+  border-style: dashed;
+}
+.ps-slot-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 2px;
+}
+.ps-slot-title {
+  display: flex;
+  min-width: 0;
+  min-height: 36px;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-size: 12.5px;
+  text-align: left;
+}
+.ps-slot-title:hover {
+  background: var(--ps-hover);
+}
+.ps-slot-title code {
+  color: var(--ps-muted);
+  font-size: 11px;
+}
+.ps-slot-form {
+  min-width: 0;
+  margin: 0;
+  padding: 0 8px 10px;
+  border: 0;
+}
+.ps-slot-families {
+  display: grid;
+  gap: 4px;
+}
+.ps-slot-families .ps-check {
+  align-items: flex-start;
+  font-size: 12px;
+}
+/* 창은 작업 공간 색이 아니라 화면 색을 따릅니다. 고르기 칸도 같은 색으로 보이게 합니다. */
+.ps-root .form-dialog {
+  color-scheme: light dark;
+}
+.form-dialog .ps-slot-families .ps-check {
+  font-size: 14px;
+}
+.form-dialog :is(.ps-note, .ps-field-hint, .ps-empty, .ps-form-missing, .ps-check, code) {
+  color: inherit;
+}
+.ps-screen {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  background: var(--ps-panel);
+  color: var(--ps-text);
+}
+.ps-screen-body {
+  padding: 14px 16px 24px;
+}
+.ps-screen-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+.ps-table-wrap {
+  margin-top: 8px;
+  overflow-x: auto;
+}
+.ps-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.ps-table :is(th, td) {
+  padding: 6px 10px 6px 0;
+  border-bottom: 1px solid var(--ps-border);
+  font-weight: 400;
+  text-align: left;
+  vertical-align: top;
+}
+.ps-table thead th {
+  color: var(--ps-muted);
+  white-space: nowrap;
+}
+.ps-table tbody th {
+  font-weight: 600;
+}
+.ps-table .is-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ps-table tr.is-selected {
+  background: var(--ps-hover);
+}
+.ps-table .ps-link:disabled {
+  color: var(--ps-muted);
+  cursor: not-allowed;
+  text-decoration: none;
+}
+.ps-cover-none,
+.ps-cover-few,
+.ps-cover-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.ps-cover-none {
+  color: #fca5a5;
+}
+.ps-cover-few {
+  color: #fcd34d;
+}
+.ps-cover-ok {
+  color: #6ee7b7;
+}
+.ps-light .ps-cover-none {
+  color: #b91c1c;
+}
+.ps-light .ps-cover-few {
+  color: #92400e;
+}
+.ps-light .ps-cover-ok {
+  color: #065f46;
+}
+.ps-vocab-tabs {
+  margin-top: 10px;
+}
+.ps-vocab-panel {
+  padding-top: 10px;
 }

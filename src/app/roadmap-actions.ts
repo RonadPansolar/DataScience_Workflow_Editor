@@ -10,6 +10,7 @@ import { checkRoadmapRules, type RoadmapIssue } from '../core/roadmap/rules.ts';
 import { ROADMAP_PATH, roadmapSchema, type RoadmapFile } from '../core/roadmap/schema.ts';
 import { buildRoadmapView, type PageInfo, type RoadmapView } from '../core/roadmap/view.ts';
 import type { RoadmapView as SiteView } from '@dsl/schema';
+import type { Catalog } from '@dsl/validate/extension';
 import { writeRoadmap } from '../core/roadmap/write.ts';
 import { pageInfo } from '../core/library/load.ts';
 import { extensionInput } from './extension-input.ts';
@@ -35,6 +36,8 @@ export interface RoadmapWorkspace {
   /** 공용 부품(@dsl/validate)이 만든 사이트와 같은 화면 데이터. 초안이 스키마에 맞지 않으면 null */
   readonly siteView: SiteView | null;
   readonly issues: readonly RoadmapIssue[];
+  /** 슬롯마다 고를 수 있는 방법(커버리지 표). 라이브러리가 확장을 받지 않으면 null */
+  readonly catalog: Catalog | null;
   /** 이 묶음에 로드맵 초안이 있는가 */
   readonly drafted: boolean;
   readonly kb: KbIndex;
@@ -65,7 +68,7 @@ export function useRoadmapWorkspace(workspace: Workspace | null, base: RoadmapFi
     const view = file ? buildRoadmapView(file, pageOf) : null;
     const baseView = buildRoadmapView(base, pageOf);
     const checked = checkRoadmapRules({ raw, base, kb, extension: extensionInput(workspace.source, workspace.files, workspace.drafts) });
-    return { base, baseText, file, text, raw, view, baseView, siteView: checked.view, issues: checked.issues, drafted: Boolean(draft), kb };
+    return { base, baseText, file, text, raw, view, baseView, siteView: checked.view, issues: checked.issues, catalog: checked.catalog, drafted: Boolean(draft), kb };
   }, [workspace, base, baseText]);
 }
 
@@ -105,6 +108,19 @@ export async function saveRoadmapText(workspace: Workspace, roadmap: RoadmapWork
   } catch {
     return null;
   }
+}
+
+/**
+ * 화면이 다시 그려지기 전에 이어서 누른 조작도 앞의 것을 덮지 않게, 저장된 초안을 다시 읽어 그 위에 얹습니다.
+ * 달라진 것이 없으면 받은 것을 그대로 돌려줍니다.
+ */
+export async function latestRoadmap(workspace: Workspace, roadmap: RoadmapWorkspace): Promise<RoadmapWorkspace> {
+  if (!workspace.bundle) return roadmap;
+  const draft = await appStore.readDraft(workspace.bundle.id, ROADMAP_PATH);
+  const text = draft && draftKind(draft) !== 'delete' ? draft.source : roadmap.baseText;
+  if (text === roadmap.text) return roadmap;
+  const { raw, file } = draft ? parse(text) : { raw: null, file: roadmap.base };
+  return { ...roadmap, text, raw, file, drafted: Boolean(draft) };
 }
 
 /** 조작을 실행하고 저장합니다. 편집 규칙(구조 잠금 등)에 걸리면 까닭을 알립니다. */

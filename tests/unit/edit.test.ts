@@ -1,3 +1,4 @@
+import { mergedAfterExport } from '../../src/app/edit-actions.ts';
 import { openDB } from 'idb';
 import { describe, expect, it } from 'vitest';
 import { draftBacklog } from '../../src/app/save-status.ts';
@@ -10,6 +11,7 @@ import { exportBundle, planBundle } from '../../src/core/edit/export.ts';
 import { checkMainForBundle } from '../../src/core/edit/main-check.ts';
 import { bundleFromChangeZip, readCheckReport } from '../../src/core/edit/restore.ts';
 import {
+  closeExportedBundle,
   closeMergedBundles,
   createBundle,
   deleteBundle,
@@ -187,6 +189,33 @@ describe('반영 zip 내보내기(정책 12.1, 12.9)', () => {
 });
 
 describe('합쳐짐과 보관 원문(정책 2절, 12.1)', () => {
+  it('합쳐진 뒤 main이 더 바뀌면 관리자가 닫고, 내보낸 뒤 다시 고친 묶음은 닫지 않습니다', async () => {
+    const { db, loaded, lib, bundle, canonical, fileSha } = await setup();
+    const save = (text: string) => saveDraft(db, { bundleId: bundle.id, path: PAGE, source: `${canonical}\n${text}\n`, baseSha256: fileSha, isNew: false });
+    const send = async () => {
+      const plan = await planBundle({ drafts: await listDrafts(db, bundle.id), source: loaded.bundle, read: lib.read, library: lib.library, today: TODAY });
+      await recordExport(db, (await listBundles(db))[0]!, { branch: 'content/x', files: [{ path: PAGE, sha256: 'a'.repeat(64) }], originals: plan.originals, converter: '1.0.0' });
+    };
+    await save('처음');
+    expect(await closeExportedBundle(db, bundle.id)).toBeNull();
+    await send();
+    await save('내보낸 뒤 고침');
+    expect(await closeExportedBundle(db, bundle.id)).toBeNull();
+    expect(await listDrafts(db, bundle.id)).toHaveLength(1);
+    await send();
+    const exported = (await listBundles(db))[0]!;
+    const at = (ms: number) => new Date(Date.parse(exported.exportedAt!) + ms).toISOString();
+    const pr = { number: 7, state: 'merged' as const, mergedAt: at(1000), url: 'https://github.com/a/b/pull/7', title: 't' };
+    expect(mergedAfterExport(exported, pr)).toBe(true);
+    // 다시 내보냈는데 새 Pull Request가 아직 없으면, 찾은 것은 옛 Pull Request입니다.
+    expect(mergedAfterExport(exported, { ...pr, mergedAt: at(-1000) })).toBe(false);
+    expect(mergedAfterExport(exported, { ...pr, state: 'open', mergedAt: null })).toBe(false);
+    expect((await closeExportedBundle(db, bundle.id))?.status).toBe('merged');
+    expect(await listDrafts(db, bundle.id)).toEqual([]);
+    expect((await getOriginal(db, PAGE))?.state).toBe('applied');
+    db.close();
+  });
+
   it('내보낸 출력이 모두 들어온 main을 불러오면 묶음이 합쳐짐이 되고 보관 원문이 반영됨이 됩니다', async () => {
     const { db, loaded, lib, bundle, canonical, fileSha } = await setup();
     const source = `${canonical.replace(/\n*$/, '')}\n\n합칠 문단입니다.\n`;

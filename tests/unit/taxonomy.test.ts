@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { getSourceFiles } from '../../src/app/convert-library.ts';
 import { renamePage } from '../../src/app/page-actions.ts';
 import { appStore } from '../../src/app/store.ts';
-import { createFamily, createMethod, deleteNode, isNewPage, nodeUse, readTaxonomy, relocateNode, reorderNode, restoreState, saveStructure, type TaxonomyResult } from '../../src/app/taxonomy-actions.ts';
+import { createFamily, createMethod, deleteNode, isNewPage, nodeUse, readTaxonomy, relocateNode, reorderNode, restoreState, saveStructure, saveVocab, type TaxonomyResult } from '../../src/app/taxonomy-actions.ts';
 import type { Workspace } from '../../src/app/workspace.ts';
 import { decodeUtf8, utf8 } from '../../src/core/bytes.ts';
 import { buildOverlay } from '../../src/core/edit/overlay.ts';
@@ -31,6 +31,7 @@ import {
   type TaxonomyNode,
 } from '../../src/core/roadmap/taxonomy.ts';
 import { fromText, parseValue, showValue } from '../../src/editors/roadmap/MethodForm.tsx';
+import { addTerm } from '../../src/core/roadmap/vocab-edit.ts';
 import { BASE, BASE_CHANGELOG, BASE_TEXT, fixtureTexts } from '../helpers/roadmap-fixture.ts';
 import { buildGitHubZip } from '../helpers/zip-builder.ts';
 
@@ -183,6 +184,28 @@ describe('저장과 되돌리기', () => {
     return { result: result!, workspace: after, taxonomy: readTaxonomy(after).taxonomy };
   };
   const textOf = (workspace: Workspace, file: string) => workspace.drafts.find((draft) => draft.path === file && draftKind(draft) !== 'delete')?.source ?? null;
+
+  it('어휘를 이어서 고쳐도 앞의 것을 잃지 않고, 되돌리거나 거두면 초안이 없어집니다', async () => {
+    const id = await open(true);
+    const add = (key: string) => (vocab: typeof VOCAB) => addTerm(vocab, 'contexts', { key, label: key, description: key });
+    // 화면이 다시 그려지기 전의 같은 workspace로 두 번 저장합니다.
+    const stale = await now(id);
+    const one = await saveVocab(stale, add('first-term'), '더하기');
+    const two = await saveVocab(stale, add('second-term'), '더하기');
+    const after = await now(id);
+    expect(readTaxonomy(after).vocab!.contexts.slice(-2).map((value) => value.key)).toEqual(['first-term', 'second-term']);
+    expect(readTaxonomy(after).baseVocab!.contexts).toHaveLength(VOCAB.contexts.length);
+    expect(await restoreState(after, two!.before, two!.after, '되돌리기')).toBe(true);
+    expect(await restoreState(after, one!.before, one!.after, '되돌리기')).toBe(true);
+    expect((await now(id)).drafts).toEqual([]);
+  });
+
+  it('방법을 받기 전의 옛 기준이면 묶음 이름과 할 일을 알려 줍니다', async () => {
+    const workspace = await now(await open(true));
+    const old = { ...workspace, source: { ...workspace.source, files: workspace.source.files.filter((file) => !file.path.startsWith('templates/') && !file.path.endsWith('vocab.json')) }, files: { ...workspace.files, kb: buildKbIndex(METHODS) } };
+    expect(readTaxonomy(old as Workspace).blocked).toMatch(/"방법".*옛 기준\(main@aaaaaaa\).*새 기준으로 옮기기/);
+    expect(readTaxonomy({ ...old, bundle: null } as Workspace).blocked).toMatch(/최신 main을 불러오면/);
+  });
 
   it('빈 라이브러리에서 방법군과 방법을 만들면 개요·메뉴가 함께 생기고, 되돌리면 초안이 하나도 남지 않습니다', async () => {
     const id = await open(false);

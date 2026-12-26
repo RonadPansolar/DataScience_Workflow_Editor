@@ -8,7 +8,7 @@ import type { AssetInput, DraftInput } from '../core/edit/store.ts';
 import { draftKey, draftKind, type Draft, type DraftAsset } from '../core/edit/types.ts';
 import { EditorError } from '../core/errors.ts';
 import type { KbIndex, KbPage } from '../core/kb/kb-index.ts';
-import { acceptsExtension } from '../core/roadmap/extension.ts';
+import { acceptsExtension, VOCAB_PATH, writeVocab } from '../core/roadmap/extension.ts';
 import {
   addMethodsMenu,
   buildTaxonomy,
@@ -55,12 +55,22 @@ export interface TaxonomyWorkspace {
   readonly blocked: string | null;
   readonly taxonomy: Taxonomy;
   readonly vocab: Vocab | null;
+  /** 불러온 main의 어휘(이 묶음에서 더한 값 가리기, 9.3) */
+  readonly baseVocab: Vocab | null;
+  /** 어휘 값마다 쓰는 곳 가운데 레시피를 찾을 것 */
+  readonly recipes: readonly RecipeEntry[];
   /** 템플릿을 찾을 색인(공개 기준 점검표의 남은 안내 글) */
   readonly templates: KbIndex;
   /** 레시피의 데이터 프로필(적합성 미리보기) */
   readonly profiles: readonly ExampleProfile[];
   /** 방법 id → 쓰는 레시피 이름 */
   readonly recipesOf: ReadonlyMap<string, readonly string[]>;
+}
+
+export interface RecipeEntry {
+  readonly path: string;
+  readonly name: string;
+  readonly data: unknown;
 }
 
 interface RecipeLike {
@@ -93,14 +103,24 @@ export function useTaxonomy(workspace: Workspace | null): TaxonomyWorkspace | nu
   return useMemo(() => (workspace ? readTaxonomy(workspace) : null), [workspace]);
 }
 
+/** 라이브러리가 확장을 받기 전의 기준을 보고 있을 때: 무엇 때문이고 무엇을 하면 되는지 */
+function oldBaseReason(workspace: Workspace): string {
+  const base = workspace.source.commit ? `main@${workspace.source.commit.slice(0, 7)}` : '커밋을 모르는 zip';
+  return workspace.bundle
+    ? `지금 연 편집 묶음 "${workspace.bundle.name}"은 방법과 슬롯을 받기 전의 옛 기준(${base})으로 만들었습니다. 최신 main을 불러온 뒤 편집 묶음 화면에서, 이미 반영했거나 필요 없는 묶음이면 버리고 이어서 쓸 묶음이면 "새 기준으로 옮기기"를 누르세요.`
+    : `지금 불러온 라이브러리(${base})는 방법과 슬롯을 받기 전의 것입니다. 최신 main을 불러오면 쓸 수 있습니다.`;
+}
+
 export function readTaxonomy(workspace: Workspace): TaxonomyWorkspace {
   const extension = extensionInput(workspace.source, workspace.files, workspace.drafts);
   const parsed = vocabSchema.safeParse(json(extension.head.vocab));
   const recipesOf = new Map<string, string[]>();
   const profiles: ExampleProfile[] = [];
+  const recipes: RecipeEntry[] = [];
   for (const { path, text } of extension.head.recipes) {
     const recipe = json(text) as RecipeLike | null;
     const name = recipe?.title ?? path.split('/').pop()!;
+    recipes.push({ path, name, data: recipe });
     for (const step of recipe?.steps ?? [])
       for (const choice of Object.values(step.choices ?? {}))
         for (const option of choice.options ?? []) {
@@ -112,9 +132,11 @@ export function readTaxonomy(workspace: Workspace): TaxonomyWorkspace {
     if (profile?.target?.kind && profile.features) profiles.push({ id: path, label: `레시피: ${name}`, target: { kind: profile.target.kind }, features: profile.features, missingRate: profile.missingRate ?? 0 });
   }
   return {
-    blocked: acceptsExtension(extension.base, extension.baseKb) ? null : '불러온 라이브러리에 통제 어휘(content/roadmap/vocab.json)나 방법·방법군 템플릿이 없습니다. 최신 main을 불러오면 쓸 수 있습니다.',
+    blocked: acceptsExtension(extension.base, extension.baseKb) ? null : oldBaseReason(workspace),
     taxonomy: buildTaxonomy(workspace.overlay.kb, (folder) => textAt(workspace, menuPath(folder))),
     vocab: parsed.success ? parsed.data : null,
+    baseVocab: vocabSchema.safeParse(json(extension.base.vocab)).data ?? null,
+    recipes,
     templates: extension.baseKb,
     profiles,
     recipesOf,
@@ -487,6 +509,20 @@ export async function saveStructure(workspace: Workspace, node: TaxonomyNode, pa
     const changes = new Changes(workspace);
     await changes.editPage(node.page, (text) => writeProperties(text, patch(readProperties(text).data ?? {}), workspace.overlay.library.templateOrder[node.kind] ?? []));
     return changes.drafts.size === 0 ? null : await commit(workspace, label, changes, node.id);
+  } catch (error) {
+    return fail(error, label);
+  }
+}
+
+/** 통제 어휘를 고칩니다(9절). 저장된 초안 위에 얹고, main과 같아지면 초안을 없앱니다. */
+export async function saveVocab(workspace: Workspace, change: (vocab: Vocab) => Vocab, label: string): Promise<TaxonomyResult | null> {
+  try {
+    const changes = new Changes(workspace);
+    const draft = await appStore.readDraft(workspace.bundle!.id, VOCAB_PATH);
+    const parsed = vocabSchema.safeParse(json(draft ? draft.source : textAt(workspace, VOCAB_PATH)));
+    if (!parsed.success) throw new EditorError('page.invalid', '통제 어휘(content/roadmap/vocab.json)를 읽지 못했습니다. 문제 목록의 K-1을 보세요.');
+    changes.setText(VOCAB_PATH, writeVocab(change(parsed.data)));
+    return await commit(workspace, label, changes, null);
   } catch (error) {
     return fail(error, label);
   }

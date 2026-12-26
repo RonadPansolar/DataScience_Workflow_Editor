@@ -9,6 +9,7 @@ import type { ReadChangeBundle } from '../core/bundle/read.ts';
 import { bundleFromChangeZip } from '../core/edit/restore.ts';
 import {
   applyDraftChanges,
+  closeExportedBundle,
   closeMergedBundles,
   createBundle,
   deleteBundle,
@@ -455,6 +456,18 @@ class AppStore {
     } catch (error) {
       this.fail(error, '편집 묶음을 고치지 못했습니다.');
       return false;
+    }
+  }
+
+  /** Pull Request가 합쳐진 묶음을 "합쳐짐"으로 닫습니다(main이 그 뒤로 더 바뀌어 저절로 알아보지 못할 때). */
+  async closeMergedBundle(id: string): Promise<void> {
+    try {
+      const closed = await closeExportedBundle(this.requireDb(), id);
+      await this.reload();
+      if (closed) this.toast('success', `편집 묶음("${closed.name}")을 "합쳐짐"으로 닫았습니다. 새로 고치려면 새 편집 묶음을 만드세요.`);
+      else this.toast('warning', '내보낸 뒤에 다시 고친 묶음이라 닫지 않았습니다.');
+    } catch (error) {
+      this.fail(error, '편집 묶음을 닫지 못했습니다.');
     }
   }
 
