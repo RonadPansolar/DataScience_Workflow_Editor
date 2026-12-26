@@ -137,6 +137,7 @@ test('레시피를 만들어 방법을 고르고, 조합을 정하고, 반영 zi
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-applicable').click()]);
   const zip = await readChangeBundle(new Uint8Array(readFileSync((await download.path())!)), pkg.version);
   expect([...zip.files.keys()].sort()).toEqual(['content/roadmap/CHANGELOG.md', 'content/roadmap/recipes/recipe-churn-test.json']);
+  expect(zip.manifest.commit).toContain('add recipe-churn-test.json');
   const text = (path: string) => new TextDecoder().decode(zip.files.get(path));
   expect(text('content/roadmap/CHANGELOG.md').match(/첫 레시피로 고객 이탈 예측을 더했습니다/g)).toHaveLength(1);
   const recipe = JSON.parse(text('content/roadmap/recipes/recipe-churn-test.json')) as { title: string; comparison: { strategy: string; seeds: number[]; combinations: unknown[] } };
