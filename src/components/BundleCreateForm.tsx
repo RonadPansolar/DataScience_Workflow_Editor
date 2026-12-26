@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { appStore } from '../app/store.ts';
 import { SUMMARY_PATTERN } from '../core/bundle/summary.ts';
+import { tidyInput } from '../editors/shared/tidy-input.ts';
 
 // 새 편집 묶음 만들기(데이터베이스 편집기 정책 12.1: 한국어 이름 + 영문 요약, 브랜치 content/<날짜>-<요약>).
 
@@ -84,7 +85,7 @@ export function BundleCreateForm({ variant = 'app', disabledReason = null, onCre
           maxLength={40}
           autoCapitalize="none"
           spellCheck={false}
-          onChange={(event) => setSummary(event.target.value.toLowerCase().replace(/[\s_]+/g, '-'))}
+          onChange={(event) => setSummary(tidyInput(event.target, (text) => text.toLowerCase().replace(/[\s_]+/g, '-')))}
           aria-invalid={touched && summaryError ? true : undefined}
           aria-describedby={`${id}-summary-hint`}
         />

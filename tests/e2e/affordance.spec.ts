@@ -1,17 +1,9 @@
-import { readdirSync, readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { utf8 } from '../../src/core/bytes.ts';
 import { expectClearControls, expectNoAxeViolations } from './helpers.ts';
-import { createBundle, extensionFiles, loadRoadmapLibrary, openProblems } from './roadmap-helpers.ts';
+import { createBundle, extensionFiles, loadRoadmapLibrary, methodFiles, openProblems } from './roadmap-helpers.ts';
 
 // 화면 규칙(AGENTS.md "화면 만들 때"): 누를 수 있는 것은 어느 화면에서나 누를 수 있게 보입니다.
 // 관리자 제보(2026-12-26): 커버리지의 "슬롯 더하기"가 글자처럼 보이고 커서도 바뀌지 않아 단추인 줄 몰랐습니다.
-
-const METHODS = new URL('../../samples/extension/content/kb/methods/', import.meta.url);
-const methodFiles = (): [string, Uint8Array][] =>
-  readdirSync(METHODS, { recursive: true, encoding: 'utf8' })
-    .filter((name) => name.endsWith('.mdx'))
-    .map((name) => [`content/kb/methods/${name.replaceAll('\\', '/')}`, utf8(readFileSync(new URL(name, METHODS), 'utf8'))]);
 
 test('모든 화면에서 누를 수 있는 것은 손 모양 커서이고, 무엇을 바꾸는 표 안의 단추에는 테두리가 있다', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

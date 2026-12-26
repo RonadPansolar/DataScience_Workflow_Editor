@@ -18,6 +18,7 @@ import {
   TYPE_LABEL,
   type NewPageKind,
 } from '../../core/kb/page-schema.ts';
+import { tidyId, tidyInput } from '../shared/tidy-input.ts';
 
 // 페이지 작업 창(데이터베이스 편집기 정책 12.4): 새 페이지, id 바꾸기·폴더 옮기기, 지우기.
 
@@ -57,7 +58,7 @@ function SubField({ kind, value, folders, id, onChange }: { kind: PageKind; valu
         <label className="block font-medium" htmlFor={id}>
           라이브러리(폴더)
         </label>
-        <input id={id} className="input mt-1 w-full" value={value} list={`${id}-list`} onChange={(event) => onChange(event.target.value.trim().toLowerCase())} />
+        <input id={id} className="input mt-1 w-full" value={value} list={`${id}-list`} onChange={(event) => onChange(tidyInput(event.target, tidyId))} />
         <datalist id={`${id}-list`}>
           {folders.map((folder) => (
             <option key={folder} value={folder} />
@@ -136,7 +137,7 @@ export function NewPageDialog({ open, workspace, initialId, onCreated, onClose }
         <label className="block font-medium" htmlFor={`${base}-id`}>
           id(영문 소문자·숫자·하이픈, 3~60자)
         </label>
-        <input id={`${base}-id`} className="input mt-1 w-full" value={id} onChange={(event) => setId(event.target.value.trim().toLowerCase())} data-testid="new-page-id" />
+        <input id={`${base}-id`} className="input mt-1 w-full" value={id} onChange={(event) => setId(tidyInput(event.target, tidyId))} data-testid="new-page-id" />
       </div>
       <SubField kind={kind} value={subValue} folders={libraryFolders(kb, kind)} id={`${base}-sub`} onChange={setSub} />
       {path ? (
@@ -211,7 +212,7 @@ export function RenameDialog({
         <label className="block font-medium" htmlFor={`${base}-id`}>
           새 id
         </label>
-        <input id={`${base}-id`} className="input mt-1 w-full" value={id} onChange={(event) => setId(event.target.value.trim().toLowerCase())} data-testid="rename-id" />
+        <input id={`${base}-id`} className="input mt-1 w-full" value={id} onChange={(event) => setId(tidyInput(event.target, tidyId))} data-testid="rename-id" />
       </div>
       {movable ? <SubField kind={kind} value={sub} folders={libraryFolders(kb, kind)} id={`${base}-sub`} onChange={setSub} /> : null}
     </FormDialog>

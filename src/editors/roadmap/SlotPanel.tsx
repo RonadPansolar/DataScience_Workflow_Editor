@@ -11,6 +11,8 @@ import { Fold } from '../shared/Fold.tsx';
 import { Group, toggled, VocabChecks } from './MethodForm.tsx';
 import { usePendingEdits } from './pending-edits.ts';
 import { TextField } from './PropsEditor.tsx';
+import { tidyId, tidyInput } from '../shared/tidy-input.ts';
+import { useDraftsArrived } from '../../app/workspace.ts';
 
 // 작업 노드의 "슬롯" 탭(정책안 7절, 15.11): 더하기, 고치기, 차례, 지우기. 고친 값은 로드맵 초안으로 바로 저장합니다.
 
@@ -68,7 +70,7 @@ const applySlot = (slot: RoadmapSlot, patch: SlotPatch) => ({ ...slot, ...patch(
 
 function SlotForm({ task, slot, data, vocab, catalog, onEdit }: { task: string; slot: RoadmapSlot; data: TaxonomyWorkspace; vocab: Vocab; catalog: Catalog | null; onEdit: SlotEdit }) {
   const base = useId();
-  const { value, edit } = usePendingEdits(slot, applySlot, (label, patch, group) => onEdit(`${slot.title}: ${label}`, (file) => updateSlot(file, task, slot.id, patch), group));
+  const { value, edit } = usePendingEdits(slot, useDraftsArrived(data.bundleId, data.loadedStamp), applySlot, (label, patch, group) => onEdit(`${slot.title}: ${label}`, (file) => updateSlot(file, task, slot.id, patch), group));
   const { min, max } = slotRange(value);
   const many = value.modes.some((mode) => mode !== 'single');
   const found = catalog?.slots.find((item) => item.id === slotKey(task, slot.id));
@@ -276,7 +278,7 @@ export function NewSlotDialog({ file, task, taskTitle, taxonomy, vocab, onConfir
           <span>
             id — 영문 소문자와 하이픈. 만든 뒤에는 바꾸지 않습니다
           </span>
-          <input className="input" value={slot.id} autoCapitalize="off" spellCheck={false} onChange={(event) => set({ id: event.target.value.trim().toLowerCase() })} data-testid="slot-id" />
+          <input className="input" value={slot.id} autoCapitalize="off" spellCheck={false} onChange={(event) => set({ id: tidyInput(event.target, tidyId) })} data-testid="slot-id" />
         </label>
         <label className="grid gap-1">
           <span>

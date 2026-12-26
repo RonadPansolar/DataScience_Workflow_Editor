@@ -1,17 +1,10 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { utf8 } from '../../src/core/bytes.ts';
 import { readChangeBundle } from '../../src/core/bundle/read.ts';
 import { expectClearControls, expectNoAxeViolations, expectNoPageScroll, openFold, routeGitHub, watchPage } from './helpers.ts';
-import { createBundle, extensionFiles, loadRoadmapLibrary, openProblems } from './roadmap-helpers.ts';
+import { createBundle, extensionFiles, loadRoadmapLibrary, methodFiles, openProblems } from './roadmap-helpers.ts';
 
 // 슬롯 탭, 커버리지 표, 어휘 표, 화면 전환 탭(정책안 7절, 9절, 14.5, 15.11).
-
-const METHODS = new URL('../../samples/extension/content/kb/methods/', import.meta.url);
-const methodFiles = (): [string, Uint8Array][] =>
-  readdirSync(METHODS, { recursive: true, encoding: 'utf8' })
-    .filter((name) => name.endsWith('.mdx'))
-    .map((name) => [`content/kb/methods/${name.replaceAll('\\', '/')}`, utf8(readFileSync(new URL(name, METHODS), 'utf8'))]);
 
 const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
 

@@ -12,6 +12,7 @@ import { ROADMAP_EDITOR_VERSION } from '../../core/roadmap/prepare.ts';
 import type { RoadmapFile } from '../../core/roadmap/schema.ts';
 import type { RoadmapView } from '../../core/roadmap/view.ts';
 import { edgeEndpoints, proposeEdgeId, readWorkerEdit, WORKER_EDIT_MAX_BYTES, type EdgeProposal, type MoveProposal, type NodeProposal, type WorkerImport } from '../../core/roadmap/worker-import.ts';
+import { tidyInput } from '../shared/tidy-input.ts';
 
 // 작업자 편집 가져오기의 제안 목록(로드맵 편집기 정책안 24.6). 오른쪽 패널의 "작업자 제안" 탭에 보이고,
 // 캔버스는 비교 보기로 바뀌어 아직 받아들이지 않은 노드·연결선·자리를 흐린 제안으로 깝니다(FlowCanvas의 compare.proposals).
@@ -311,7 +312,7 @@ export function WorkerImportPanel(props: WorkerImportPanelProps) {
                 <div className="rm-worker-actions">
                   <label className="rm-worker-id">
                     정본 id
-                    <input className="ps-input" value={id} onChange={(e) => props.onId(p.key, e.target.value.trim())} aria-invalid={bad} disabled={status === 'rejected'} />
+                    <input className="ps-input" value={id} onChange={(e) => props.onId(p.key, tidyInput(e.target, (text) => text.trim()))} aria-invalid={bad} disabled={status === 'rejected'} />
                   </label>
                   {status === 'rejected' ? (
                     <button type="button" className="ps-button" onClick={() => props.onRestore(p.key)}>
@@ -364,7 +365,7 @@ export function WorkerImportPanel(props: WorkerImportPanelProps) {
                 <div className="rm-worker-actions">
                   <label className="rm-worker-id">
                     정본 id
-                    <input className="ps-input" value={id} onChange={(e) => props.onId(p.key, e.target.value.trim())} aria-invalid={bad} />
+                    <input className="ps-input" value={id} onChange={(e) => props.onId(p.key, tidyInput(e.target, (text) => text.trim()))} aria-invalid={bad} />
                   </label>
                   <button type="button" className="ps-button" aria-disabled={disabled || bad} onClick={() => !disabled && !bad && props.onAcceptEdge(p, id, accepted)}>
                     받아들이기

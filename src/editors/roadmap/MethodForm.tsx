@@ -12,6 +12,7 @@ import { ancestry, descendants, EXAMPLE_PROFILES, fieldsForRole, METHOD_FIELDS, 
 import { Fold, useHint } from '../shared/Fold.tsx';
 import { usePendingEdits } from './pending-edits.ts';
 import { TextField } from './PropsEditor.tsx';
+import { useDraftsArrived } from '../../app/workspace.ts';
 
 // 오른쪽 패널의 방법 속성 폼(정책안 8.3, 15.11). 칸은 방법 스키마(@dsl/schema의 methodFields)의 속성마다 하나씩이고,
 // 역할이 쓰지 않는 속성은 숨깁니다. 어휘 값은 고르기만 합니다. 제목·설명·상태·출처와 본문은 데이터베이스 편집기가 맡습니다(2.2).
@@ -20,8 +21,8 @@ export type StructureEdit = (label: string, patch: StructurePatch, group?: strin
 
 const applyStructure = (page: TaxonomyNode['page'], patch: StructurePatch): TaxonomyNode['page'] => ({ ...page, data: { ...page.data, ...patch(page.data ?? {}) } });
 
-function useStructure(node: TaxonomyNode, save: TaxonomyFormProps['onEdit']): { values: Data; onEdit: StructureEdit } {
-  const { value, edit } = usePendingEdits(node.page, applyStructure, save);
+function useStructure(node: TaxonomyNode, data: TaxonomyWorkspace, save: TaxonomyFormProps['onEdit']): { values: Data; onEdit: StructureEdit } {
+  const { value, edit } = usePendingEdits(node.page, useDraftsArrived(data.bundleId, data.loadedStamp), applyStructure, save);
   return { values: value.data ?? {}, onEdit: edit };
 }
 
@@ -369,7 +370,7 @@ function MethodForm({ node, data, roadmap, lockKey, editReason, onEdit: save, on
   const lock = useEditLock(lockKey ?? node.page.path, lockKey !== null, () => undefined);
   const [param, setParam] = useState<{ readonly index: number | null } | null>(null);
   const vocab = data.vocab;
-  const { values, onEdit } = useStructure(node, save);
+  const { values, onEdit } = useStructure(node, data, save);
   const role = typeof values.role === 'string' ? values.role : null;
   if (!vocab) return <p className="ps-empty">통제 어휘(content/roadmap/vocab.json)를 읽지 못해 속성 폼을 열 수 없습니다. 문제 목록의 K-1을 보세요.</p>;
   const uses = fieldsForRole(role);

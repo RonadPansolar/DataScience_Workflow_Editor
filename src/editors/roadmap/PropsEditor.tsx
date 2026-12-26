@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { type ChangeEvent, type CompositionEvent, useId, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import type { RoadmapView as SiteView } from '@dsl/schema';
 import { EDGE_SIDES, EDGE_STEP, hasEdgeShape, isSideHorizontal, type EdgeShape } from '@dsl/schema/edge-shape';
@@ -57,17 +57,27 @@ export function TextField({
 }) {
   const [text, setText] = useState(value);
   const [seen, setSeen] = useState(value);
+  const [focused, setFocused] = useState(false);
   const group = useRef('');
   const timer = useRef<number | null>(null);
+  /** 친 뒤 아직 저장에 넘기지 않았는지 */
+  const dirty = useRef(false);
+  /** 이 칸에 들어온 뒤 마지막으로 저장에 넘긴 글과, 그때의 바깥 값 */
+  const sent = useRef<{ readonly text: string; readonly from: string } | null>(null);
   const help = useHint(label, `${id}-hint`, hint);
+  // 치고 있는 칸은 바깥 값으로 바꾸지 않습니다. 저장된 값이 돌아올 때 커서가 맨 뒤로 가거나 그사이 친 글자가 사라지기 때문입니다.
   if (seen !== value) {
     setSeen(value);
-    setText(value);
+    if (!focused) setText(value);
   }
   const flush = (next: string) => {
     if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = null;
-    if (next !== value) onCommit(next, group.current);
+    if (!dirty.current) return;
+    dirty.current = false;
+    if (next === (sent.current?.text ?? value)) return;
+    sent.current = { text: next, from: value };
+    onCommit(next, group.current);
   };
   const schedule = (next: string) => {
     if (timer.current !== null) window.clearTimeout(timer.current);
@@ -81,8 +91,22 @@ export function TextField({
     onFocus: () => {
       session += 1;
       group.current = `${id}:${session}`;
+      sent.current = null;
+      setFocused(true);
     },
-    onBlur: () => flush(text),
+    onBlur: () => {
+      setFocused(false);
+      // 다 저장된 칸은 저장된 값(앞뒤 공백을 뺀 것 등)으로 맞춥니다. 아직 돌아오지 않았으면 친 글을 두고 기다립니다.
+      if (!dirty.current && (sent.current === null || value !== sent.current.from)) setText(value);
+      flush(text);
+    },
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      dirty.current = true;
+      setText(event.target.value);
+      if (!(event.nativeEvent as InputEvent).isComposing) schedule(event.target.value);
+    },
+    // 조합이 끝난 글자는 다음 글자를 기다리지 않고 저장합니다.
+    onCompositionEnd: (event: CompositionEvent<HTMLInputElement | HTMLTextAreaElement>) => schedule(event.currentTarget.value),
   };
   return (
     <div className="ps-field">
@@ -94,21 +118,10 @@ export function TextField({
       </div>
       {help.text}
       {multiline ? (
-        <textarea
-          {...common}
-          rows={3}
-          onChange={(event) => {
-            setText(event.target.value);
-            if (!event.nativeEvent || !(event.nativeEvent as InputEvent).isComposing) schedule(event.target.value);
-          }}
-        />
+        <textarea {...common} rows={3} />
       ) : (
         <input
           {...common}
-          onChange={(event) => {
-            setText(event.target.value);
-            if (!(event.nativeEvent as InputEvent).isComposing) schedule(event.target.value);
-          }}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
               event.preventDefault();
@@ -137,11 +150,13 @@ function NumberField({
 }) {
   const [text, setText] = useState(String(value));
   const [seen, setSeen] = useState(value);
+  const [typing, setTyping] = useState(false);
   if (seen !== value) {
     setSeen(value);
-    setText(String(value));
+    if (!typing) setText(String(value));
   }
   const commit = (raw: string) => {
+    setTyping(false);
     const n = Number(raw);
     if (!Number.isFinite(n)) return setText(String(value));
     const snapped = snap(n);
@@ -160,8 +175,11 @@ function NumberField({
           type="number"
           step={20}
           value={text}
-          onChange={(event) => setText(event.target.value)}
-          onBlur={() => commit(text)}
+          onChange={(event) => {
+            setTyping(true);
+            setText(event.target.value);
+          }}
+          onBlur={() => typing && commit(text)}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault();
@@ -210,11 +228,13 @@ function SideButtons({ label, code, value, onPick }: { label: string; code: stri
 function ShapeNumber({ id, label, code, value, horizontal, fit, onCommit }: { id: string; label: string; code: string; value: number; horizontal: boolean; fit: (value: number) => number; onCommit: (value: number) => void }) {
   const [text, setText] = useState(String(value));
   const [seen, setSeen] = useState(value);
+  const [typing, setTyping] = useState(false);
   if (seen !== value) {
     setSeen(value);
-    setText(String(value));
+    if (!typing) setText(String(value));
   }
   const commit = (raw: string) => {
+    setTyping(false);
     const n = Number(raw);
     if (raw.trim() === '' || !Number.isFinite(n)) return setText(String(value));
     const fitted = fit(n);
@@ -233,8 +253,11 @@ function ShapeNumber({ id, label, code, value, horizontal, fit, onCommit }: { id
         type="number"
         step={EDGE_STEP}
         value={text}
-        onChange={(event) => setText(event.target.value)}
-        onBlur={() => commit(text)}
+        onChange={(event) => {
+          setTyping(true);
+          setText(event.target.value);
+        }}
+        onBlur={() => typing && commit(text)}
         onKeyDown={(event) => {
           if (event.key !== 'Enter') return;
           event.preventDefault();

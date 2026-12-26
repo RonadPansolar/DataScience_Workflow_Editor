@@ -5,6 +5,7 @@ import { FormDialog } from '../../components/FormDialog.tsx';
 import { addTerm, deprecateProblem, deprecateTerm, keyProblem, restoreTerm, termKey, updateTerm, withdrawTerm, type TermUse } from '../../core/roadmap/vocab-edit.ts';
 import { useHint } from '../shared/Fold.tsx';
 import { PanelTabs } from '../shared/PanelTabs.tsx';
+import { tidyId, tidyInput } from '../shared/tidy-input.ts';
 
 // 어휘 표(정책안 9절, 15.11): 묶음마다 탭 하나. 지우기는 없고 폐기만 있습니다(9.3). 캔버스 자리를 씁니다(14.5).
 
@@ -47,7 +48,7 @@ function TermDialog({ vocab, group, value, pageIds, onConfirm, onCancel }: { voc
         <span>
           key <code className="text-xs">key</code> — {value ? '이미 쓰는 곳이 가리키므로 바꾸지 않습니다' : '영문 소문자와 하이픈. 반영한 뒤에는 바꾸거나 지울 수 없습니다'}
         </span>
-        <input className="input" value={key} disabled={Boolean(value)} autoCapitalize="off" spellCheck={false} onChange={(event) => setKey(event.target.value.trim().toLowerCase())} data-testid="vocab-key" />
+        <input className="input" value={key} disabled={Boolean(value)} autoCapitalize="off" spellCheck={false} onChange={(event) => setKey(tidyInput(event.target, tidyId))} data-testid="vocab-key" />
       </label>
       <label className="grid gap-1">
         <span>
@@ -65,7 +66,7 @@ function TermDialog({ vocab, group, value, pageIds, onConfirm, onCancel }: { voc
         <span>
           설명 페이지 <code className="text-xs">page</code> — 있으면 페이지 id
         </span>
-        <input className="input" list={listId} value={page} onChange={(event) => setPage(event.target.value.trim())} />
+        <input className="input" list={listId} value={page} onChange={(event) => setPage(tidyInput(event.target, (text) => text.trim()))} />
         <datalist id={listId}>
           {pageIds.map((id) => (
             <option key={id} value={id} />
