@@ -7,6 +7,7 @@ import type { TaxonomyWorkspace } from '../../app/taxonomy-actions.ts';
 import type { RoadmapFile } from '../../core/roadmap/schema.ts';
 import { DEFAULT_MANY, familyChoices, moveSlot, SLOT_IDEAS, SLOT_MODE_LABEL, slotIdProblem, slotKey, slotsOf, TEST_DESIGN_TASK, toggleMode, updateSlot, type SlotIdea, type SlotPatch } from '../../core/roadmap/slots.ts';
 import { vocabLabel, type Taxonomy } from '../../core/roadmap/taxonomy.ts';
+import { Fold } from '../shared/Fold.tsx';
 import { Group, toggled, VocabChecks } from './MethodForm.tsx';
 import { TextField } from './PropsEditor.tsx';
 
@@ -125,6 +126,7 @@ function SlotForm({ task, slot, data, vocab, catalog, onEdit }: { task: string; 
       <Group label="고르는 방식" code="modes" required missing={value.modes.length === 0}>
         <ModeChecks task={task} value={value.modes} onToggle={(mode, on) => edit('고르는 방식 고치기', (current) => toggleMode(current, mode, on))} />
       </Group>
+      <Fold id="slot-more" title="고르는 개수와 산출물" note={`${min}~${max}개${list(value.consumes).length + list(value.produces).length ? ` · 산출물 ${list(value.consumes).length + list(value.produces).length}` : ''}`}>
       <Group label="고르는 개수" code="min · max" hint={many ? '최소 0이면 건너뛸 수 있는 결정입니다.' : '하나만 고르는 슬롯이라 최대는 1입니다(S-4).'}>
         <div className="ps-field-row">
           {number('min', '최소', min, 0, false)}
@@ -137,15 +139,11 @@ function SlotForm({ task, slot, data, vocab, catalog, onEdit }: { task: string; 
       <Group label="내는 산출물" code="produces">
         <VocabChecks vocab={vocab} group="artifacts" value={list(value.produces)} onToggle={(key, on) => edit('내는 산출물 고치기', (current) => ({ produces: toggled(vocab.artifacts, list(current.produces), key, on) }))} />
       </Group>
-      <Group label="고를 수 있는 방법" code="자동">
-        <p>
-          공개 {found?.published.length ?? 0}개, 작성 중 {found?.drafts.length ?? 0}개
-        </p>
-        {found && found.published.length + found.drafts.length > 0 ? (
-          <p className="ps-note">{[...found.published, ...found.drafts].map((id) => data.taxonomy.byId.get(id)?.title ?? id).join(', ')}</p>
-        ) : null}
+      </Fold>
+      <Fold id="slot-methods" title="고를 수 있는 방법" note={`공개 ${found?.published.length ?? 0} · 작성 중 ${found?.drafts.length ?? 0}`}>
+        {found && found.published.length + found.drafts.length > 0 ? <p>{[...found.published, ...found.drafts].map((id) => data.taxonomy.byId.get(id)?.title ?? id).join(', ')}</p> : <p>아직 없습니다.</p>}
         <p className="ps-field-hint">공개 방법이 2개 이상이 되기 전까지 S-7 경고가 보입니다. 반영을 막지는 않습니다.</p>
-      </Group>
+      </Fold>
     </div>
   );
 }
@@ -189,8 +187,7 @@ export function SlotPanel({ file, task, data, catalog, open, onOpen, editReason,
           <Lock className="size-3.5 shrink-0" aria-hidden="true" /> {editReason}
         </p>
       ) : null}
-      <p className="ps-note">슬롯은 이 작업에서 작업자가 방법을 고르는 자리입니다. 여기 차례대로 보입니다.</p>
-      {slots.length === 0 ? <p className="ps-empty">이 작업에는 슬롯이 없습니다. 모든 작업에 슬롯이 있을 필요는 없습니다.</p> : null}
+      {slots.length === 0 ? <p className="ps-empty">아직 슬롯이 없습니다. 슬롯은 이 작업에서 작업자가 방법을 고르는 자리이고, 모든 작업에 있을 필요는 없습니다.</p> : null}
       <ul className="ps-slots">
         {slots.map((slot, at) => {
           const expanded = open === slot.id;
@@ -209,11 +206,10 @@ export function SlotPanel({ file, task, data, catalog, open, onOpen, editReason,
               }}
             >
               <div className="ps-slot-head" draggable={!editReason} onDragStart={() => setDrag(slot.id)} onDragEnd={() => setDrag(null)}>
-                <button type="button" className="ps-slot-title" aria-expanded={expanded} onClick={() => onOpen(expanded ? null : slot.id)} onKeyDown={(event) => onKey(event, slot, at)}>
+                <button type="button" className="ps-slot-title" title={slot.id} aria-expanded={expanded} onClick={() => onOpen(expanded ? null : slot.id)} onKeyDown={(event) => onKey(event, slot, at)}>
                   {expanded ? <ChevronDown className="size-4 shrink-0" aria-hidden="true" /> : <ChevronRight className="size-4 shrink-0" aria-hidden="true" />}
                   <span>
                     {slot.title} <span className="ps-note">{vocabLabel(data.vocab, 'roles', slot.role)} · 공개 {count}개</span>
-                    <code className="block">{slot.id}</code>
                   </span>
                 </button>
                 <button type="button" className="ps-tax-icon" aria-label={`${slot.title} 위로`} disabled={Boolean(editReason) || at === 0} onClick={() => move(slot, at - 1)}>

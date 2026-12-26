@@ -44,6 +44,29 @@
     outline-offset: 2px;
   }
 
+  /* 누를 수 있는 것은 모두 손 모양 커서, 지금 쓸 수 없는 것은 금지 커서(Tailwind 4의 기본은 단추도 화살표). 화면 규칙 1 */
+  :where(
+    button,
+    summary,
+    select,
+    a[href],
+    [role='button'],
+    [role='tab'],
+    [role='menuitem'],
+    [role='menuitemradio'],
+    [role='menuitemcheckbox'],
+    [role='option'],
+    [role='treeitem'],
+    input:is([type='checkbox'], [type='radio'], [type='range'], [type='file']),
+    label:has(> input:is([type='checkbox'], [type='radio']))
+  ) {
+    cursor: pointer;
+  }
+
+  :where(button, select, input, textarea, a, label, [role='button'], [role='option'], [role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox']):where(:disabled, [aria-disabled='true'], fieldset:disabled *) {
+    cursor: not-allowed;
+  }
+
   h1:focus,
   h1:focus-visible {
     outline: none;
@@ -73,8 +96,8 @@
   }
 
   .btn-secondary {
-    @apply border-slate-300 bg-white text-slate-800 hover:bg-slate-100;
-    @apply dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800;
+    @apply border-[#8090a5] bg-white text-slate-800 hover:border-teal-700 hover:bg-slate-100;
+    @apply dark:border-slate-500 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800;
   }
 
   .btn-danger {
@@ -82,9 +105,66 @@
     @apply dark:border-red-700 dark:bg-slate-900 dark:text-red-200 dark:hover:bg-red-950;
   }
 
+  /* 표의 줄이나 제목 옆처럼 좁은 자리의 단추 */
+  .btn-sm {
+    @apply min-h-7 px-2 py-0.5 text-xs;
+  }
+
+  /* 다른 자리로 가는 링크에만 씁니다. 무엇을 바꾸는 일은 테두리가 있는 단추로 만듭니다(화면 규칙 1). */
+  .status-link {
+    @apply underline decoration-slate-400 underline-offset-2 hover:decoration-current dark:decoration-slate-500;
+  }
+
   .btn-link {
     @apply inline-flex min-h-6 items-center text-sm font-medium text-teal-800 underline underline-offset-2 hover:text-teal-950;
     @apply dark:text-teal-200 dark:hover:text-white;
+  }
+
+  /* 줄 전체를 누르는 고르기 */
+  .row-button {
+    @apply flex w-full flex-wrap items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-left hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-800;
+  }
+
+  .row-button[aria-pressed='true'] {
+    @apply border-teal-700 bg-teal-50 dark:border-teal-400 dark:bg-teal-950;
+  }
+
+  /* "더 보기" 단추와 펼친 목록 */
+  .more {
+    @apply relative inline-block;
+  }
+
+  .more-panel {
+    @apply absolute top-full right-0 z-50 mt-1 grid min-w-48 gap-0.5 rounded-lg border border-slate-300 bg-white p-1 shadow-lg dark:border-slate-600 dark:bg-slate-900;
+  }
+
+  .more-panel.is-left {
+    @apply right-auto left-0;
+  }
+
+  .more-panel :is(a, button) {
+    @apply flex min-h-9 w-full items-center gap-2 rounded-md px-3 text-left text-sm whitespace-nowrap hover:bg-slate-100 dark:hover:bg-slate-800;
+  }
+
+  /* 접는 칸(Fold): 줄 전체를 누를 수 있고, 올리면 바탕이 바뀝니다. */
+  .fold > summary {
+    @apply -mx-2 flex min-h-9 list-none items-center gap-1.5 rounded-md px-2 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800;
+  }
+
+  .fold > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .fold-note {
+    @apply font-normal text-slate-600 dark:text-slate-300;
+  }
+
+  .fold-body {
+    @apply pt-2;
+  }
+
+  :is(.fold, .ps-fold)[open] > summary > .fold-mark {
+    transform: rotate(90deg);
   }
 
   .card {

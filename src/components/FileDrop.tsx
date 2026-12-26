@@ -14,7 +14,6 @@ export function FileDrop({
   accept,
   onFile,
   disabled = false,
-  picked = false,
   testId,
 }: {
   /** 단추 이름. 한 화면에 칸이 여럿이면 무엇을 고르는지 적습니다. */
@@ -23,8 +22,6 @@ export function FileDrop({
   accept: string;
   onFile: (file: File) => void;
   disabled?: boolean;
-  /** 이미 고른 파일이 있음: 단추를 덜 도드라지게 */
-  picked?: boolean;
   testId?: string;
 }) {
   const [over, setOver] = useState(false);
@@ -73,7 +70,7 @@ export function FileDrop({
           onFile(file);
         }}
         disabled={disabled}
-        variant={picked ? 'secondary' : 'primary'}
+        variant="secondary"
         describedBy={hint ? hintId : undefined}
       />
       {hint ? (

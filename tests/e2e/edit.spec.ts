@@ -45,6 +45,7 @@ test('페이지를 고쳐 반영 zip으로 내보내고, 합쳐진 main을 다�
   const before = await editorText(page);
   await setEditorText(page, `${before.replace(/\n*$/, '')}\n\n${ADDED}\n`);
   await expect(page.getByTestId('draft-save-state')).toContainText('초안 저장됨');
+  await page.getByTestId('editor-more').click();
   await page.getByRole('button', { name: '출력(MDX) 보기' }).click();
   await expect(page.getByTestId('page-output')).toContainText(ADDED);
   await expect(page.getByTestId('db-bundle-status')).toHaveText('편집 묶음 데이터 유형 다듬기 · 초안 1');
@@ -55,7 +56,7 @@ test('페이지를 고쳐 반영 zip으로 내보내고, 합쳐진 main을 다�
   await page.reload();
   await page.getByTestId('db-mode').click();
   await expect(text).toContainText(ADDED);
-  await expect(page.getByText('이 편집 묶음의 초안에서 열었습니다.')).toBeVisible();
+  await expect(page.getByTestId('draft-save-state')).toHaveAttribute('title', /이 편집 묶음의 초안에서 열었습니다/);
 
   // 편집 묶음 화면: 바뀐 페이지와 검사 → 반영 zip 내려받기
   await page.goto('./#/bundle');
@@ -119,7 +120,7 @@ test('페이지를 고쳐 반영 zip으로 내보내고, 합쳐진 main을 다�
   await page.getByTestId('edit-gate').getByLabel('편집 묶음 이름').fill('다음 손질');
   await page.getByTestId('edit-gate').getByLabel('영문 요약').fill('next-touch');
   await page.getByTestId('edit-gate').getByRole('button', { name: '편집 묶음 만들기' }).click();
-  await expect(page.getByText('마지막으로 내보낸 편집 원문(보관 원문)에서 열었습니다.')).toBeVisible();
+  await expect(page.getByTestId('draft-save-state')).toHaveAttribute('title', /마지막으로 내보낸 편집 원문\(보관 원문\)에서 열었습니다/);
   await expect(text).toContainText(ADDED);
   expect(await watcher.problems()).toEqual([]);
 });

@@ -76,7 +76,7 @@ export function proposeNodeId(file: RoadmapFile, node: RoadmapEditNode, taken: R
 export function readWorkerEdit(text: string, fileName: string, file: RoadmapFile, orderOf: (id: string) => number | null): { ok: true; value: WorkerImport } | { ok: false; errors: string[] } {
   if (new TextEncoder().encode(text).length > WORKER_EDIT_MAX_BYTES) return { ok: false, errors: ['파일이 1MB를 넘습니다. 작업자 편집 파일이 맞는지 확인하세요.'] };
   const parsed = parseRoadmapEditFile(text);
-  if (!parsed.ok) return { ok: false, errors: ['작업자 편집 파일의 형식이 맞지 않아 가져오지 않습니다(정책안 24.5).', ...parsed.errors] };
+  if (!parsed.ok) return { ok: false, errors: ['작업자 편집 파일의 형식이 맞지 않아 가져오지 않습니다.', ...parsed.errors] };
   const worker = parsed.file;
   if (worker.basedOn.roadmap !== file.id) return { ok: false, errors: [`다른 로드맵("${worker.basedOn.roadmap}")의 파일입니다. 이 편집기의 로드맵은 "${file.id}"입니다.`] };
   const { edit, dropped } = rebaseRoadmapEdit(worker, editBaseOf(file, orderOf));

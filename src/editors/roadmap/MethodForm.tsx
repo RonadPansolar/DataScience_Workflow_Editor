@@ -9,6 +9,7 @@ import { STATUS_LABEL } from '../../core/kb/summary.ts';
 import { publishGapsOf } from '../../core/roadmap/extension.ts';
 import type { RoadmapFile } from '../../core/roadmap/schema.ts';
 import { ancestry, descendants, EXAMPLE_PROFILES, fieldsForRole, METHOD_FIELDS, methodPlaceProblem, publishChecklist, siblingsOf, slotsAccepting, vocabLabel, type MethodField, type TaxonomyNode } from '../../core/roadmap/taxonomy.ts';
+import { Fold, useHint } from '../shared/Fold.tsx';
 import { TextField } from './PropsEditor.tsx';
 
 // 오른쪽 패널의 방법 속성 폼(정책안 8.3, 15.11). 칸은 방법 스키마(@dsl/schema의 methodFields)의 속성마다 하나씩이고,
@@ -51,14 +52,20 @@ export function toggled(values: readonly { readonly key: string }[], now: readon
 }
 
 export function Group({ label, code, required, missing, hint, children }: { label: string; code: string; required?: boolean; missing?: boolean; hint?: ReactNode; children: ReactNode }) {
+  const id = useId();
+  const help = useHint(label, `${id}-hint`, hint);
+  // 채운 칸에는 표시가 없고, 꼭 채워야 하는데 빈 칸만 알립니다(화면 규칙 2: 예외만 표시).
   return (
-    <fieldset className="ps-form-group" data-field={code}>
+    <fieldset className="ps-form-group" data-field={code} aria-labelledby={`${id}-label`} aria-describedby={hint ? `${id}-hint` : undefined}>
       <legend>
-        {label} <code>{code}</code>
-        {required ? <span className={missing ? 'ps-form-missing' : 'ps-note'}>{missing ? ' · 비어 있음' : ' · 필수'}</span> : null}
+        <span id={`${id}-label`}>
+          {label} <code>{code}</code>
+          {required && missing ? <span className="ps-form-missing"> · 비어 있음</span> : null}
+        </span>
+        {help.button}
       </legend>
+      {help.text}
       {children}
-      {hint ? <p className="ps-field-hint">{hint}</p> : null}
     </fieldset>
   );
 }
@@ -269,26 +276,24 @@ function FitnessPreview({ data, vocab, profiles, familyTitle }: { data: Data; vo
 function Head({ node, onOpenBody }: { node: TaxonomyNode; onOpenBody: () => void }) {
   return (
     <>
-      <h3 className="ps-props-title">
-        {node.kind === 'family' ? '방법군' : '방법'} · {node.title}
-      </h3>
-      <dl className="ps-kv">
-        <dt>id</dt>
-        <dd>
-          <code>{node.id}</code>
-        </dd>
-        <dt>
-          상태 <Lock className="ml-1 inline size-3 opacity-70" aria-label="읽기 전용" />
-        </dt>
-        <dd>{STATUS_LABEL[node.status as keyof typeof STATUS_LABEL] ?? node.status}</dd>
-      </dl>
-      <button type="button" className="ps-button mt-2" onClick={onOpenBody}>
-        <BookOpen className="size-3.5" aria-hidden="true" /> 본문 열기(데이터베이스 편집기)
+      <p className="ps-props-kind">
+        {node.kind === 'family' ? '방법군' : '방법'} · {STATUS_LABEL[node.status as keyof typeof STATUS_LABEL] ?? node.status} · <code>{node.id}</code>
+      </p>
+      <h3 className="ps-props-title">{node.title}</h3>
+      <button type="button" className="ps-button mb-3" title="데이터베이스 편집기에서 엽니다." onClick={onOpenBody}>
+        <BookOpen className="size-3.5" aria-hidden="true" /> 제목·상태·본문 고치기
       </button>
-      <p className="ps-field-hint mt-1">제목·설명·상태·출처와 본문은 데이터베이스 편집기에서 고칩니다.</p>
     </>
   );
 }
+
+/** 속성 폼의 묶음: 첫 묶음만 펴 두고, 나머지는 빈 필수 칸 수만 보입니다. */
+const FORM_SECTIONS: readonly { readonly id: string; readonly title: string; readonly fields: readonly MethodField[] }[] = [
+  { id: 'basics', title: '쓰임', fields: ['role', 'problem', 'direction', 'range'] },
+  { id: 'data', title: '받는 데이터와 조건', fields: ['target', 'features', 'requires', 'ensures', 'fit'] },
+  { id: 'params', title: '파라미터', fields: ['params', 'params_note'] },
+  { id: 'advice', title: '맥락과 실행', fields: ['contexts', 'impl'] },
+];
 
 export interface TaxonomyFormProps {
   readonly node: TaxonomyNode;
@@ -621,25 +626,35 @@ function MethodForm({ node, data, roadmap, lockKey, editReason, onEdit: save, on
       ) : null}
       <fieldset className="ps-form" disabled={Boolean(reason)}>
         <legend className="sr-only">{node.title}의 구조 속성</legend>
-        {shown.map((field) => (
-          <Group key={field} label={labels[field].label} code={field} required={uses[field] === 'required'} missing={missing(field)} hint={labels[field].hint}>
-            {controls[field]()}
-          </Group>
-        ))}
+        {FORM_SECTIONS.map((section, index) => {
+          const fields = section.fields.filter((field) => shown.includes(field));
+          if (fields.length === 0) return null;
+          const empty = fields.filter((field) => uses[field] === 'required' && missing(field)).length;
+          return (
+            <Fold key={section.id} id={`method-${section.id}`} title={section.title} defaultOpen={index === 0} note={empty ? <span className="ps-form-missing">빈 필수 칸 {empty}</span> : null}>
+              {fields.map((field) => (
+                <Group key={field} label={labels[field].label} code={field} required={uses[field] === 'required'} missing={missing(field)} hint={labels[field].hint}>
+                  {controls[field]()}
+                </Group>
+              ))}
+            </Fold>
+          );
+        })}
         {leftover.length ? (
           <div className="ps-readonly">
             <span>
               이 역할에는 쓰지 않는 속성이 남아 있습니다: {leftover.map((field) => labels[field].label).join(', ')}
-              <button type="button" className="ps-link ml-2" onClick={() => onEdit('쓰지 않는 속성 지우기', () => Object.fromEntries(leftover.map((field) => [field, undefined])))}>
+              <button type="button" className="ps-button ps-button-sm ml-2" onClick={() => onEdit('쓰지 않는 속성 지우기', () => Object.fromEntries(leftover.map((field) => [field, undefined])))}>
                 지우기
               </button>
             </span>
           </div>
         ) : null}
       </fieldset>
-      <h4 className="ps-subhead">적합성 미리보기</h4>
-      <FitnessPreview data={values} vocab={vocab} profiles={data.profiles} familyTitle={(id) => data.taxonomy.byId.get(id)?.title ?? id} />
-      <h4 className="ps-subhead">공개 기준 점검표</h4>
+      <Fold id="method-fitness" title="적합성 미리보기">
+        <FitnessPreview data={values} vocab={vocab} profiles={data.profiles} familyTitle={(id) => data.taxonomy.byId.get(id)?.title ?? id} />
+      </Fold>
+      <Fold id="method-checklist" title="공개 기준 점검표" note={`${checks.length}가지 가운데 ${checks.filter((item) => item.gaps.length === 0).length}가지 채움`}>
       <p className="ps-field-hint">모두 채우면 데이터베이스 편집기에서 상태를 "공개"로 바꿀 수 있습니다.</p>
       <ul className="ps-checklist" data-testid="publish-checklist">
         {checks.map((item) => (
@@ -657,6 +672,7 @@ function MethodForm({ node, data, roadmap, lockKey, editReason, onEdit: save, on
           </li>
         ))}
       </ul>
+      </Fold>
       {param ? (
         <ParamDialog
           param={param.index === null ? null : (items[param.index] ?? null)}

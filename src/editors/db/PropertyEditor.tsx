@@ -1,4 +1,5 @@
 import { Lock, Plus, X } from 'lucide-react';
+import { Fold } from '../shared/Fold.tsx';
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { PageKind } from '../../core/convert/types.ts';
 import { readProperties } from '../../core/edit/page-ops.ts';
@@ -8,6 +9,9 @@ import { propertyFields, TYPE_LABEL, type PropertyField } from '../../core/kb/pa
 // 속성 화면(데이터베이스 편집기 정책 3.1, Obsidian 속성 보기). 편집 원문의 머리말을 칸마다 고칩니다.
 // 고른 값·관계·태그·출처(객체 목록)를 화면에서 고치고, 원문 모드에서는 YAML을 바로 고칩니다.
 // id와 만든 날은 잠겨 있습니다(id 바꾸기, 정책 12.4 "고치기").
+
+/** 늘 보이는 속성 */
+const FIRST: ReadonlySet<string> = new Set(['title', 'description', 'status']);
 
 export interface PropertyEditorProps {
   readonly text: string;
@@ -154,8 +158,8 @@ function SourcesField({ id, value, readOnly, onChange }: { id: string; value: un
         </div>
       ))}
       {readOnly ? null : (
-        <button type="button" className="obs-link-button" onClick={() => write([...items, { title: '', url: 'https://' }])}>
-          <Plus className="inline size-3.5" aria-hidden="true" /> 출처 더하기
+        <button type="button" className="obs-button obs-button-small" onClick={() => write([...items, { title: '', url: 'https://' }])}>
+          <Plus className="size-3.5" aria-hidden="true" /> 출처 더하기
         </button>
       )}
     </div>
@@ -263,6 +267,20 @@ export function PropertyEditor({ text, kind, order, kb, tags, readOnly = false, 
   };
   const known = new Set(fields.map((field) => field.key));
   const extra = Object.keys(data).filter((key) => !known.has(key));
+  const row = (field: PropertyField) => (
+    <div key={field.key} className="obs-prop-row" data-key={field.key}>
+      <dt className="obs-prop-key">
+        <label htmlFor={`${base}-${field.key}`} title={`${field.key}${field.help ? ` — ${field.help}` : ''}`}>
+          {field.label}
+          {field.required ? <span aria-label="필수"> *</span> : null}
+        </label>
+      </dt>
+      <dd className="obs-prop-value">{control(field)}</dd>
+    </div>
+  );
+  const first = fields.filter((field) => FIRST.has(field.key));
+  const rest = fields.filter((field) => !FIRST.has(field.key));
+  const empty = rest.filter((field) => field.required && !field.locked && (data[field.key] === undefined || data[field.key] === '' || (Array.isArray(data[field.key]) && (data[field.key] as unknown[]).length === 0)));
   return (
     <section className="obs-props obs-props-edit" aria-label="속성" data-testid="property-editor">
       <p className="obs-props-heading">
@@ -274,18 +292,7 @@ export function PropertyEditor({ text, kind, order, kb, tags, readOnly = false, 
         ) : null}
       </p>
       <dl className="obs-props-list">
-        {fields.map((field) => (
-          <div key={field.key} className="obs-prop-row" data-key={field.key}>
-            <dt className="obs-prop-key">
-              <label htmlFor={`${base}-${field.key}`} title={field.help}>
-                {field.label}
-                {field.required ? <span aria-label="필수"> *</span> : null}
-              </label>
-              <span className="obs-prop-name">{field.key}</span>
-            </dt>
-            <dd className="obs-prop-value">{control(field)}</dd>
-          </div>
-        ))}
+        {first.map(row)}
         {extra.map((key) => (
           <div key={key} className="obs-prop-row is-extra">
             <dt className="obs-prop-key">{key}</dt>
@@ -295,6 +302,17 @@ export function PropertyEditor({ text, kind, order, kb, tags, readOnly = false, 
           </div>
         ))}
       </dl>
+      {/* 자주 고치는 제목·설명·상태만 늘 보이고, 나머지는 펴서 봅니다. */}
+      {rest.length > 0 ? (
+        <Fold
+          id="db-properties"
+          className="ps-fold obs-fold"
+          title="다른 속성"
+          note={empty.length ? <span className="obs-warn">꼭 채울 칸 {empty.length}개: {empty.map((field) => field.label).join(', ')}</span> : `${rest.length}개`}
+        >
+          <dl className="obs-props-list">{rest.map(row)}</dl>
+        </Fold>
+      ) : null}
     </section>
   );
 }

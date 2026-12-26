@@ -19,6 +19,7 @@ import { allowedEdgeTypes, connectReason as connectReasonOf, formatIssue, valida
 import { hasEdgeShape, type EdgeShape } from '@dsl/schema/edge-shape';
 import { buildRoadmapView as buildSiteView } from '@dsl/validate';
 import { shapeOf } from '@dsl/validate/edge-shape';
+import { CHANGELOG_PATH } from '../../core/roadmap/files.ts';
 import { ROADMAP_PATH, type RoadmapFile } from '../../core/roadmap/schema.ts';
 import { deleteProblem, moveProblem, renameProblem, siblingsOf, type TaxonomyNode } from '../../core/roadmap/taxonomy.ts';
 import { flowFrom, type RoadmapView } from '../../core/roadmap/view.ts';
@@ -43,7 +44,7 @@ import { useEditHistory, type HistorySnapshot } from './edit-history.ts';
 import { copySelection, pasteClip, readClip } from '../../core/roadmap/clip.ts';
 import { EDITOR_VERSION } from '../../app/build-info.ts';
 import { HelpDialog } from '../db/HelpDialog.tsx';
-import { OptionsBar, Toolbox, type ScreenId } from './chrome.tsx';
+import { OptionsBar, PanelToggles, Toolbox, type ScreenId } from './chrome.tsx';
 import { CoverageView } from './CoverageView.tsx';
 import { BottomPanel, LeftPanel, RightPanel } from './panels.tsx';
 import { acceptEdge, acceptMove, acceptNode, type WorkerImport } from '../../core/roadmap/worker-import.ts';
@@ -69,7 +70,28 @@ const REGION_NAME: Record<Region, string> = {
 type WorkspaceTheme = 'dark' | 'light' | 'system';
 const THEMES: readonly WorkspaceTheme[] = ['dark', 'light', 'system'];
 
-const DEFAULT_LAYOUT = { left: true, right: true, bottom: true, expanded: false, grid: true, minimap: true, theme: 'dark' as WorkspaceTheme };
+/**
+ * 작업 공간(정책안 14.2): 화면마다 지금 하는 일에 쓰는 패널만 엽니다. 캔버스는 왼쪽·오른쪽, 표 화면은 표만으로 시작하고,
+ * 문제 목록(아래)은 "문제 N"을 누를 때 엽니다. 격자와 미니맵은 캔버스 왼쪽 아래에서 켭니다.
+ */
+const DEFAULT_LAYOUT = {
+  left: true,
+  right: true,
+  bottomPanel: false,
+  tableLeft: false,
+  tableRight: false,
+  tableBottom: false,
+  expanded: false,
+  gridOn: false,
+  minimapOn: false,
+  codes: false,
+  theme: 'dark' as WorkspaceTheme,
+};
+type Panel = 'left' | 'right' | 'bottom';
+const PANEL_KEY = {
+  canvas: { left: 'left', right: 'right', bottom: 'bottomPanel' },
+  table: { left: 'tableLeft', right: 'tableRight', bottom: 'tableBottom' },
+} as const;
 
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
@@ -137,13 +159,15 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   const bundle = workspace?.bundle ?? null;
   const planned = useMemo(() => (roadmap?.file ? decideVersion(roadmap.base, roadmapChanges(roadmap.base, roadmap.file)) : null), [roadmap]);
 
+  // 판이 오르면 내보낼 때 CHANGELOG 한 줄이 저절로 더해지므로, 편집 묶음 화면과 같은 수가 되게 함께 셉니다.
+  const changelogToo = roadmap && planned !== null && planned !== roadmap.base.version && !workspace?.drafts.some((draft) => draft.path === CHANGELOG_PATH) ? 1 : 0;
+
   const [tool, setTool] = useState<ToolId>('select');
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [layout, setLayout] = usePersistentState('dsl-editor:roadmap-layout', DEFAULT_LAYOUT);
   const [mode, setMode] = useState<ViewMode>('edit');
   const [leftTab, setLeftTab] = useState('outline');
   const [rightTab, setRightTab] = useState('props');
-  const [bottomTab, setBottomTab] = useState('problems');
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
   const [flowStart, setFlowStart] = useState<string | null>(null);
   const [flowDirection, setFlowDirection] = useState<'both' | 'forward' | 'backward'>('both');
@@ -185,27 +209,39 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
 
 
   // 캔버스 자리의 화면(14.5)과 슬롯(7절). 라이브러리가 확장을 받지 않으면 늘 캔버스입니다.
-  const [wantedScreen, setScreen] = useState<ScreenId>('canvas');
+  const [wantedScreen, setWantedScreen] = useState<ScreenId>('canvas');
   const extended = Boolean(taxonomy && taxonomy.blocked === null);
   const screen: ScreenId = extended ? wantedScreen : 'canvas';
+  const panels = PANEL_KEY[screen === 'canvas' ? 'canvas' : 'table'];
+  const shown = { left: layout[panels.left], right: layout[panels.right], bottom: layout[panels.bottom] };
+  /** 패널을 열거나 닫습니다. at은 바꿀 화면(기본은 지금 화면) */
+  const showPanels = useCallback(
+    (next: Partial<Record<Panel, boolean>>, at: ScreenId = screen) => {
+      const keys = PANEL_KEY[at === 'canvas' ? 'canvas' : 'table'];
+      const changes = Object.fromEntries((Object.keys(next) as Panel[]).map((panel) => [keys[panel], next[panel]!]));
+      if (Object.entries(changes).some(([key, value]) => layout[key as keyof typeof layout] !== value)) setLayout({ ...layout, ...changes });
+    },
+    [layout, screen, setLayout],
+  );
+  /** 표 화면은 늘 표만으로 시작합니다. 줄을 누르면 오른쪽 패널이 열립니다. */
+  const setScreen = (next: ScreenId, panelsOpen: Partial<Record<Panel, boolean>> = {}) => {
+    if (next !== screen) showPanels(next === 'canvas' ? panelsOpen : { left: false, right: false, ...panelsOpen }, next);
+    setWantedScreen(next);
+  };
   const [slotId, setSlotId] = useState<string | null>(null);
   const [slotDialog, setSlotDialog] = useState<null | { readonly kind: 'new'; readonly task: string } | { readonly kind: 'delete'; readonly task: string; readonly slot: RoadmapSlot }>(null);
   const [vocabGroup, setVocabGroup] = useState<VocabGroup>('var_types');
   const [markedTerm, setMarkedTerm] = useState<string | null>(null);
 
   const toolDef = TOOLS.find((candidate) => candidate.id === tool) ?? TOOLS[0]!;
-  // 분류 체계 나무에는 알림(M-10 "실행 불가" 등)을 뺀 문제만 셉니다.
-  const taxonomyProblems = useMemo(() => {
+  // 캔버스의 배지와 분류 체계 나무에는 알림(M-10 "실행 불가" 등)을 뺀 문제만 셉니다.
+  const problemCounts = useMemo(() => {
     const map = new Map<string, number>();
     for (const problem of problems) if (problem.target && problem.level !== 'notice') map.set(problem.target, (map.get(problem.target) ?? 0) + 1);
     return map;
   }, [problems]);
   const flow = useMemo(() => (view && flowStart ? flowFrom(view, flowStart, flowDirection) : null), [view, flowStart, flowDirection]);
-  const problemsByTarget = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const problem of problems) if (problem.target) map.set(problem.target, (map.get(problem.target) ?? 0) + 1);
-    return map;
-  }, [problems]);
+  const errorTargets = useMemo(() => new Set(problems.filter((problem) => problem.level === 'error' && problem.target).map((problem) => problem.target!)), [problems]);
 
   // 로드맵을 처음 그릴 때 전체가 보이게 맞춥니다.
   const fitKey = view && size.width > 0 ? `${data.status === 'ready' ? data.data.bundleId : ''}:${view.id}` : null;
@@ -224,7 +260,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       setTaxonomyId(focus);
       setLeftTab('taxonomy');
       setRightTab('props');
-      setLayout({ ...layout, left: true, right: true });
+      showPanels({ left: true, right: true });
       setAnnouncement(`분류 체계의 ${taxonomy.taxonomy.byId.get(focus)!.title}(으)로 왔습니다.`);
     } else if (target) {
       setSelection(new Set([target.id]));
@@ -265,27 +301,34 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     [view, size],
   );
 
-  const pickTaxonomy = useCallback((id: string) => {
-    setSelection(new Set());
-    setTaxonomyId(id);
-    setRightTab('props');
-  }, []);
+  const pickTaxonomy = useCallback(
+    (id: string) => {
+      setSelection(new Set());
+      setTaxonomyId(id);
+      setRightTab('props');
+      // 표 화면은 오른쪽 패널이 닫힌 채 시작하므로, 고르면 엽니다. 캔버스에서 일부러 닫은 것은 그대로 둡니다.
+      if (screen !== 'canvas') showPanels({ right: true });
+    },
+    [screen, showPanels],
+  );
 
   const pick = useCallback(
     (id: string) => {
       // 문제 목록의 M 규칙은 방법·방법군 페이지를 가리킵니다.
       if (taxonomy?.taxonomy.byId.has(id)) {
         setLeftTab('taxonomy');
-        setLayout({ ...layout, left: true, right: true });
+        // 표 화면에서는 표를 가리지 않게 속성만 엽니다.
+        if (screen === 'canvas') showPanels({ left: true, right: true });
         pickTaxonomy(id);
         return;
       }
       setSelection(new Set([id]));
+      if (screen !== 'canvas') showPanels({ right: true });
       if (view?.nodes.some((node) => node.id === id)) centerOn(id);
       const edge = view?.edges.find((candidate) => candidate.id === id);
       if (edge) centerOn(edge.from);
     },
-    [view, centerOn, taxonomy, layout, setLayout, pickTaxonomy],
+    [view, centerOn, taxonomy, screen, showPanels, pickTaxonomy],
   );
 
 
@@ -295,7 +338,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     setSelection(new Set([task]));
     setSlotId(slot);
     setRightTab('slots');
-    setLayout({ ...layout, right: true });
+    showPanels({ right: true });
     centerOn(task);
   };
   /** 문제 목록의 "보기": 문제가 난 화면의 그 자리를 엽니다(12.7). */
@@ -323,7 +366,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         return;
       }
       if (region === 'help') setRightTab('help');
-      if (panelKey && !layout[panelKey]) setLayout({ ...layout, [panelKey]: true });
+      if (panelKey) showPanels({ [panelKey]: true });
       window.setTimeout(() => {
         const element = regionElement(target);
         const focusable = element?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], [tabindex="0"], button, input');
@@ -331,7 +374,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       }, 0);
       announce(REGION_NAME[region]);
     },
-    [announce, layout, setLayout],
+    [announce, showPanels],
   );
 
   const zoomBy = useCallback(
@@ -381,12 +424,11 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   };
 
   const openInDb = (id: string) => navigate(`/db?open=${encodeURIComponent(id)}`);
-  const togglePanel = (key: 'left' | 'right' | 'bottom') => setLayout({ ...layout, [key]: !layout[key] });
+  const togglePanel = (panel: Panel) => showPanels({ [panel]: !shown[panel] });
   const noRoadmap = view ? null : '먼저 라이브러리를 불러오세요.';
   const singleTaskOrPhase = selectedNodes.length === 1 && selectedNodes[0]!.page ? selectedNodes[0]! : null;
   const singleEdge = selectedEdges.length === 1 && selection.size === 1 ? selectedEdges[0]! : null;
-  const selectionText =
-    selection.size === 0 ? '고른 것 없음' : [selectedNodes.length ? `노드 ${selectedNodes.length}개` : '', selectedEdges.length ? `엣지 ${selectedEdges.length}개` : ''].filter(Boolean).join(', ') + ' 고름';
+  const selectionText = [selectedNodes.length ? `노드 ${selectedNodes.length}개` : '', selectedEdges.length ? `엣지 ${selectedEdges.length}개` : ''].filter(Boolean).join(', ');
 
   const nextProblem = () => {
     const targets = problems.map((problem) => problem.target).filter((target): target is string => Boolean(target));
@@ -394,7 +436,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     const current = [...selection][0];
     const index = current ? targets.indexOf(current) : -1;
     pick(targets[(index + 1) % targets.length]!);
-    setBottomTab('problems');
+    showPanels({ bottom: true });
   };
 
   // ---------- 편집(관리자 모드, 정책안 16절) ----------
@@ -406,7 +448,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     if (lock.generation > 1) void appStore.reload();
   }
   const lockReason =
-    lock.state === 'other' ? '다른 탭에서 이 편집 묶음의 로드맵을 고치고 있습니다. 캔버스 위 띠의 "여기서 편집"으로 넘겨받습니다(16.8).' : lock.state === 'acquiring' && bundle ? '이 탭에서 고칠 수 있는지 확인하는 중입니다.' : null;
+    lock.state === 'other' ? '다른 탭에서 이 편집 묶음의 로드맵을 고치고 있습니다. 캔버스 위 띠의 "여기서 편집"으로 넘겨받습니다.' : lock.state === 'acquiring' && bundle ? '이 탭에서 고칠 수 있는지 확인하는 중입니다.' : null;
   const editReason = mode !== 'edit' ? '편집 모드에서 고칩니다(Ctrl/⌘+Alt+1).' : (editBlockReason(workspace, roadmap) ?? lockReason);
   const file: RoadmapFile | null = roadmap?.file ?? null;
   const orderOf = (id: string) => roadmap?.kb.byId.get(id)?.order ?? null;
@@ -543,7 +585,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       selected={taxonomyNode?.id ?? null}
       onSelect={pickTaxonomy}
       editReason={taxonomyReason}
-      problemsByTarget={taxonomyProblems}
+      problemsByTarget={problemCounts}
       onDisabled={onDisabled}
       onAddFamily={() => addTaxonomy('family')}
       onAddMethod={() => addTaxonomy('method')}
@@ -614,7 +656,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     const ids = [...selection];
     const locked = ids.filter((id) => file.nodes.some((node) => node.id === id && (node.type === 'phase' || node.type === 'task')));
     if (locked.length > 0) {
-      onDisabled('지우기', `단계·작업 노드(${locked.join(', ')})는 지울 수 없습니다(구조 잠금, 정책안 2.3). 판단·최종 산출물·엣지만 지웁니다.`);
+      onDisabled('지우기', `단계·작업 노드(${locked.join(', ')})는 지울 수 없습니다(구조 잠금). 판단·최종 산출물·엣지만 지웁니다.`);
       return;
     }
     const items: string[] = [];
@@ -630,7 +672,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       }
     }
     const baseFlow = ids.filter((id) => /^[spdb]-/.test(id) && roadmap?.base.edges.some((edge) => edge.id === id));
-    if (baseFlow.length > 0) items.push(`기본 흐름 엣지(${baseFlow.join(', ')})입니다(정책안 5.3). 닿지 않게 되는 작업은 문제 목록의 E-7로 보입니다.`);
+    if (baseFlow.length > 0) items.push(`기본 흐름 엣지(${baseFlow.join(', ')})입니다. 닿지 않게 되는 작업은 문제 목록의 E-7로 보입니다.`);
     if (items.length === 0) return;
     if (baseFlow.length > 0 || items.some((item) => item.includes('닿은 엣지'))) setDialog({ kind: 'delete', items, ids });
     else void runEdit('지우기', () => next).then((ok) => ok && setSelection(new Set()));
@@ -821,7 +863,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     setWorker({ value, rejected: new Set(), ids: new Map() });
     setMode('compare');
     setRightTab('worker');
-    if (!layout.right) setLayout({ ...layout, right: true });
+    showPanels({ right: true });
     announce(`작업자 편집 ${value.fileName}: 노드 ${value.nodes.length}, 연결선 ${value.edges.length}, 자리 ${value.moves.length} 제안${value.dropped.length ? `, 뺀 항목 ${value.dropped.length}` : ''}. 오른쪽 패널의 작업자 제안에서 받아들입니다.`);
   };
   const workerPanel = worker ? (
@@ -845,6 +887,9 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     />
   ) : null;
 
+  const toggleGrid = () => setLayout({ ...layout, gridOn: !layout.gridOn });
+  const toggleMinimap = () => setLayout({ ...layout, minimapOn: !layout.minimapOn });
+
   const taxonomyNeed = taxonomyNode ? null : '왼쪽 "분류 체계" 탭에서 방법군이나 방법을 고르세요.';
   const commands: Command[] = [
     // 파일
@@ -859,13 +904,13 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       run: () => void appStore.checkLatestMain(),
     },
     { id: 'file.openBundle', group: '파일', label: '편집 묶음 열기…', run: () => navigate('/bundle') },
-    { id: 'file.export', group: '파일', label: '반영 zip 내보내기…', description: '편집 묶음 화면에서 판·CHANGELOG 한 줄·바뀐 파일을 보고 내보냅니다(정책안 21.1).', disabledReason: bundle ? null : '편집 묶음이 없습니다.', run: () => navigate('/bundle') },
+    { id: 'file.export', group: '파일', label: '반영 zip 내보내기…', description: '편집 묶음 화면에서 판·CHANGELOG 한 줄·바뀐 파일을 보고 내보냅니다.', disabledReason: bundle ? null : '편집 묶음이 없습니다.', run: () => navigate('/bundle') },
     { id: 'file.archive', group: '파일', label: '작업 보관 파일 내보내기', disabledReason: appState.ready ? null : '원문 보관소를 여는 중입니다.', run: () => void appStore.exportArchive() },
     {
       id: 'file.importWorker',
       group: '파일',
       label: '작업자 편집 가져오기…',
-      description: '라이브러리 사이트의 작업자 모드가 내보낸 파일(*.dsl-roadmap-edit.json)을 비교 보기에 제안으로 깔고 항목마다 받아들입니다(24.6). 반영 zip 다시 가져오기와는 다른 명령입니다.',
+      description: '라이브러리 사이트의 작업자 모드가 내보낸 파일(*.dsl-roadmap-edit.json)을 비교 보기에 제안으로 깔고 항목마다 받아들입니다. 반영 zip 다시 가져오기와는 다른 명령입니다.',
       disabledReason: roadmap?.file ? null : noRoadmap ?? '로드맵 초안을 읽는 중입니다.',
       run: () => setWorkerFileOpen(true),
     },
@@ -873,10 +918,10 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     { id: 'edit.undo', group: '편집', label: '되돌리기', keys: 'Mod+Z', disabledReason: past.length ? null : '되돌릴 것이 없습니다.', run: () => void undo() },
     { id: 'edit.redo', group: '편집', label: '다시 하기', keys: 'Mod+Shift+Z', disabledReason: future.length ? null : '다시 할 것이 없습니다.', run: () => void redo() },
     { id: 'edit.redoAlt', group: '편집', label: '다시 하기(Ctrl+Y)', keys: 'Ctrl+Y', disabledReason: future.length ? null : '다시 할 것이 없습니다.', run: () => void redo() },
-    { id: 'edit.cut', group: '편집', label: '잘라내기', keys: 'Mod+X', keyScope: 'canvas', description: '고른 판단·최종 산출물과 그 사이 엣지를 클립보드에 담고 지웁니다(15.7).', disabledReason: editReason ?? (selection.size ? null : '판단·최종 산출물 노드를 고르세요.'), run: () => void copy(true) },
-    { id: 'edit.copy', group: '편집', label: '복사', keys: 'Mod+C', keyScope: 'canvas', description: '고른 판단·최종 산출물과 그 사이 엣지를 클립보드에 담습니다. 단계·작업은 구조 잠금이라 건너뜁니다(15.7).', disabledReason: selection.size ? null : '판단·최종 산출물 노드를 고르세요.', run: () => void copy(false) },
-    { id: 'edit.paste', group: '편집', label: '붙여넣기', keys: 'Mod+V', keyScope: 'canvas', description: '복사한 노드를 새 id(-2, -3…)로, 좌표가 있으면 오른쪽 아래 40px에 붙입니다(15.7).', disabledReason: editReason, run: () => void paste() },
-    { id: 'edit.duplicate', group: '편집', label: '복제', keys: 'Mod+D', keyScope: 'canvas', description: '복사와 붙여넣기를 한 번에(15.7).', disabledReason: editReason ?? (selection.size ? null : '판단·최종 산출물 노드를 고르세요.'), run: () => void duplicate() },
+    { id: 'edit.cut', group: '편집', label: '잘라내기', keys: 'Mod+X', keyScope: 'canvas', description: '고른 판단·최종 산출물과 그 사이 엣지를 클립보드에 담고 지웁니다.', disabledReason: editReason ?? (selection.size ? null : '판단·최종 산출물 노드를 고르세요.'), run: () => void copy(true) },
+    { id: 'edit.copy', group: '편집', label: '복사', keys: 'Mod+C', keyScope: 'canvas', description: '고른 판단·최종 산출물과 그 사이 엣지를 클립보드에 담습니다. 단계·작업은 구조 잠금이라 건너뜁니다.', disabledReason: selection.size ? null : '판단·최종 산출물 노드를 고르세요.', run: () => void copy(false) },
+    { id: 'edit.paste', group: '편집', label: '붙여넣기', keys: 'Mod+V', keyScope: 'canvas', description: '복사한 노드를 새 id(-2, -3…)로, 좌표가 있으면 오른쪽 아래 40px에 붙입니다.', disabledReason: editReason, run: () => void paste() },
+    { id: 'edit.duplicate', group: '편집', label: '복제', keys: 'Mod+D', keyScope: 'canvas', description: '복사와 붙여넣기를 한 번에.', disabledReason: editReason ?? (selection.size ? null : '판단·최종 산출물 노드를 고르세요.'), run: () => void duplicate() },
     { id: 'edit.delete', group: '편집', label: '지우기', keys: 'Delete', keyScope: 'canvas', disabledReason: editReason ?? (selection.size ? null : '고른 것이 없습니다.'), run: deleteTargets },
     { id: 'edit.deleteAlt', group: '편집', label: '지우기(Backspace)', keys: 'Backspace', keyScope: 'canvas', disabledReason: editReason ?? (selection.size ? null : '고른 것이 없습니다.'), run: deleteTargets },
     {
@@ -900,7 +945,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       keys: 'Mod+Alt+3',
       checked: mode === 'compare',
       radio: true,
-      description: 'main과 초안을 겹쳐 그립니다. 더한 것은 초록, 고친 것은 호박색, 옮긴 것은 파랑 테두리, 지운 노드는 main의 자리에 흐린 점선으로 보입니다(정책안 14.3, 19.5).',
+      description: 'main과 초안을 겹쳐 그립니다. 더한 것은 초록, 고친 것은 호박색, 옮긴 것은 파랑 테두리, 지운 노드는 main의 자리에 흐린 점선으로 보입니다.',
       disabledReason: roadmap?.file && bundle ? null : '편집 묶음을 열면 main과 초안을 견줍니다.',
       run: () => setMode('compare'),
     },
@@ -910,7 +955,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       id: 'view.coverage',
       group: '화면',
       label: '커버리지 화면',
-      description: '작업의 슬롯마다 고를 수 있는 방법이 몇 개인지 표로 봅니다(정책안 7.3).',
+      description: '작업의 슬롯마다 고를 수 있는 방법이 몇 개인지 표로 봅니다.',
       checked: screen === 'coverage',
       radio: true,
       disabledReason: taxonomy ? taxonomy.blocked : noRoadmap,
@@ -920,7 +965,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       id: 'view.vocab',
       group: '화면',
       label: '어휘 화면',
-      description: '방법과 슬롯이 함께 쓰는 통제 어휘를 더하고, 고치고, 폐기합니다(정책안 9절).',
+      description: '방법과 슬롯이 함께 쓰는 통제 어휘를 더하고, 고치고, 폐기합니다.',
       checked: screen === 'vocab',
       radio: true,
       disabledReason: taxonomy ? taxonomy.blocked : noRoadmap,
@@ -931,8 +976,16 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     { id: 'view.zoom100', group: '보기', label: '100%로', keys: 'Shift+0', keyScope: 'canvas', disabledReason: noRoadmap, run: () => zoomTo(1) },
     { id: 'view.fit', group: '보기', label: '전체 보기', keys: 'Shift+1', keyScope: 'canvas', disabledReason: noRoadmap, run: fitAll },
     { id: 'view.fitSelection', group: '보기', label: '고른 것 보기', keys: 'Shift+2', keyScope: 'canvas', disabledReason: selectedNodes.length ? null : '고른 노드가 없습니다.', run: fitSelection },
-    { id: 'view.grid', group: '보기', label: '격자 보기', keys: 'G', keyScope: 'canvas', checked: layout.grid, run: () => setLayout({ ...layout, grid: !layout.grid }) },
-    { id: 'view.minimap', group: '보기', label: '미니맵', keys: 'M', keyScope: 'canvas', checked: layout.minimap, run: () => setLayout({ ...layout, minimap: !layout.minimap }) },
+    { id: 'view.grid', group: '보기', label: '격자 보기', keys: 'G', keyScope: 'canvas', checked: layout.gridOn, run: toggleGrid },
+    { id: 'view.minimap', group: '보기', label: '미니맵', keys: 'M', keyScope: 'canvas', checked: layout.minimapOn, run: toggleMinimap },
+    {
+      id: 'view.codes',
+      group: '보기',
+      label: '저장 이름 보이기',
+      description: '속성 칸의 이름 옆에 파일에 적히는 이름(title, order, accepts…)을 함께 보입니다.',
+      checked: layout.codes,
+      run: () => setLayout({ ...layout, codes: !layout.codes }),
+    },
     {
       id: 'view.themeDark',
       group: '보기',
@@ -982,7 +1035,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         },
       }),
     ),
-    { id: 'tool.autoLayout', group: '배치', label: '자동 배치', description: '고른 노드가 있는 단계의 좌표를 지워 기본 배치로 돌립니다. 고른 것이 없으면 전체(정책안 6.2).', keys: 'Shift+L', keyScope: 'canvas', disabledReason: editReason, run: autoLayout },
+    { id: 'tool.autoLayout', group: '배치', label: '자동 배치', description: '고른 노드가 있는 단계의 좌표를 지워 기본 배치로 돌립니다. 고른 것이 없으면 전체.', keys: 'Shift+L', keyScope: 'canvas', disabledReason: editReason, run: autoLayout },
     {
       id: 'layout.reset',
       group: '배치',
@@ -1023,7 +1076,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       id: 'node.slots',
       group: '노드',
       label: '슬롯 보기',
-      description: '고른 작업의 슬롯을 오른쪽 "슬롯" 탭에 엽니다(정책안 7절).',
+      description: '고른 작업의 슬롯을 오른쪽 "슬롯" 탭에 엽니다.',
       disabledReason: singleNode?.type === 'task' ? null : '작업 노드를 하나 고르세요.',
       run: () => singleNode && openSlot(singleNode.id, null),
     },
@@ -1072,11 +1125,11 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       id: 'edge.shapeEdit',
       group: '엣지',
       label: '화살표 모양 고치기',
-      description: '고른 화살표의 방향, 붙는 자리, 꺾이는 자리와 길이, 글자 자리를 속성 패널에서 고칩니다. 캔버스에서는 선 위의 점·막대·글자를 끕니다(16.9).',
+      description: '고른 화살표의 방향, 붙는 자리, 꺾이는 자리와 길이, 글자 자리를 속성 패널에서 고칩니다. 캔버스에서는 선 위의 점·막대·글자를 끕니다.',
       disabledReason: editReason ?? (singleEdge ? null : '엣지를 하나 고르세요.'),
       run: () => {
         setRightTab('props');
-        if (!layout.right) setLayout({ ...layout, right: true });
+        showPanels({ right: true });
         window.setTimeout(() => document.querySelector<HTMLElement>('.ps-edge-shape button[aria-pressed="true"]')?.focus(), 0);
       },
     },
@@ -1094,17 +1147,14 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       id: 'check.problems',
       group: '검사',
       label: '문제 목록 보기',
-      run: () => {
-        setBottomTab('problems');
-        focusRegion('bottom');
-      },
+      run: () => focusRegion('bottom'),
     },
     // 분류 체계(15.11). 나무 안의 키(화살표, Alt+↑·↓, Ctrl+X·V, F2, Enter)는 단축키 안내에 적습니다.
     {
       id: 'taxonomy.open',
       group: '분류 체계',
       label: '분류 체계 보기',
-      description: '방법군과 방법의 나무를 왼쪽 패널에 엽니다(정책안 8절).',
+      description: '방법군과 방법의 나무를 왼쪽 패널에 엽니다.',
       run: () => {
         setLeftTab('taxonomy');
         focusRegion('left');
@@ -1119,33 +1169,24 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     { id: 'taxonomy.rename', group: '분류 체계', label: '새로 만든 것의 id 바꾸기…', disabledReason: taxonomyReason ?? taxonomyNeed, run: renameTaxonomy },
     { id: 'taxonomy.delete', group: '분류 체계', label: '방법·방법군 지우기…', disabledReason: taxonomyReason ?? taxonomyNeed, run: deleteTaxonomy },
     { id: 'check.next', group: '검사', label: '다음 문제로', keys: 'F8', disabledReason: problems.some((problem) => problem.target) ? null : '가리킬 문제가 없습니다.', run: nextProblem },
-    {
-      id: 'check.report',
-      group: '검사',
-      label: '변경 보고서 보기',
-      run: () => {
-        setBottomTab('report');
-        focusRegion('bottom');
-      },
-    },
     // 창
-    { id: 'window.toolbox', group: '창', label: '도구 상자 넓히기', checked: layout.expanded, run: () => setLayout({ ...layout, expanded: !layout.expanded }) },
-    { id: 'window.left', group: '창', label: '왼쪽 패널 보이기', checked: layout.left, run: () => togglePanel('left') },
-    { id: 'window.right', group: '창', label: '오른쪽 패널 보이기', checked: layout.right, run: () => togglePanel('right') },
-    { id: 'window.bottom', group: '창', label: '아래 패널 보이기', checked: layout.bottom, run: () => togglePanel('bottom') },
-    { id: 'window.reset', group: '창', label: '작업 공간 처음 모양으로', run: () => setLayout(DEFAULT_LAYOUT) },
+    { id: 'window.toolbox', group: '창', label: '도구 이름 보이기', checked: layout.expanded, run: () => setLayout({ ...layout, expanded: !layout.expanded }) },
+    { id: 'window.left', group: '창', label: '왼쪽 패널 보이기', checked: shown.left, run: () => togglePanel('left') },
+    { id: 'window.right', group: '창', label: '오른쪽 패널 보이기', checked: shown.right, run: () => togglePanel('right') },
+    { id: 'window.bottom', group: '창', label: '아래 패널 보이기', checked: shown.bottom, run: () => togglePanel('bottom') },
+    { id: 'window.reset', group: '창', label: '작업 공간 처음 모양으로', run: () => setLayout({ ...DEFAULT_LAYOUT, theme }) },
     { id: 'focus.canvas', group: '포커스', label: '캔버스로', keys: 'Alt+0', run: () => focusRegion('canvas') },
     { id: 'focus.left', group: '포커스', label: '왼쪽 패널로', keys: 'Alt+1', run: () => focusRegion('left') },
     { id: 'focus.right', group: '포커스', label: '오른쪽 패널로', keys: 'Alt+2', run: () => focusRegion('right') },
     { id: 'focus.bottom', group: '포커스', label: '아래 패널로', keys: 'Alt+3', run: () => focusRegion('bottom') },
-    { id: 'focus.toolbox', group: '포커스', label: '도구 상자로', keys: 'Alt+4', run: () => focusRegion('toolbox') },
+    { id: 'focus.toolbox', group: '포커스', label: '도구 상자로', keys: 'Alt+4', disabledReason: screen === 'canvas' ? null : '도구 상자는 캔버스 화면에 있습니다.', run: () => focusRegion('toolbox') },
     { id: 'focus.topbar', group: '포커스', label: '옵션 막대로', keys: 'Alt+5', run: () => focusRegion('topbar') },
     // 도움말
     { id: 'help.panel', group: '도움말', label: '도구 도움말', keys: 'Alt+6', run: () => focusRegion('help') },
-    { id: 'help.editing', group: '도움말', label: '로드맵 고치기 도움말', description: '편집 묶음, 도구와 키, 끌지 않는 길, 보기 모드, 반영을 한 글로 봅니다(정책안 20절).', run: () => setHelp({ topic: 'editing', anchor: null }) },
-    { id: 'help.rules', group: '도움말', label: '검사 규칙 설명', description: '규칙 번호(N·E·G·H·S·M·K·Q)마다 뜻과 고치는 법(정책안 20.4).', run: () => setHelp({ topic: 'rules', anchor: null }) },
-    { id: 'help.methods', group: '도움말', label: '방법과 분류 체계 도움말', description: '방법군·방법 만들기, 속성 폼, 공개 기준, 데이터베이스 편집기와 나눠 고치기(정책안 8절).', run: () => setHelp({ topic: 'methods', anchor: null }) },
-    { id: 'help.slots', group: '도움말', label: '슬롯, 커버리지, 어휘 도움말', description: '작업에 슬롯 두기, 방법이 모자란 곳 보기, 통제 어휘 고치기(정책안 7절, 9절).', run: () => setHelp({ topic: 'slots', anchor: null }) },
+    { id: 'help.editing', group: '도움말', label: '로드맵 고치기 도움말', description: '편집 묶음, 도구와 키, 끌지 않는 길, 보기 모드, 반영을 한 글로 봅니다.', run: () => setHelp({ topic: 'editing', anchor: null }) },
+    { id: 'help.rules', group: '도움말', label: '검사 규칙 설명', description: '규칙 번호(N·E·G·H·S·M·K·Q)마다 뜻과 고치는 법.', run: () => setHelp({ topic: 'rules', anchor: null }) },
+    { id: 'help.methods', group: '도움말', label: '방법과 분류 체계 도움말', description: '방법군·방법 만들기, 속성 폼, 공개 기준, 데이터베이스 편집기와 나눠 고치기.', run: () => setHelp({ topic: 'methods', anchor: null }) },
+    { id: 'help.slots', group: '도움말', label: '슬롯, 커버리지, 어휘 도움말', description: '작업에 슬롯 두기, 방법이 모자란 곳 보기, 통제 어휘 고치기.', run: () => setHelp({ topic: 'slots', anchor: null }) },
     { id: 'help.shortcuts', group: '도움말', label: '단축키 안내', keys: 'Mod+Shift+/', run: () => setShortcutsOpen(true) },
     { id: 'help.shortcutsCanvas', group: '도움말', label: '단축키 안내(캔버스)', keys: '?', keyScope: 'canvas', run: () => setShortcutsOpen(true) },
     { id: 'help.palette', group: '도움말', label: '명령 팔레트', keys: 'Mod+P', run: () => setPaletteOpen(true) },
@@ -1186,6 +1227,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         SEPARATOR,
         cmd('view.grid'),
         cmd('view.minimap'),
+        cmd('view.codes'),
         SEPARATOR,
         menuLabel('작업 공간 색'),
         cmd('view.themeDark'),
@@ -1210,7 +1252,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       label: '분류 체계',
       entries: [cmd('taxonomy.open'), SEPARATOR, cmd('taxonomy.addFamily'), cmd('taxonomy.addMethod'), SEPARATOR, cmd('taxonomy.openBody'), SEPARATOR, cmd('taxonomy.up'), cmd('taxonomy.down'), cmd('taxonomy.move'), cmd('taxonomy.rename'), cmd('taxonomy.delete')],
     },
-    { id: 'check', label: '검사', entries: [cmd('check.problems'), cmd('check.next'), cmd('check.report')] },
+    { id: 'check', label: '검사', entries: [cmd('check.problems'), cmd('check.next')] },
     {
       id: 'window',
       label: '창',
@@ -1301,22 +1343,20 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   const base = active ? `${active.ref ?? 'zip'}@${shortSha(active.commit)}` : null;
 
   return (
-    <div className={`ps-root${light ? ' ps-light' : ''}${spaceHeld ? ' is-panning' : ''}`} data-testid="roadmap-editor" data-theme={light ? 'light' : 'dark'}>
+    <div className={`ps-root${light ? ' ps-light' : ''}${layout.codes ? ' show-codes' : ''}${spaceHeld ? ' is-panning' : ''}`} data-testid="roadmap-editor" data-theme={light ? 'light' : 'dark'}>
       <h1 id="main-heading" tabIndex={-1} className="sr-only">
         로드맵 편집기
       </h1>
       <div className="ps-titlebar">
-        <a href={href('/')} className="ps-logo" aria-label="첫 화면으로">
-          <img src="./icons/favicon.svg" alt="" width={18} height={18} />
+        <a href={href('/')} className="ps-logo" title="첫 화면으로">
+          <House className="size-4" aria-hidden="true" />
+          <span>첫 화면</span>
         </a>
         <Menubar label="로드맵 편집기 메뉴" menus={menus} commands={commandMap} />
         <div className="ml-auto flex items-center gap-1 pr-2">
-          <span className="ps-title-text">로드맵 편집기{view ? ` — ${view.title}` : ''}</span>
+          <PanelToggles shown={shown} onToggle={togglePanel} />
           <a className="ps-switch" href={href('/db')}>
             <Database className="size-3.5" aria-hidden="true" /> 데이터베이스 편집기
-          </a>
-          <a className="ps-switch" href={href('/')}>
-            <House className="size-3.5" aria-hidden="true" /> 첫 화면
           </a>
         </div>
       </div>
@@ -1328,20 +1368,18 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         onClearFlow={() => setFlowStart(null)}
         mode={mode}
         commands={commandMap}
-        changed={workspace?.bundle ? workspace.drafts.length + workspace.assets.length : null}
-        base={base}
-        screen={extended ? screen : null}
+        changed={workspace?.bundle ? workspace.drafts.length + workspace.assets.length + changelogToo : null}
+        loaded={Boolean(view)}
+        screen={screen}
+        screens={extended}
         problemCount={problems.length}
         problemLevel={problems.some((item) => item.level === 'error') ? 'error' : problems.some((item) => item.level === 'warning') ? 'warning' : problems.length ? 'notice' : null}
-        onProblems={() => {
-          setLayout({ ...layout, bottom: true });
-          setBottomTab('problems');
-        }}
-        selectionText={selectionText}
+        problemsOpen={shown.bottom}
+        onProblems={() => togglePanel('bottom')}
         onDisabled={onDisabled}
       />
       <div className="ps-body">
-        <Toolbox
+        {screen === 'canvas' ? <Toolbox
           tool={tool}
           onTool={(next) => {
             setScreen('canvas');
@@ -1353,18 +1391,14 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
           }}
           expanded={layout.expanded}
           onExpanded={(expanded) => setLayout({ ...layout, expanded })}
-          showGrid={layout.grid}
-          onGrid={() => setLayout({ ...layout, grid: !layout.grid })}
-          showMinimap={layout.minimap}
-          onMinimap={() => setLayout({ ...layout, minimap: !layout.minimap })}
           onDisabled={onDisabled}
           onShortcuts={() => setShortcutsOpen(true)}
           autoLayoutReason={autoLayoutReason}
           onAutoLayout={autoLayout}
-        />
-        {layout.left ? (
+        /> : null}
+        {shown.left ? (
           <section aria-label="왼쪽 패널" className="ps-panel ps-panel-left" data-region="left">
-            <LeftPanel view={view} selection={selection} onPick={pick} tab={leftTab} onTab={setLeftTab} taxonomy={taxonomyPanel} />
+            <LeftPanel view={view} selection={selection} onPick={pick} tab={leftTab} onTab={setLeftTab} taxonomy={taxonomyPanel} onClose={() => togglePanel('left')} />
           </section>
         ) : null}
         <main className="ps-center" aria-label="캔버스">
@@ -1439,9 +1473,12 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
               onDoubleClick={onCanvasDoubleClick}
               flow={flow}
               onFlow={setFlowStart}
-              showGrid={layout.grid}
-              showMinimap={layout.minimap}
-              problemsByTarget={problemsByTarget}
+              showGrid={layout.gridOn}
+              onGrid={toggleGrid}
+              showMinimap={layout.minimapOn}
+              onMinimap={toggleMinimap}
+              problemsByTarget={problemCounts}
+              errorTargets={errorTargets}
               arrowsMoveSelection={movable}
               onZoomStep={zoomBy}
               onZoomReset={() => zoomTo(1)}
@@ -1470,13 +1507,13 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
               onRejected={(reason) => onDisabled('캔버스', reason)}
             />
           )}
-          {layout.bottom ? (
+          {shown.bottom ? (
             <section aria-label="아래 패널" className="ps-panel ps-panel-bottom" data-region="bottom">
-              <BottomPanel problems={problems} loaded={Boolean(view)} tab={bottomTab} onTab={setBottomTab} onPick={openProblem} onCoverage={extended ? () => setScreen('coverage') : undefined} onRuleHelp={(rule) => setHelp({ topic: 'rules', anchor: `help-rules-${rule.toLowerCase()}` })} />
+              <BottomPanel nameOf={(id) => view?.nodes.find((node) => node.id === id)?.title ?? taxonomy?.taxonomy.byId.get(id)?.title ?? null} problems={problems} loaded={Boolean(view)} onClose={() => togglePanel('bottom')} onPick={openProblem} onCoverage={extended ? () => setScreen('coverage') : undefined} onRuleHelp={(rule) => setHelp({ topic: 'rules', anchor: `help-rules-${rule.toLowerCase()}` })} />
             </section>
           ) : null}
         </main>
-        {layout.right ? (
+        {shown.right ? (
           <section aria-label="오른쪽 패널" className="ps-panel ps-panel-right" data-region="right">
             <RightPanel
               editor={
@@ -1526,25 +1563,28 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
               onOpenInDb={openInDb}
               onShortcuts={() => setShortcutsOpen(true)}
               onPalette={() => setPaletteOpen(true)}
+              onClose={() => togglePanel('right')}
             />
           </section>
         ) : null}
       </div>
       <footer className="ps-statusbar" aria-label="상태 표시줄">
-        <span>확대 {Math.round(viewport.zoom * 100)}%</span>
-        <span>{view ? `노드 ${view.nodes.length} · 엣지 ${view.edges.length}` : '로드맵 없음'}</span>
-        <span>{selectionText}</span>
-        <span>문제 {problems.length}</span>
+        <a className="ps-status-link" href={href('/bundle')} title="편집 묶음 화면으로" data-testid="roadmap-bundle-status">
+          {bundle ? `묶음: ${bundle.name}` : '편집 묶음 없음(읽기 전용)'}
+        </a>
         <span data-testid="roadmap-version-status">
           {roadmap ? (planned !== null && planned !== roadmap.base.version ? `v${roadmap.base.version} → v${planned} 예정` : `v${roadmap.base.version}`) : '판 없음'}
         </span>
-        <span data-testid="roadmap-bundle-status">{bundle ? `묶음: ${bundle.name}` : '편집 묶음 없음(읽기 전용)'}</span>
-        <span className="ml-auto">기준 {base ?? '없음'}</span>
-        <span title={saveStatus.detail} data-testid="roadmap-save-status">
+        {selection.size > 1 ? <span>{selectionText} 고름</span> : null}
+        <span className="ml-auto" />
+        {appState.online ? null : <span>인터넷 끊김(고치기와 저장은 됩니다)</span>}
+        <a className="ps-status-link" href={href('/archive')} title={saveStatus.detail} data-testid="roadmap-save-status">
           <span aria-hidden="true">{saveStatus.icon} </span>저장: {saveStatus.label}
           {saveStatus.reminder.due && saveStatus.label !== '작업 보관 파일을 내보낼 때' ? ' · ▲ 작업 보관 파일을 내보낼 때' : ''}
-        </span>
-        <span>인터넷: {appState.online ? '연결됨' : '끊김'}</span>
+        </a>
+        <a className="ps-status-link" href={href('/source')} title="불러온 라이브러리의 기준 커밋">
+          기준 {base ?? '없음'}
+        </a>
       </footer>
       <p className="sr-only" aria-live="polite">
         {announcement}

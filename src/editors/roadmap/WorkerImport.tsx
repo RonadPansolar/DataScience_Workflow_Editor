@@ -182,7 +182,6 @@ export function WorkerFileDialog({
         label={ready ? '다른 파일 고르기' : '파일 고르기'}
         hint="파일은 이 브라우저 안에서만 읽습니다."
         accept=".json,application/json"
-        picked={ready !== null}
         onFile={(picked) => void read(picked)}
       />
       {errors.length ? (
@@ -328,7 +327,7 @@ export function WorkerImportPanel(props: WorkerImportPanelProps) {
                       </button>
                     </>
                   )}
-                  {bad && status !== 'rejected' ? <span className="ps-note">id는 {p.node.type === 'decision' ? 'dec-' : 'deliv-'}로 시작하는 영문 소문자·숫자·하이픈입니다(4.1).</span> : null}
+                  {bad && status !== 'rejected' ? <span className="ps-note">id는 {p.node.type === 'decision' ? 'dec-' : 'deliv-'}로 시작하는 영문 소문자·숫자·하이픈입니다.</span> : null}
                 </div>
               )}
             </li>

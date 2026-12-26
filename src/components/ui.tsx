@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
+import { Fold } from '../editors/shared/Fold.tsx';
 
 export function ScreenHeader({ title, description }: { title: string; description?: ReactNode }) {
   return (
@@ -40,6 +41,17 @@ export function Card({
   );
 }
 
+/** 제목 줄을 눌러 펴는 카드. 늘 볼 필요가 없는 것에 씁니다. */
+export function FoldCard({ id, title, note, defaultOpen, children }: { id: string; title: string; note?: ReactNode; defaultOpen?: boolean; children: ReactNode }) {
+  return (
+    <section className="card py-3" aria-label={title}>
+      <Fold id={id} className="fold" title={<h2 className="text-base font-semibold">{title}</h2>} note={note} {...(defaultOpen ? { defaultOpen } : {})}>
+        {children}
+      </Fold>
+    </section>
+  );
+}
+
 export type Tone = 'ok' | 'warn' | 'error' | 'info' | 'plain';
 
 const TONE_ICON: Record<Tone, string> = { ok: '✓', warn: '▲', error: '⊗', info: 'ⓘ', plain: '' };
@@ -67,7 +79,7 @@ export function CopyButton({ text, label = '복사' }: { text: string; label?: s
   return (
     <button
       type="button"
-      className="btn btn-secondary min-h-7 px-2 py-0.5 text-xs"
+      className="btn btn-secondary btn-sm"
       onClick={() => {
         void navigator.clipboard
           .writeText(text)

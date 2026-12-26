@@ -89,7 +89,7 @@ export function NodeDialog({ file, draft, onConfirm, onCancel }: { file: Roadmap
         {isNew ? (
           <label className="grid gap-1">
             <span>
-              id <code className="text-xs">id</code> — 비우면 {suggested}. 한 번 정하면 바꾸지 않습니다(정책안 4.1)
+              id <code className="text-xs">id</code> — 비우면 {suggested}. 한 번 정하면 바꾸지 않습니다
             </span>
             <input className="input" value={id} placeholder={suggested} onChange={(event) => setId(event.target.value)} data-testid="node-id" />
           </label>
@@ -210,7 +210,7 @@ export function EdgeDialog({
         {sideSelect(toSide, setToSide, '도착 방향 toSide')}
         {isNew ? (
           <label className="grid gap-1 sm:col-span-2">
-            <span>id — 비우면 {suggested || '출발과 도착을 고르면 제안'}(정책안 5.2)</span>
+            <span>id — 비우면 {suggested || '출발과 도착을 고르면 제안'}</span>
             <input className="input" value={id} placeholder={suggested} onChange={(event) => setId(event.target.value)} data-testid="edge-id" />
           </label>
         ) : null}
@@ -237,7 +237,7 @@ export function ReorderDialog({
   void file;
   return (
     <FormDialog open title="작업 순서 바꾸기" confirmLabel="순서 바꾸기" testId="roadmap-reorder-dialog" onConfirm={() => onConfirm(rewire)} onCancel={onCancel}>
-      <p className="mb-2 text-sm">그 단계 작업 단계 페이지들의 order를 1부터 다시 매겨 이 편집 묶음에 넣습니다(정책안 4.2). 새 순서:</p>
+      <p className="mb-2 text-sm">그 단계 작업 단계 페이지들의 order를 1부터 다시 매겨 이 편집 묶음에 넣습니다. 새 순서:</p>
       <ol className="mb-3 list-decimal pl-6 text-sm">
         {ordered.map((id) => (
           <li key={id}>{titleOf(id)}</li>

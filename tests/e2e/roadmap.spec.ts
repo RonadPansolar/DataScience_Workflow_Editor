@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { readChangeBundle } from '../../src/core/bundle/read.ts';
 import { ROADMAP_EDITOR_VERSION } from '../../src/core/roadmap/prepare.ts';
 import { expectNoAxeViolations, watchPage } from './helpers.ts';
-import { createBundle, loadRoadmapLibrary } from './roadmap-helpers.ts';
+import { createBundle, loadRoadmapLibrary, openProblems } from './roadmap-helpers.ts';
 
 // 5단계 로드맵 편집기(관리자 모드)의 기준을 브라우저에서(로드맵 편집기 정책안 22.4의 1·2·3·7):
 // 고치지 않으면 바뀐 파일이 없고, 키보드만으로 판단 하나와 갈래 둘을 더하고, 순서를 바꾸면 페이지 order와 엣지가
@@ -45,7 +45,8 @@ test('키보드만으로 판단 하나와 갈래 둘을 더하고, 순서를 바
   await expect(nodeDialog).toBeHidden();
   await expect(editor.locator('[data-node="dec-eval-ok"]')).toBeVisible();
   // 갈래가 없어 N-9가 문제 목록에 보임
-  await expect(editor.getByRole('region', { name: '아래 패널' })).toContainText('[N-9] dec-eval-ok');
+  const bottom = await openProblems(page);
+  await expect(bottom).toContainText(/\[N-9\].*\(dec-eval-ok\)/);
 
   // 16.3의 3: 노드에 포커스를 두고 E → Tab·Shift+Tab은 갈 수 있는 도착만 돌고 → Enter
   const focusedId = () => page.evaluate(() => document.activeElement?.closest('[data-node]')?.getAttribute('data-node') ?? null);
@@ -75,7 +76,6 @@ test('키보드만으로 판단 하나와 갈래 둘을 더하고, 순서를 바
   await tabTo('dec-eval-ok');
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('roadmap-edge-dialog')).toBeHidden();
-  const bottom = editor.getByRole('region', { name: '아래 패널' });
   const noBlocking = async () => {
     await expect(bottom.getByRole('img', { name: '오류' })).toHaveCount(0);
     await expect(bottom.getByRole('img', { name: '경고' })).toHaveCount(0);
@@ -88,11 +88,11 @@ test('키보드만으로 판단 하나와 갈래 둘을 더하고, 순서를 바
   await expect(page.getByTestId('roadmap-version-status')).toHaveText('v1 → v2 예정');
 
   // 되돌리기·다시 하기(16.6)
-  await expect(bottom).toContainText('[H-7] ev-determine-next-steps');
+  await expect(bottom).toContainText(/\[H-7\].*ev-determine-next-steps/);
   await page.keyboard.press('ControlOrMeta+z');
-  await expect(bottom).not.toContainText('[H-7] ev-determine-next-steps');
+  await expect(bottom).not.toContainText(/\[H-7\].*ev-determine-next-steps/);
   await page.keyboard.press('ControlOrMeta+Shift+z');
-  await expect(bottom).toContainText('[H-7] ev-determine-next-steps');
+  await expect(bottom).toContainText(/\[H-7\].*ev-determine-next-steps/);
   await noBlocking();
 
   // 22.4의 3: 작업 순서 바꾸기(Alt+↓)는 페이지 order와 sequence 엣지를 한 묶음에
@@ -104,7 +104,7 @@ test('키보드만으로 판단 하나와 갈래 둘을 더하고, 순서를 바
   await reorder.getByRole('button', { name: '순서 바꾸기' }).click();
   await expect(reorder).toBeHidden();
   await noBlocking();
-  await expect(bottom).toContainText('[H-7] du-describe-data');
+  await expect(bottom).toContainText(/\[H-7\].*du-describe-data/);
 
   // 편집 묶음 화면: 판 v1 → v2, CHANGELOG 한 줄, 바뀐 파일
   await page.goto('./#/bundle');

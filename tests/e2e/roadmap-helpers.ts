@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { utf8 } from '../../src/core/bytes.ts';
 import { buildGitHubZip } from '../helpers/zip-builder.ts';
 import { BASE_CHANGELOG, BASE_TEXT, fixtureTexts } from '../helpers/roadmap-fixture.ts';
@@ -39,6 +39,22 @@ export async function loadRoadmapLibrary(page: Page, more: readonly (readonly [s
     .locator('input[type=file]')
     .setInputFiles({ name: 'DataScience_Workflow_Library-main.zip', mimeType: 'application/zip', buffer: Buffer.from(buildGitHubZip(files, { commit: COMMIT })) });
   await expect(page.getByTestId('load-result')).toContainText('열었습니다');
+}
+
+/** 문제 목록(아래 패널)을 엽니다. 평소에는 접혀 있고 옵션 막대의 "문제 N"이 엽니다. */
+export async function openProblems(page: Page): Promise<Locator> {
+  const editor = page.getByTestId('roadmap-editor');
+  const badge = editor.getByRole('button', { name: /^문제 \d+ 목록 보기$/ });
+  if ((await badge.getAttribute('aria-expanded')) !== 'true') await badge.click();
+  const bottom = editor.getByRole('region', { name: '아래 패널' });
+  await expect(bottom).toBeVisible();
+  return bottom;
+}
+
+/** 고칠 수 있는 캔버스가 열릴 때까지 기다립니다. */
+export async function expectEditable(page: Page): Promise<void> {
+  await expect(page.locator('[data-testid="roadmap-canvas"] .react-flow__node').first()).toBeVisible();
+  await expect(page.getByTestId('roadmap-canvas')).not.toContainText('읽기 전용');
 }
 
 export async function createBundle(page: Page) {

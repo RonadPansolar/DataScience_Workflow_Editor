@@ -7,6 +7,7 @@ import { geometryOf } from './geometry.ts';
 import { clearLayout, moveNode, resizePhase, setEdgeShape, snap, updateEdge, updateNode } from '../../core/roadmap/edit.ts';
 import { PHASE_INFO, type RoadmapFile, type RoadmapFileEdge, type Side } from '../../core/roadmap/schema.ts';
 import type { RoadmapView } from '../../core/roadmap/view.ts';
+import { Fold, useHint } from '../shared/Fold.tsx';
 import { NodePicker, nodePickerOptions } from './NodePicker.tsx';
 
 // 노드·엣지 패널의 입력란(정책안 15.10). 입력이 0.5초 멈추거나 칸을 떠나면 반영하고,
@@ -58,6 +59,7 @@ export function TextField({
   const [seen, setSeen] = useState(value);
   const group = useRef('');
   const timer = useRef<number | null>(null);
+  const help = useHint(label, `${id}-hint`, hint);
   if (seen !== value) {
     setSeen(value);
     setText(value);
@@ -84,9 +86,13 @@ export function TextField({
   };
   return (
     <div className="ps-field">
-      <label htmlFor={id}>
-        {label} <code>{code}</code>
-      </label>
+      <div className="ps-field-head">
+        <label htmlFor={id}>
+          {label} <code>{code}</code>
+        </label>
+        {help.button}
+      </div>
+      {help.text}
       {multiline ? (
         <textarea
           {...common}
@@ -111,11 +117,6 @@ export function TextField({
           }}
         />
       )}
-      {hint ? (
-        <p id={`${id}-hint`} className="ps-field-hint">
-          {hint}
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -307,7 +308,7 @@ function EdgeShapeFields({ edge, siteView, onShape, onPreview, onDelete }: { edg
   return (
     <fieldset className="ps-edge-shape">
       <legend>화살표 모양{hasEdgeShape(shape) ? '' : ' · 자동'}</legend>
-      <p className="ps-field-hint">선 위의 점과 막대, 글자를 끌거나, 아래 단추로 고칩니다.</p>
+      <p className="ps-field-hint">캔버스에서 선 위의 점과 막대를 끌거나, 아래 단추를 누르세요.</p>
       {ends.map((item) => (
         <SideButtons key={item.end} label={`${item.name} 방향`} code={`${item.end}Side`} value={item.side} onPick={(side) => onShape(`${item.name} 방향 바꾸기`, moveEnd(shape, geometry, item.end, side))} />
       ))}
@@ -475,21 +476,20 @@ export function PropsEditor({ file, view, siteView, selection, onEdit, allowed, 
               <input type="checkbox" checked={Boolean(node.optional)} onChange={() => onEdit('선택 작업 표시', (current) => updateNode(current, id, { optional: !node.optional }))} />
               선택 작업 <code>optional</code>
             </label>
-            <div className="ps-field">
+            <div className="ps-field-line">
               <span>
                 순서 <code>order</code>: {orderOf(id) ?? '–'}번째
               </span>
-              <div className="flex gap-1">
-                <button type="button" className="ps-button" onClick={() => onReorder(id, -1)}>
-                  위로
-                </button>
-                <button type="button" className="ps-button" onClick={() => onReorder(id, 1)}>
-                  아래로
-                </button>
-              </div>
+              <button type="button" className="ps-button ps-button-sm" onClick={() => onReorder(id, -1)}>
+                <ArrowUp className="size-3.5" aria-hidden="true" /> 위로
+              </button>
+              <button type="button" className="ps-button ps-button-sm" onClick={() => onReorder(id, 1)}>
+                <ArrowDown className="size-3.5" aria-hidden="true" /> 아래로
+              </button>
             </div>
           </>
         ) : null}
+        <Fold id="node-position" title={node.type === 'phase' ? '위치와 크기' : '위치'} note={`x ${relX}, y ${relY}${shown.placed ? '' : ' · 기본 배치'}`}>
         <div className="ps-field-row">
           <NumberField id={key('x')} label="위치 x" code="x" value={relX} onCommit={(x) => move(x, relY)} />
           <NumberField id={key('y')} label="위치 y" code="y" value={relY} onCommit={(y) => move(relX, y)} />
@@ -500,9 +500,10 @@ export function PropsEditor({ file, view, siteView, selection, onEdit, allowed, 
             <NumberField id={key('h')} label="높이" code="height" value={shown.height} onCommit={(h) => onEdit('단계 상자 크기', (current) => resizePhase(current, id, shown.width, h))} />
           </div>
         ) : null}
-        <button type="button" className="ps-button" onClick={() => onEdit('기본 배치로', (current) => clearLayout(current, id))} disabled={!shown.placed}>
-          기본 배치로
+        <button type="button" className="ps-button justify-self-start" onClick={() => onEdit('기본 배치로', (current) => clearLayout(current, id))} disabled={!shown.placed}>
+          <RotateCcw className="size-3.5" aria-hidden="true" /> 기본 배치로
         </button>
+        </Fold>
       </section>
     );
   }
@@ -534,6 +535,15 @@ export function PropsEditor({ file, view, siteView, selection, onEdit, allowed, 
           ))}
         </select>
       </div>
+      <TextField
+        id={key('label')}
+        label="라벨"
+        code="label"
+        value={edge.label ?? ''}
+        hint={edge.type === 'branch' ? '판단 갈래에는 라벨이 꼭 있어야 합니다(E-5). 15자 안팎으로 씁니다(E-8).' : '15자를 넘으면 경고입니다(E-8).'}
+        onCommit={(value, group) => onEdit('라벨 고치기', (current) => updateEdge(current, id, { label: value.trim() || null }), group)}
+      />
+      <Fold id="edge-ends" title="출발과 도착 바꾸기">
       {/* 출발·도착은 찾기 목록이 펼쳐지므로 두 칸으로 나누지 않고 위아래로 둡니다. */}
       <div className="ps-field-stack">
         <div className="ps-field">
@@ -549,14 +559,7 @@ export function PropsEditor({ file, view, siteView, selection, onEdit, allowed, 
           <NodePicker key={`${id}-to`} id={key('to')} className="ps-input" options={nodeOptions} value={edge.to} onChange={(value) => onEdit('도착 바꾸기', (current) => updateEdge(current, id, { to: value }))} />
         </div>
       </div>
-      <TextField
-        id={key('label')}
-        label="라벨"
-        code="label"
-        value={edge.label ?? ''}
-        hint={edge.type === 'branch' ? '판단 갈래에는 라벨이 꼭 있어야 합니다(E-5). 15자 안팎으로 씁니다(E-8).' : '15자를 넘으면 경고입니다(E-8).'}
-        onCommit={(value, group) => onEdit('라벨 고치기', (current) => updateEdge(current, id, { label: value.trim() || null }), group)}
-      />
+      </Fold>
     </section>
   );
 }

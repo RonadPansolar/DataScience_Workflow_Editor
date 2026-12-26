@@ -1,12 +1,12 @@
 import { useMemo, type CSSProperties } from 'react';
 import type { LibraryData } from '../../app/library-data.ts';
 import { href } from '../../app/router.ts';
+import { useAppState } from '../../app/store.ts';
 import { roadmapOverview, type OverviewLink, type OverviewPhase } from '../../core/roadmap/overview.ts';
-import { PHASE_INFO, PHASES } from '../../core/roadmap/schema.ts';
+import { PHASE_INFO, PHASES, ROADMAP_PATH } from '../../core/roadmap/schema.ts';
 import { Card, StatusChip } from '../ui.tsx';
 
 // 첫 화면의 "로드맵 개요"(로드맵 편집기 정책안 14.4). 19.6의 단계 블록 수준으로 그립니다.
-// 라이브러리 로드맵 컴포넌트가 공용 부품으로 나뉘기 전(24.8의 5-1)이라 편집기가 같은 배치로 그린 근사 그림입니다.
 
 /** 단계 상자 사이 굵은 선: 앞 단계로 돌아가는 연결을 상자 아래 곡선으로 그립니다(꾸밈, 같은 내용은 글로도 보임). */
 function BackArcs({ links }: { links: readonly OverviewLink[] }) {
@@ -93,6 +93,8 @@ function PhaseBlock({ phase, next }: { phase: OverviewPhase; next: boolean }) {
 
 export function RoadmapOverviewCard({ data }: { data: LibraryData }) {
   const roadmap = data.roadmap;
+  const state = useAppState();
+  const editing = state.bundles.find((bundle) => bundle.id === state.activeBundleId && bundle.status !== 'merged' && state.drafts.some((draft) => draft.bundleId === bundle.id && draft.path === ROADMAP_PATH));
   const overview = useMemo(() => (roadmap ? roadmapOverview(roadmap.view, roadmap.problems) : null), [roadmap]);
   if (!overview) {
     return (
@@ -108,14 +110,7 @@ export function RoadmapOverviewCard({ data }: { data: LibraryData }) {
   const back = overview.links.filter((link) => link.direction === 'back');
   const problemTotal = overview.errors + overview.warnings;
   return (
-    <Card
-      title="로드맵 개요"
-      actions={
-        <a className="btn btn-secondary" href={href('/roadmap')}>
-          로드맵 편집기 열기
-        </a>
-      }
-    >
+    <Card title="로드맵 개요">
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm" data-testid="overview-meta">
         <StatusChip tone="plain">판 v{overview.version}</StatusChip>
         {problemTotal === 0 ? (
@@ -125,7 +120,7 @@ export function RoadmapOverviewCard({ data }: { data: LibraryData }) {
             문제 {problemTotal}(오류 {overview.errors} · 경고 {overview.warnings})
           </StatusChip>
         )}
-        <StatusChip tone="plain">열린 로드맵 편집 묶음 없음</StatusChip>
+        {editing ? <StatusChip tone="info">고치는 중: {editing.name}</StatusChip> : null}
         <span className="muted">
           노드 {overview.nodes} · 엣지 {overview.edges} · 최종 산출물 {overview.deliverables}
         </span>
@@ -138,7 +133,7 @@ export function RoadmapOverviewCard({ data }: { data: LibraryData }) {
       </ol>
       <BackArcs links={overview.links} />
       {back.length > 0 ? (
-        <p className="muted mt-2 text-sm" data-testid="overview-back">
+        <p className="sr-only" data-testid="overview-back">
           되돌아가는 연결 {back.length}개:{' '}
           {back.map((link, index) => (
             <span key={`${link.from}-${link.to}`}>
@@ -149,8 +144,7 @@ export function RoadmapOverviewCard({ data }: { data: LibraryData }) {
         </p>
       ) : null}
       <p className="muted mt-2 text-xs">
-        단계 상자를 누르면 로드맵 편집기가 그 단계를 60%로 보여 줍니다. 빨간 점은 문제가 있는 노드의 자리입니다. 라이브러리 로드맵 부품이 공용 부품으로
-        나뉘기 전이라 편집기가 같은 배치 계산으로 그린 근사 그림입니다.
+        단계를 누르면 로드맵 편집기의 그 자리로 갑니다.{problemTotal > 0 ? ' 빨간 점은 문제가 있는 노드의 자리입니다.' : ''}
       </p>
     </Card>
   );

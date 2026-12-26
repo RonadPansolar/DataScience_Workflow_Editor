@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { expectNoAxeViolations, watchPage } from './helpers.ts';
-import { createBundle, loadRoadmapLibrary } from './roadmap-helpers.ts';
+import { createBundle, expectEditable, loadRoadmapLibrary } from './roadmap-helpers.ts';
 
 // 엣지 잇기 창의 출발·도착 고르기 칸(NodePicker): 친 글자가 보이고, 한글·하이픈·초성·가운데 글자로 찾으며,
 // 목록의 Enter·Esc는 창을 닫지 않습니다(관리자 제보 2026-12-24).
@@ -11,7 +11,7 @@ test('엣지 잇기 창에서 출발·도착을 이름·id·초성으로 찾아 
   await createBundle(page);
   await page.goto('./#/roadmap');
   const editor = page.getByTestId('roadmap-editor');
-  await expect(page.getByTestId('roadmap-canvas')).toContainText('편집 모드');
+  await expectEditable(page);
 
   // 메뉴 엣지 → 엣지 잇기…(고른 노드가 없으니 출발·도착이 비어 있음)
   await editor.getByRole('menuitem', { name: '엣지', exact: true }).click();

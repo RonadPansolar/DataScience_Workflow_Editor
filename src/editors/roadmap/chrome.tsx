@@ -1,5 +1,6 @@
-import { BookA, CircleAlert, CircleCheck, Download, Eye, GitCompare, Info, Keyboard, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Table2, TriangleAlert, Undo2, Waypoints } from 'lucide-react';
+import { BookA, CircleAlert, CircleCheck, Download, Eye, GitCompare, Info, Keyboard, PanelBottom, PanelLeft, PanelRight, Pencil, Redo2, Table2, TextCursorInput, TriangleAlert, Undo2, Waypoints } from 'lucide-react';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
+import { href } from '../../app/router.ts';
 import type { Command } from '../shared/commands.ts';
 import { ariaKeys, formatKeys } from '../shared/keys.ts';
 import { Tooltip } from '../shared/Tooltip.tsx';
@@ -15,10 +16,6 @@ interface ToolboxProps {
   readonly onTool: (tool: ToolId) => void;
   readonly expanded: boolean;
   readonly onExpanded: (expanded: boolean) => void;
-  readonly showGrid: boolean;
-  readonly onGrid: () => void;
-  readonly showMinimap: boolean;
-  readonly onMinimap: () => void;
   readonly onDisabled: (label: string, reason: string) => void;
   readonly onShortcuts: () => void;
   /** 자동 배치(이 단계 자동 배치, Shift+L). 쓸 수 없으면 그 까닭 */
@@ -59,15 +56,13 @@ export function Toolbox(props: ToolboxProps) {
       onClick: props.onAutoLayout,
       separatorBefore: true,
     },
-    { key: 'grid', ...ACTION_TOOLS.grid, disabledReason: null, pressed: props.showGrid, onClick: props.onGrid },
-    { key: 'minimap', ...ACTION_TOOLS.minimap, disabledReason: null, pressed: props.showMinimap, onClick: props.onMinimap },
   ];
   const tail: ToolButton[] = [
     {
       key: 'expand',
-      label: props.expanded ? '도구 상자 좁히기' : '도구 상자 넓히기',
+      label: '도구 이름 보이기',
       keys: '',
-      icon: props.expanded ? PanelLeftClose : PanelLeftOpen,
+      icon: TextCursorInput,
       description: '도구 이름과 단축키를 아이콘 옆에 글로 보입니다.',
       disabledReason: null,
       pressed: props.expanded,
@@ -110,7 +105,7 @@ export function Toolbox(props: ToolboxProps) {
             <button
               {...trigger}
               type="button"
-              className={`ps-tool ${button.pressed ? 'is-active' : ''}`}
+              className={`ps-tool ${button.pressed ? (button.key === 'expand' ? 'is-on' : 'is-active') : ''}`}
               aria-label={props.expanded ? undefined : button.label}
               aria-pressed={button.key === 'shortcuts' ? undefined : button.pressed}
               aria-disabled={disabled || undefined}
@@ -164,19 +159,23 @@ interface OptionsBarProps {
   readonly flowActive: boolean;
   readonly onClearFlow: () => void;
   readonly mode: ViewMode;
-  /** 캔버스 자리의 화면(14.5). 라이브러리가 확장을 받지 않으면 null이라 탭을 보이지 않습니다. */
-  readonly screen: ScreenId | null;
-  readonly base: string | null;
+  /** 캔버스 자리의 화면(14.5) */
+  readonly screen: ScreenId;
+  /** 라이브러리가 확장을 받지 않으면 false라 화면 단추를 보이지 않습니다. */
+  readonly screens: boolean;
   readonly problemCount: number;
   /** 문제 가운데 가장 무거운 등급. 없으면 null */
   readonly problemLevel: 'error' | 'warning' | 'notice' | null;
+  /** 문제 목록(아래 패널)이 열려 있는지 */
+  readonly problemsOpen: boolean;
   readonly onProblems: () => void;
-  readonly selectionText: string;
   readonly onDisabled: (label: string, reason: string) => void;
   /** 메뉴와 같은 명령(되돌리기, 다시 하기, 내보내기, 비교 모드) */
   readonly commands: ReadonlyMap<string, Command>;
   /** 편집 묶음에 바뀐 파일 수. 묶음이 없으면 null */
   readonly changed: number | null;
+  /** 라이브러리를 불러왔는지 */
+  readonly loaded: boolean;
 }
 
 const MODES: { id: ViewMode; command: string; label: string; keys: string; icon: typeof Pencil; description: string }[] = [
@@ -205,6 +204,28 @@ const PROBLEM_LEVEL = {
   notice: { icon: Info, className: '', name: '오류와 경고 없음, 알림만 있음' },
 } as const;
 
+/** 제목 막대 오른쪽: 패널 세 개를 켜고 끄기(정책안 14.6) */
+export function PanelToggles({ shown, onToggle }: { shown: Readonly<Record<'left' | 'right' | 'bottom', boolean>>; onToggle: (panel: 'left' | 'right' | 'bottom') => void }) {
+  const items = [
+    { id: 'left', label: '왼쪽 패널', description: '개요, 분류 체계, 찾기', icon: PanelLeft },
+    { id: 'bottom', label: '아래 패널', description: '문제 목록', icon: PanelBottom },
+    { id: 'right', label: '오른쪽 패널', description: '속성, 슬롯, 도움말', icon: PanelRight },
+  ] as const;
+  return (
+    <div role="group" aria-label="패널 켜고 끄기" className="ps-panel-toggles">
+      {items.map((item) => (
+        <Tooltip key={item.id} label={item.label} description={item.description}>
+          {(trigger) => (
+            <button {...trigger} type="button" className="ps-icon-button" aria-label={item.label} aria-pressed={shown[item.id]} onClick={() => onToggle(item.id)}>
+              <item.icon className="size-4" aria-hidden="true" />
+            </button>
+          )}
+        </Tooltip>
+      ))}
+    </div>
+  );
+}
+
 export function OptionsBar(props: OptionsBarProps) {
   const Icon = props.tool.icon;
   const reasonOf = (id: string) => props.commands.get(id)?.disabledReason ?? null;
@@ -217,15 +238,36 @@ export function OptionsBar(props: OptionsBarProps) {
   const exportReason = reasonOf('file.export');
   const problem = props.problemLevel ? PROBLEM_LEVEL[props.problemLevel] : null;
   const ProblemIcon = problem?.icon ?? CircleCheck;
+  const canvas = props.screen === 'canvas';
   return (
     <div role="group" aria-label="옵션 막대" className="ps-options" data-region="topbar" tabIndex={-1}>
-      <div className="ps-options-tool">
-        <Icon className="size-4 shrink-0" aria-hidden="true" />
-        <span className="font-semibold">{props.tool.label}</span>
-        <kbd>{formatKeys(props.tool.keys)}</kbd>
-      </div>
-      <span className="ps-options-hint" title={props.tool.hint}>{props.tool.hint}</span>
-      {props.tool.id === 'flow' ? (
+      {props.screens ? (
+        <div role="group" aria-label="화면" className="ps-segment">
+          {SCREENS.map((screen) => (
+            <Tooltip key={screen.id} label={`${screen.label} 화면`} description={screen.description} reason={reasonOf(screen.command)}>
+              {(trigger) => (
+                <button {...trigger} type="button" className="ps-segment-item" aria-pressed={props.screen === screen.id} aria-disabled={reasonOf(screen.command) ? true : undefined} onClick={run(screen.command)}>
+                  <screen.icon className="size-3.5" aria-hidden="true" />
+                  {screen.label}
+                </button>
+              )}
+            </Tooltip>
+          ))}
+        </div>
+      ) : null}
+      {/* 도구 상자가 이미 고른 도구를 보이므로, 쓰는 법을 알려 줘야 하는 도구일 때만 이름과 설명을 적습니다. */}
+      {canvas && props.tool.id !== 'select' ? (
+        <>
+          <div className="ps-options-tool">
+            <Icon className="size-4 shrink-0" aria-hidden="true" />
+            <span className="font-semibold">{props.tool.label}</span>
+          </div>
+          <span className="ps-options-hint" title={props.tool.hint}>
+            {props.tool.hint}
+          </span>
+        </>
+      ) : null}
+      {canvas && props.tool.id === 'flow' ? (
         <div role="group" aria-label="흐름 방향" className="ps-segment">
           {(
             [
@@ -242,75 +284,67 @@ export function OptionsBar(props: OptionsBarProps) {
             흐름 지우기
           </button>
         </div>
-      ) : (
-        <span className="ps-options-selection">{props.selectionText}</span>
-      )}
+      ) : null}
       <div className="ml-auto flex flex-wrap items-center gap-2">
-        {props.screen ? (
-          <div role="group" aria-label="화면" className="ps-segment">
-            {SCREENS.map((screen) => (
-              <Tooltip key={screen.id} label={`${screen.label} 화면`} description={screen.description} reason={reasonOf(screen.command)}>
+        {canvas ? (
+          <div role="group" aria-label="보기 모드" className="ps-segment">
+            {MODES.map((mode) => (
+              <Tooltip key={mode.id} label={`${mode.label} 모드`} keys={mode.keys} description={mode.description} reason={reasonOf(mode.command)}>
                 {(trigger) => (
-                  <button {...trigger} type="button" className="ps-segment-item" aria-pressed={props.screen === screen.id} aria-disabled={reasonOf(screen.command) ? true : undefined} onClick={run(screen.command)}>
-                    <screen.icon className="size-3.5" aria-hidden="true" />
-                    {screen.label}
+                  <button
+                    {...trigger}
+                    type="button"
+                    className="ps-segment-item"
+                    aria-pressed={props.mode === mode.id}
+                    aria-disabled={reasonOf(mode.command) ? true : undefined}
+                    aria-keyshortcuts={ariaKeys(mode.keys)}
+                    onClick={run(mode.command)}
+                  >
+                    <mode.icon className="size-3.5" aria-hidden="true" />
+                    {mode.label}
                   </button>
                 )}
               </Tooltip>
             ))}
           </div>
         ) : null}
-        <div role="group" aria-label="보기 모드" className="ps-segment">
-          {MODES.map((mode) => (
-            <Tooltip key={mode.id} label={`${mode.label} 모드`} keys={mode.keys} description={mode.description} reason={reasonOf(mode.command)}>
-              {(trigger) => (
-                <button
-                  {...trigger}
-                  type="button"
-                  className="ps-segment-item"
-                  aria-pressed={props.mode === mode.id}
-                  aria-disabled={reasonOf(mode.command) ? true : undefined}
-                  aria-keyshortcuts={ariaKeys(mode.keys)}
-                  onClick={run(mode.command)}
-                >
-                  <mode.icon className="size-3.5" aria-hidden="true" />
-                  {mode.label}
-                </button>
-              )}
-            </Tooltip>
-          ))}
+        <div className="flex">
+          <Tooltip label="되돌리기" keys="Mod+Z" reason={reasonOf('edit.undo')}>
+            {(trigger) => (
+              <button {...trigger} type="button" className="ps-icon-button" aria-label="되돌리기" aria-disabled={reasonOf('edit.undo') ? true : undefined} onClick={run('edit.undo')}>
+                <Undo2 className="size-4" aria-hidden="true" />
+              </button>
+            )}
+          </Tooltip>
+          <Tooltip label="다시 하기" keys="Mod+Shift+Z" reason={reasonOf('edit.redo')}>
+            {(trigger) => (
+              <button {...trigger} type="button" className="ps-icon-button" aria-label="다시 하기" aria-disabled={reasonOf('edit.redo') ? true : undefined} onClick={run('edit.redo')}>
+                <Redo2 className="size-4" aria-hidden="true" />
+              </button>
+            )}
+          </Tooltip>
         </div>
-        <Tooltip label="되돌리기" keys="Mod+Z" reason={reasonOf('edit.undo')}>
-          {(trigger) => (
-            <button {...trigger} type="button" className="ps-icon-button" aria-label="되돌리기" aria-disabled={reasonOf('edit.undo') ? true : undefined} onClick={run('edit.undo')}>
-              <Undo2 className="size-4" aria-hidden="true" />
-            </button>
-          )}
-        </Tooltip>
-        <Tooltip label="다시 하기" keys="Mod+Shift+Z" reason={reasonOf('edit.redo')}>
-          {(trigger) => (
-            <button {...trigger} type="button" className="ps-icon-button" aria-label="다시 하기" aria-disabled={reasonOf('edit.redo') ? true : undefined} onClick={run('edit.redo')}>
-              <Redo2 className="size-4" aria-hidden="true" />
-            </button>
-          )}
-        </Tooltip>
-        <span className="ps-options-base" title="반영될 판: 불러온 라이브러리의 기준 커밋">
-          반영될 판 <code>{props.base ?? '없음'}</code>
-        </span>
-        <button type="button" className={`ps-chip-button ${problem?.className ?? ''}`} title={problem?.name} data-level={props.problemLevel ?? 'none'} onClick={props.onProblems}>
+        <button type="button" className={`ps-chip-button ${problem?.className ?? ''}`} title={problem?.name} data-level={props.problemLevel ?? 'none'} aria-expanded={props.problemsOpen} onClick={props.onProblems}>
           <ProblemIcon className="size-3.5" aria-hidden="true" />
           문제 {props.problemCount}
           <span className="sr-only"> 목록 보기</span>
         </button>
-        <span className="ps-options-save">{props.changed === null ? '편집 묶음 없음' : `바뀐 파일 ${props.changed}개`}</span>
-        <Tooltip label="반영 zip 내보내기" reason={exportReason}>
-          {(trigger) => (
-            <button {...trigger} type="button" className="ps-button" aria-disabled={exportReason ? true : undefined} onClick={run('file.export')}>
-              <Download className="size-3.5" aria-hidden="true" />
-              내보내기
-            </button>
-          )}
-        </Tooltip>
+        {props.changed === null && props.loaded ? (
+          <a className="ps-button ps-button-primary" href={href('/bundle')} title="편집 묶음 화면에서 편집 묶음을 만들거나 엽니다.">
+            <Pencil className="size-3.5" aria-hidden="true" />
+            편집 시작하기
+          </a>
+        ) : (
+          <Tooltip label="반영 zip 내보내기" reason={exportReason}>
+            {(trigger) => (
+              <button {...trigger} type="button" className={`ps-button ${props.changed ? 'ps-button-primary' : ''}`} aria-disabled={exportReason ? true : undefined} onClick={run('file.export')}>
+                <Download className="size-3.5" aria-hidden="true" />
+                내보내기
+                {props.changed ? <span className="ps-button-count">바뀐 파일 {props.changed}</span> : null}
+              </button>
+            )}
+          </Tooltip>
+        )}
       </div>
     </div>
   );

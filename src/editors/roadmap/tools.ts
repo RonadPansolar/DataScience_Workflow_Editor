@@ -59,7 +59,7 @@ export const TOOLS: readonly ToolDef[] = [
     label: '엣지 잇기',
     keys: 'E',
     icon: Spline,
-    description: '출발 노드와 도착 노드를 차례로 누르면 엣지를 잇습니다. 노드에 포커스를 두고 E를 누르면 그 노드가 출발이 되고, Tab·Shift+Tab으로 갈 수 있는 도착만 돌아 Enter로 정합니다. 종류가 여럿이거나 판단 갈래면 종류·라벨 창이 뜹니다(정책안 16.3).',
+    description: '출발 노드와 도착 노드를 차례로 누르면 엣지를 잇습니다. 노드에 포커스를 두고 E를 누르면 그 노드가 출발이 되고, Tab·Shift+Tab으로 갈 수 있는 도착만 돌아 Enter로 정합니다. 종류가 여럿이거나 판단 갈래면 종류·라벨 창이 뜹니다.',
     disabledReason: null,
     hint: '출발과 도착을 차례로 누르기 · E 다음 Tab으로 도착 고르고 Enter · Esc 취소',
   },
@@ -85,7 +85,7 @@ export const ACTION_TOOLS = {
     label: '격자 보기',
     keys: 'G',
     icon: Grid3x3,
-    description: '캔버스에 20px 격자를 보이거나 숨깁니다. 끌어 옮길 때는 격자를 보이지 않아도 20px에 맞춥니다(15.8).',
+    description: '캔버스에 20px 격자를 보이거나 숨깁니다. 끌어 옮길 때는 격자를 보이지 않아도 20px에 맞춥니다.',
   },
   minimap: {
     label: '미니맵',

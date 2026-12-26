@@ -1,5 +1,5 @@
 import { EDITOR_VERSION } from '../app/build-info.ts';
-import { formatBytes, formatDateTime, formatRelative, shortSha } from '../app/format.ts';
+import { formatDateTime, formatRelative, shortSha } from '../app/format.ts';
 import { href } from '../app/router.ts';
 import { useActiveSource, useAppState } from '../app/store.ts';
 import { useSaveStatus } from '../app/use-save-status.ts';
@@ -17,15 +17,12 @@ export function StatusBar() {
   return (
     <footer className="sticky bottom-0 z-40 border-t border-slate-200 bg-slate-50 text-xs dark:border-slate-700 dark:bg-slate-900">
       <div className="mx-auto flex min-h-8 max-w-6xl flex-wrap items-center gap-x-5 gap-y-1 px-4 py-1">
-        <a href={href('/archive')} className="hover:underline" data-testid="status-storage" title={save.detail}>
+        <a href={href('/archive')} className="status-link" data-testid="status-storage" title={save.detail}>
           <span aria-hidden="true">{save.icon} </span>
           저장: {save.label}
           {save.reminder.due && save.label !== '작업 보관 파일을 내보낼 때' ? <span> · ▲ 작업 보관 파일을 내보낼 때</span> : null}
-          {state.storage?.usage !== null && state.storage?.usage !== undefined ? (
-            <span className="hidden sm:inline"> · {formatBytes(state.storage.usage)} 사용</span>
-          ) : null}
         </a>
-        <a href={href('/source')} className="hover:underline" data-testid="status-base">
+        <a href={href('/source')} className="status-link" data-testid="status-base">
           기준:{' '}
           {active ? (
             <>
@@ -39,10 +36,13 @@ export function StatusBar() {
             '불러온 라이브러리 없음'
           )}
         </a>
-        <span data-testid="status-online">
-          <span aria-hidden="true">{state.online ? '● ' : '○ '}</span>
-          인터넷: {state.online ? '연결됨' : '끊김'}
-        </span>
+        {/* 끊겼을 때만 보입니다(고치기와 저장은 끊겨도 됩니다). */}
+        {state.online ? null : (
+          <span data-testid="status-offline">
+            <span aria-hidden="true">○ </span>
+            인터넷: 끊김
+          </span>
+        )}
         {state.task ? <span aria-hidden="true">… {state.task.label} 중</span> : null}
         <span className="ml-auto">
           편집기 <code>v{EDITOR_VERSION}</code>

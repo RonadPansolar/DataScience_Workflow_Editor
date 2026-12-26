@@ -19,7 +19,7 @@ test('한 번 연 뒤에는 인터넷을 끊어도 편집기가 열리고, 불�
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: '첫 화면' })).toBeVisible();
-  await expect(page.getByTestId('status-online')).toContainText('끊김');
+  await expect(page.getByTestId('status-offline')).toContainText('끊김');
   await expect(page.getByTestId('status-base')).toContainText(`main@${FIXTURE_COMMIT.slice(0, 7)}`);
 
   await page.goto('./#/source');
