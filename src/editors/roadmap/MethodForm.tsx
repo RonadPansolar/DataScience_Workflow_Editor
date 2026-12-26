@@ -10,6 +10,7 @@ import { publishGapsOf } from '../../core/roadmap/extension.ts';
 import type { RoadmapFile } from '../../core/roadmap/schema.ts';
 import { ancestry, descendants, EXAMPLE_PROFILES, fieldsForRole, METHOD_FIELDS, methodPlaceProblem, publishChecklist, siblingsOf, slotsAccepting, vocabLabel, type MethodField, type TaxonomyNode } from '../../core/roadmap/taxonomy.ts';
 import { Fold, useHint } from '../shared/Fold.tsx';
+import { usePendingEdits } from './pending-edits.ts';
 import { TextField } from './PropsEditor.tsx';
 
 // 오른쪽 패널의 방법 속성 폼(정책안 8.3, 15.11). 칸은 방법 스키마(@dsl/schema의 methodFields)의 속성마다 하나씩이고,
@@ -17,20 +18,11 @@ import { TextField } from './PropsEditor.tsx';
 
 export type StructureEdit = (label: string, patch: StructurePatch, group?: string) => void;
 
-/** 누른 값이 저장을 기다리지 않고 바로 보이게, 저장 중인 고침을 페이지의 값 위에 얹습니다. */
+const applyStructure = (page: TaxonomyNode['page'], patch: StructurePatch): TaxonomyNode['page'] => ({ ...page, data: { ...page.data, ...patch(page.data ?? {}) } });
+
 function useStructure(node: TaxonomyNode, save: TaxonomyFormProps['onEdit']): { values: Data; onEdit: StructureEdit } {
-  const [pending, setPending] = useState<readonly { readonly patch: StructurePatch; readonly done: boolean }[]>([]);
-  const [seen, setSeen] = useState(node.page);
-  if (seen !== node.page) {
-    setSeen(node.page);
-    setPending((now) => now.filter((item) => !item.done));
-  }
-  const values = pending.reduce<Data>((data, item) => ({ ...data, ...item.patch(data) }), node.page.data ?? {});
-  const onEdit: StructureEdit = (label, patch, group) => {
-    setPending((now) => [...now, { patch, done: false }]);
-    void save(label, patch, group).then((saved) => setPending((now) => (saved ? now.map((item) => (item.patch === patch ? { ...item, done: true } : item)) : now.filter((item) => item.patch !== patch))));
-  };
-  return { values, onEdit };
+  const { value, edit } = usePendingEdits(node.page, applyStructure, save);
+  return { values: value.data ?? {}, onEdit: edit };
 }
 
 const FIT_LABEL: Record<(typeof CONTEXT_FITS)[number], string> = { prefer: '권함', caution: '주의', avoid: '피함' };
