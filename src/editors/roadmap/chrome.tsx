@@ -1,4 +1,4 @@
-import { BookA, CircleAlert, CircleCheck, Download, Eye, GitCompare, Info, Keyboard, PanelBottom, PanelLeft, PanelRight, Pencil, Redo2, Table2, TextCursorInput, TriangleAlert, Undo2, Waypoints } from 'lucide-react';
+import { BookA, CircleAlert, CircleCheck, Download, Eye, GitCompare, Info, Keyboard, ListOrdered, PanelBottom, PanelLeft, PanelRight, Pencil, Redo2, Table2, TextCursorInput, TriangleAlert, Undo2, Waypoints } from 'lucide-react';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { href } from '../../app/router.ts';
 import type { Command } from '../shared/commands.ts';
@@ -193,11 +193,12 @@ const MODES: { id: ViewMode; command: string; label: string; keys: string; icon:
   },
 ];
 
-export type ScreenId = 'canvas' | 'coverage' | 'vocab';
+export type ScreenId = 'canvas' | 'coverage' | 'vocab' | 'recipe';
 export const SCREENS: readonly { readonly id: ScreenId; readonly command: string; readonly label: string; readonly icon: typeof Pencil; readonly description: string }[] = [
   { id: 'canvas', command: 'view.canvas', label: '캔버스', icon: Waypoints, description: '로드맵의 구조를 봅니다.' },
   { id: 'coverage', command: 'view.coverage', label: '커버리지', icon: Table2, description: '작업의 슬롯마다 고를 수 있는 방법이 몇 개인지 봅니다.' },
   { id: 'vocab', command: 'view.vocab', label: '어휘', icon: BookA, description: '방법과 슬롯이 함께 쓰는 낱말(통제 어휘)을 더하고 고칩니다.' },
+  { id: 'recipe', command: 'view.recipe', label: '레시피', icon: ListOrdered, description: '슬롯마다 방법을 골라 하나의 분석 절차로 묶습니다.' },
 ];
 
 const PROBLEM_LEVEL = {

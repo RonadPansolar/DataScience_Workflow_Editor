@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, type Locator, type Page } from '@playwright/test';
+import type { RoadmapSlot } from '@dsl/schema/extension';
 import { utf8 } from '../../src/core/bytes.ts';
 import { buildGitHubZip } from '../helpers/zip-builder.ts';
 import { BASE_CHANGELOG, BASE_TEXT, fixtureTexts } from '../helpers/roadmap-fixture.ts';
@@ -72,3 +73,11 @@ export async function createBundle(page: Page) {
   await expect(page.getByText('평가 판단 더하기').first()).toBeVisible();
 }
 
+
+/** 방법 셋을 받는 학습 알고리즘 슬롯과, 함께 쓰는 전처리 슬롯이 든 로드맵(레시피 시험) */
+export function slottedRoadmap(): [string, Uint8Array] {
+  const slots = JSON.parse(readFileSync(new URL('../../samples/extension/slots.json', import.meta.url), 'utf8')) as Record<string, RoadmapSlot[]>;
+  const roadmap = JSON.parse(BASE_TEXT) as { nodes: { id: string; slots?: RoadmapSlot[] }[] };
+  for (const node of roadmap.nodes) if (slots[node.id]) node.slots = slots[node.id]!;
+  return ['content/roadmap/crisp-dm.json', utf8(`${JSON.stringify(roadmap, null, 2)}\n`)];
+}

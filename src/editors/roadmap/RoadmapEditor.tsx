@@ -6,12 +6,13 @@ import { href, navigate } from '../../app/router.ts';
 import { appStore, useActiveSource, useAppState } from '../../app/store.ts';
 import { useSaveStatus } from '../../app/use-save-status.ts';
 import { editBlockReason, editRoadmap, latestRoadmap, reorderRoadmap, saveRoadmapText, useRoadmapWorkspace } from '../../app/roadmap-actions.ts';
-import { createFamily, createMethod, deleteNode, enqueue, isNewPage, nodeUse, relocateNode, reorderNode as reorderTaxonomy, restoreState, saveStructure, saveVocab, useTaxonomy, type TaxonomyResult } from '../../app/taxonomy-actions.ts';
+import { createFamily, createMethod, deleteNode, enqueue, isNewPage, nodeUse, relocateNode, reorderNode as reorderTaxonomy, restoreState, saveRecipe, saveStructure, saveVocab, useTaxonomy, type RecipeEntry, type TaxonomyResult } from '../../app/taxonomy-actions.ts';
 import { draftsLoading, readSourceBytes, useWorkspace } from '../../app/workspace.ts';
 import { decodeUtf8 } from '../../core/bytes.ts';
 import type { RoadmapSlot, VocabGroup } from '@dsl/schema/extension';
 import type { RoadmapProblem } from '../../core/roadmap/checks.ts';
 import { addSlot, coverageRows, recipesUsingSlot, removeSlot } from '../../core/roadmap/slots.ts';
+import { adoptRecipe, copyRecipe, methodInfos, newRecipe, parseRecipe, recipePath, recipeTasks, type RecipeSave } from '../../core/roadmap/recipes.ts';
 import { groupOfTerm, termUses } from '../../core/roadmap/vocab-edit.ts';
 import { decideVersion, roadmapChanges } from '../../core/roadmap/changes.ts';
 import { addDecision, addDeliverable, addEdge, clearLayout, moveNode, removeEdge, removeNode, resizePhase, reverseEdge, setEdgeShape, snap, tasksOf, updateEdge, updateNode } from '../../core/roadmap/edit.ts';
@@ -37,6 +38,8 @@ import { PropsEditor } from './PropsEditor.tsx';
 import { MoveNodeDialog, NewNodeDialog, RenameNodeDialog } from './TaxonomyDialogs.tsx';
 import { NewSlotDialog, SlotPanel } from './SlotPanel.tsx';
 import { TaxonomyPanel } from './TaxonomyPanel.tsx';
+import { RecipePanel } from './RecipePanel.tsx';
+import { problemsOf, RecipeComposer, RecipeDialog, RecipeList, type NewRecipe, type RecipeDialogKind } from './RecipeView.tsx';
 import { VocabView } from './VocabView.tsx';
 import { useEditLock } from '../../app/edit-lock.ts';
 import { draftKey } from '../../core/edit/types.ts';
@@ -150,7 +153,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   const problems = useMemo(
     (): readonly RoadmapProblem[] =>
       roadmap
-        ? roadmap.issues.map((issue): RoadmapProblem => ({ level: issue.level, message: formatIssue(issue), target: issue.target, rule: issue.rule, ...(issue.slot ? { slot: issue.slot } : {}), ...(issue.term ? { term: issue.term } : {}) }))
+        ? roadmap.issues.map((issue): RoadmapProblem => ({ level: issue.level, message: formatIssue(issue), target: issue.target, rule: issue.rule, ...(issue.slot ? { slot: issue.slot } : {}), ...(issue.term ? { term: issue.term } : {}), ...(issue.recipe ? { recipe: issue.recipe } : {}) }))
         : data.status === 'ready'
           ? (data.data.roadmap?.problems ?? [])
           : [],
@@ -232,6 +235,10 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   const [slotDialog, setSlotDialog] = useState<null | { readonly kind: 'new'; readonly task: string } | { readonly kind: 'delete'; readonly task: string; readonly slot: RoadmapSlot }>(null);
   const [vocabGroup, setVocabGroup] = useState<VocabGroup>('var_types');
   const [markedTerm, setMarkedTerm] = useState<string | null>(null);
+  // 레시피(10절): 연 것의 파일 경로. null이면 목록
+  const [recipeFile, setRecipeFile] = useState<string | null>(null);
+  const [recipeDialog, setRecipeDialog] = useState<RecipeDialogKind | null>(null);
+  const [recipeDelete, setRecipeDelete] = useState<RecipeEntry | null>(null);
 
   const toolDef = TOOLS.find((candidate) => candidate.id === tool) ?? DEFAULT_TOOL;
   // 캔버스의 배지와 분류 체계 나무에는 알림(M-10 "실행 불가" 등)을 뺀 문제만 셉니다.
@@ -341,10 +348,20 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     showPanels({ right: true });
     centerOn(task);
   };
+  /** 레시피를 열거나(경로) 목록으로 돌아갑니다(null). 연 동안만 오른쪽에 요약이 보입니다. */
+  const openRecipe = (path: string | null) => {
+    setWantedScreen('recipe');
+    setRecipeFile(path);
+    setSelection(new Set());
+    setTaxonomyId(null);
+    setRightTab('recipe');
+    showPanels({ ...(screen === 'recipe' ? {} : { left: false }), right: path !== null }, 'recipe');
+  };
   /** 문제 목록의 "보기": 문제가 난 화면의 그 자리를 엽니다(12.7). */
   const openProblem = (problem: RoadmapProblem) => {
     const group = problem.term ? groupOfTerm(problem.term) : null;
-    if (group) {
+    if (problem.recipe) openRecipe(problem.recipe);
+    else if (group) {
       setScreen('vocab');
       setVocabGroup(group);
       setMarkedTerm(problem.term!);
@@ -578,6 +595,28 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     setSlotDialog({ kind: 'delete', task, slot });
   };
   const uses = useMemo(() => (taxonomy && screen === 'vocab' ? termUses(taxonomy.taxonomy, file, taxonomy.recipes) : null), [taxonomy, file, screen]);
+  // ---------- 레시피(10절, 15.11) ----------
+  const recipeTaskList = useMemo(() => (file && view ? recipeTasks(file, view) : []), [file, view]);
+  const recipeMethods = useMemo(() => (taxonomy ? methodInfos(taxonomy.taxonomy) : new Map()), [taxonomy]);
+  const recipeEntry = screen === 'recipe' && recipeFile ? (taxonomy?.recipes.find((entry) => entry.path === recipeFile) ?? null) : null;
+  const recipeRead = useMemo(() => (recipeEntry ? parseRecipe(recipeEntry.data) : null), [recipeEntry]);
+  const openedRecipe = recipeRead && 'recipe' in recipeRead ? recipeRead.recipe : null;
+  const saveOpenRecipe: RecipeSave = (label, change, group) => runTaxonomy(`${openedRecipe?.title ?? '레시피'}: ${label}`, () => saveRecipe(workspace!, recipeFile!, (now) => now && change(now), label), group);
+  const askRecipe = (kind: RecipeDialogKind) => (taxonomyReason ? onDisabled('레시피 만들기', taxonomyReason) : setRecipeDialog(kind));
+  const createRecipe = (input: NewRecipe) => {
+    setRecipeDialog(null);
+    if (!file || !workspace || !taxonomy) return;
+    const { id, title } = input;
+    const recipe =
+      input.from === 'profile'
+        ? newRecipe({ id, title, roadmap: file, profile: input.profile, tasks: recipeTaskList })
+        : input.from === 'copy'
+          ? copyRecipe(input.recipe, id, title)
+          : adoptRecipe(input.recipe, { id, title, roadmap: file, renamed: taxonomy.renamed });
+    const path = recipePath(id);
+    void runTaxonomy(`레시피 만들기: ${title}`, () => saveRecipe(workspace, path, () => recipe, '레시피 만들기')).then((ok) => ok && openRecipe(path));
+  };
+  const askDeleteRecipe = (entry: RecipeEntry) => (taxonomyReason ? onDisabled('레시피 지우기', taxonomyReason) : setRecipeDelete(entry));
   const taxonomyPanel = (
     <TaxonomyPanel
       data={taxonomy}
@@ -978,6 +1017,16 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       run: () => setScreen('coverage'),
     },
     {
+      id: 'view.recipe',
+      group: '화면',
+      label: '레시피 화면',
+      description: '슬롯마다 방법을 골라 하나의 분석 절차로 묶습니다.',
+      checked: screen === 'recipe',
+      radio: true,
+      disabledReason: taxonomy ? taxonomy.blocked : noRoadmap,
+      run: () => openRecipe(null),
+    },
+    {
       id: 'view.vocab',
       group: '화면',
       label: '어휘 화면',
@@ -1196,6 +1245,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     { id: 'help.rules', group: '도움말', label: '검사 규칙 설명', description: '규칙 번호(N·E·G·H·S·M·K·Q)마다 뜻과 고치는 법.', run: () => setHelp({ topic: 'rules', anchor: null }) },
     { id: 'help.methods', group: '도움말', label: '방법과 분류 체계 도움말', description: '방법군·방법 만들기, 속성 폼, 공개 기준, 데이터베이스 편집기와 나눠 고치기.', run: () => setHelp({ topic: 'methods', anchor: null }) },
     { id: 'help.slots', group: '도움말', label: '슬롯, 커버리지, 어휘 도움말', description: '작업에 슬롯 두기, 방법이 모자란 곳 보기, 통제 어휘 고치기.', run: () => setHelp({ topic: 'slots', anchor: null }) },
+    { id: 'help.recipes', group: '도움말', label: '레시피 도움말', description: '방법을 골라 레시피 만들기, 견줄 조합, 시퀀스 파일 가져오기.', run: () => setHelp({ topic: 'recipes', anchor: null }) },
     { id: 'help.shortcuts', group: '도움말', label: '단축키 안내', keys: 'Mod+Shift+/', run: () => setShortcutsOpen(true) },
     { id: 'help.shortcutsCanvas', group: '도움말', label: '단축키 안내(캔버스)', keys: '?', keyScope: 'canvas', run: () => setShortcutsOpen(true) },
     { id: 'help.palette', group: '도움말', label: '명령 팔레트', keys: 'Mod+P', run: () => setPaletteOpen(true) },
@@ -1227,6 +1277,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         cmd('view.canvas'),
         cmd('view.coverage'),
         cmd('view.vocab'),
+        cmd('view.recipe'),
         SEPARATOR,
         cmd('view.zoomIn'),
         cmd('view.zoomOut'),
@@ -1281,7 +1332,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         cmd('focus.topbar'),
       ],
     },
-    { id: 'help', label: '도움말', entries: [cmd('help.panel'), cmd('help.editing'), cmd('help.methods'), cmd('help.slots'), cmd('help.rules'), cmd('help.shortcuts'), cmd('help.palette'), SEPARATOR, cmd('help.about')] },
+    { id: 'help', label: '도움말', entries: [cmd('help.panel'), cmd('help.editing'), cmd('help.methods'), cmd('help.slots'), cmd('help.recipes'), cmd('help.rules'), cmd('help.shortcuts'), cmd('help.palette'), SEPARATOR, cmd('help.about')] },
   ];
 
   // 단축키: 명령 목록에서 찾습니다. 한 글자 키는 캔버스·도구 상자에 포커스가 있을 때만 동작합니다(WCAG 2.1.4).
@@ -1429,6 +1480,39 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
                     addSlotTo(task);
                   }}
                 />
+              ) : screen === 'recipe' && file && taxonomy.vocab ? (
+                recipeEntry && openedRecipe ? (
+                  <RecipeComposer
+                    key={recipeEntry.path}
+                    recipe={openedRecipe}
+                    file={file}
+                    tasks={recipeTaskList}
+                    methods={recipeMethods}
+                    data={taxonomy}
+                    problems={problemsOf(problems, recipeEntry.path)}
+                    guides={workspace ? workspace.overlay.kb.pages.filter((page) => page.type === 'guide').map((page) => ({ id: page.id, title: page.title })) : []}
+                    titleOf={titleOf}
+                    familyTitle={(id) => taxonomy.taxonomy.byId.get(id)?.title ?? id}
+                    editReason={taxonomyReason}
+                    onSave={saveOpenRecipe}
+                    onBack={() => openRecipe(null)}
+                    onCreate={askRecipe}
+                    onDelete={() => askDeleteRecipe(recipeEntry)}
+                    onDisabled={onDisabled}
+                  />
+                ) : (
+                  <RecipeList
+                    recipes={taxonomy.recipes}
+                    unreadable={recipeEntry && recipeRead && 'problem' in recipeRead ? recipeRead.problem : null}
+                    problems={problems}
+                    vocab={taxonomy.vocab}
+                    slotCount={recipeTaskList.reduce((sum, task) => sum + task.slots.length, 0)}
+                    editReason={taxonomyReason}
+                    onOpen={openRecipe}
+                    onCreate={askRecipe}
+                    onDelete={askDeleteRecipe}
+                  />
+                )
               ) : screen === 'vocab' && taxonomy.vocab && uses ? (
                 <VocabView
                   vocab={taxonomy.vocab}
@@ -1446,6 +1530,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
                   onOpenUse={(item) => {
                     const [task = '', slot = ''] = item.id.split('.');
                     if (item.kind === 'slot') openSlot(task, slot);
+                    else if (item.kind === 'recipe') openRecipe(taxonomy.recipes.find((entry) => (entry.data as { id?: unknown } | null)?.id === item.id || entry.path === recipePath(item.id))?.path ?? null);
                     else pick(item.id);
                   }}
                 />
@@ -1512,7 +1597,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
           )}
           {shown.bottom ? (
             <section aria-label="아래 패널" className="ps-panel ps-panel-bottom" data-region="bottom">
-              <BottomPanel nameOf={(id) => view?.nodes.find((node) => node.id === id)?.title ?? taxonomy?.taxonomy.byId.get(id)?.title ?? null} problems={problems} loaded={Boolean(view)} onClose={() => togglePanel('bottom')} onPick={openProblem} onCoverage={extended ? () => setScreen('coverage') : undefined} onRuleHelp={(rule) => setHelp({ topic: 'rules', anchor: `help-rules-${rule.toLowerCase()}` })} />
+              <BottomPanel nameOf={(id) => view?.nodes.find((node) => node.id === id)?.title ?? taxonomy?.taxonomy.byId.get(id)?.title ?? taxonomy?.recipes.find((entry) => entry.path === id)?.name ?? null} problems={problems} loaded={Boolean(view)} onClose={() => togglePanel('bottom')} onPick={openProblem} onCoverage={extended ? () => setScreen('coverage') : undefined} onRuleHelp={(rule) => setHelp({ topic: 'rules', anchor: `help-rules-${rule.toLowerCase()}` })} />
             </section>
           ) : null}
         </main>
@@ -1553,6 +1638,11 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
                     onDelete={(slot) => deleteSlot(singleNode.id, slot)}
                     onDisabled={onDisabled}
                   />
+                ) : null
+              }
+              recipePanel={
+                recipeEntry && openedRecipe && taxonomy?.vocab ? (
+                  <RecipePanel key={recipeEntry.path} recipe={openedRecipe} tasks={recipeTaskList} methods={recipeMethods} data={taxonomy} problems={problemsOf(problems, recipeEntry.path)} editReason={taxonomyReason} onSave={saveOpenRecipe} />
                 ) : null
               }
               extraTabs={workerPanel ? [{ id: 'worker', label: '작업자 제안', content: workerPanel }] : []}
@@ -1697,6 +1787,18 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
             const { task, slot } = slotDialog;
             setSlotDialog(null);
             void runEdit(`슬롯 지우기: ${slot.title}`, (current) => removeSlot(current, task, slot.id));
+          }}
+        />
+      ) : null}
+      {recipeDialog && taxonomy ? <RecipeDialog kind={recipeDialog} taken={taxonomy.recipes.map((entry) => entry.path.slice(entry.path.lastIndexOf('/') + 1, -'.json'.length))} onConfirm={createRecipe} onCancel={() => setRecipeDialog(null)} /> : null}
+      {recipeDelete ? (
+        <DeleteDialog
+          items={[`레시피 "${recipeDelete.name}"을(를) 지웁니다.`, '방법과 슬롯은 그대로 남습니다. 되돌리기(Ctrl/⌘+Z)로 되살릴 수 있습니다.']}
+          onCancel={() => setRecipeDelete(null)}
+          onConfirm={() => {
+            const entry = recipeDelete;
+            setRecipeDelete(null);
+            void runTaxonomy(`레시피 지우기: ${entry.name}`, () => saveRecipe(workspace!, entry.path, () => null, '레시피 지우기')).then((ok) => ok && openRecipe(null));
           }}
         />
       ) : null}

@@ -3,7 +3,7 @@ import type { KbIndex } from '../kb/kb-index.ts';
 import type { Draft } from '../edit/types.ts';
 import { changelogLine, decideVersion, roadmapCommitMessage, type RoadmapChange } from './changes.ts';
 import { acceptsExtension, extensionChangeLine, isExtensionPath, recipeForVersion, type ExtensionInput } from './extension.ts';
-import { appendChangelogRow, appendExtensionRow, CHANGELOG_PATH, changelogEntry } from './files.ts';
+import { appendChangelogRow, appendExtensionRow, CHANGELOG_PATH, changelogEntry, extensionEntry } from './files.ts';
 import { checkRoadmapRules, formatIssue, type OpenRoadmapPullRequest, type RoadmapIssue } from './rules.ts';
 import { PHASE_INFO, ROADMAP_PATH, roadmapSchema, type RoadmapFile } from './schema.ts';
 import { writeRoadmap } from './write.ts';
@@ -57,6 +57,8 @@ export interface RoadmapPrepared {
   readonly extensionChangelog: string | null;
   /** 자동으로 만든 한 줄 초안(관리자가 고치기 전) */
   readonly suggestedChangelog: string;
+  /** "어휘·레시피 변경" 줄의 자동 초안 */
+  readonly suggestedExtensionChangelog: string;
   readonly commit: string;
   /** 순서를 바꾼 단계(작업 단계 페이지의 order만 바뀜) */
   readonly reordered: readonly string[];
@@ -155,7 +157,7 @@ export function prepareRoadmapExport(input: RoadmapPrepareInput): RoadmapPrepare
     const checked = checkRoadmapRules({ raw: current.raw, base: baseFile, kb: input.kb, ...(input.extension ? { extension: input.extension } : {}) });
     const issues = checked.issues.length > 0 ? checked.issues : [{ rule: 'N-1', level: 'error' as const, target: null, message: 'crisp-dm.json을 JSON으로 읽지 못했습니다', fix: '그 필드로 이동' }];
     const commit = roadmapCommitMessage({ version: null, changes: [], reordered, summary: input.summary, roadmapEditor: ROADMAP_EDITOR_VERSION, converter: input.converter });
-    return { drafts: input.drafts, issues, items: issues.map(issueItem), changes: [], from: baseFile?.version ?? 1, to: baseFile?.version ?? 1, changelog: null, extensionChangelog: null, suggestedChangelog: '', commit, reordered, changeReport: '', pullRequestLines: [] };
+    return { drafts: input.drafts, issues, items: issues.map(issueItem), changes: [], from: baseFile?.version ?? 1, to: baseFile?.version ?? 1, changelog: null, extensionChangelog: null, suggestedChangelog: '', suggestedExtensionChangelog: '', commit, reordered, changeReport: '', pullRequestLines: [] };
   }
   const editing = checkRoadmapRules({ raw: current.raw, base: baseFile, kb: input.kb, ...(input.extension ? { extension: input.extension } : {}) });
   const changes = editing.changes;
@@ -194,7 +196,8 @@ export function prepareRoadmapExport(input: RoadmapPrepareInput): RoadmapPrepare
   }
   // CHANGELOG(11.2): 판 표의 줄과 "어휘·레시피 변경" 표의 줄. 판만 맞춘 레시피는 적지 않습니다.
   const extensionLine = input.extension && acceptsExtension(input.extension.base, input.extension.baseKb) ? extensionChangeLine(input.extension.base, input.extension.head) : '';
-  const extensionChangelog = extensionLine ? extensionLine.slice(0, 400) : null;
+  const written = extensionLine && changelogDraft && input.baseChangelog !== null ? extensionEntry(changelogDraft.source, input.baseChangelog) : null;
+  const extensionChangelog = extensionLine ? (written || extensionLine).slice(0, 400) : null;
   if (input.baseChangelog !== null) {
     if (to !== from) {
       changelog = ((changelogDraft ? changelogEntry(changelogDraft.source, to) : null) || suggested || '로드맵 변경').slice(0, 400);
@@ -233,6 +236,7 @@ export function prepareRoadmapExport(input: RoadmapPrepareInput): RoadmapPrepare
     changelog,
     extensionChangelog,
     suggestedChangelog: suggested,
+    suggestedExtensionChangelog: extensionLine,
     commit,
     reordered,
     changeReport: changeReport({ from, to, changelog, extensionChangelog, changes, issues: checked.issues, reordered }),

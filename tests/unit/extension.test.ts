@@ -11,7 +11,7 @@ import { propertyFields } from '../../src/core/kb/page-schema.ts';
 import { summarizeKb } from '../../src/core/kb/summary.ts';
 import { changelogLine, roadmapChanges } from '../../src/core/roadmap/changes.ts';
 import { acceptsExtension, checkExtensionRules, extensionChangeLine, methodBody, overlayExtensionFiles, writeRecipe, writeVocab, type ExtensionFiles } from '../../src/core/roadmap/extension.ts';
-import { appendExtensionRow } from '../../src/core/roadmap/files.ts';
+import { appendExtensionRow, extensionEntry } from '../../src/core/roadmap/files.ts';
 import { prepareRoadmapExport } from '../../src/core/roadmap/prepare.ts';
 import { checkMethodPages, checkRoadmapRules } from '../../src/core/roadmap/rules.ts';
 import { roadmapSchema, type RoadmapFile } from '../../src/core/roadmap/schema.ts';
@@ -155,6 +155,9 @@ describe('내보내기 준비: 레시피의 판과 CHANGELOG 두 번째 표(10.1
     expect(log.startsWith(BASE_CHANGELOG.trimEnd())).toBe(true);
     expect(log.endsWith('## 어휘·레시피 변경\n\n| 날짜 | 바뀐 점 |\n| --- | --- |\n| 2026-12-26 | 비즈니스 맥락 long-horizon 추가 |\n')).toBe(true);
     expect(appendExtensionRow(log, '2026-12-27', '레시피 a 추가').trimEnd().split('\n').slice(-2)).toEqual(['| 2026-12-26 | 비즈니스 맥락 long-horizon 추가 |', '| 2026-12-27 | 레시피 a 추가 |']);
+    // 초안이 main보다 더 적은 줄만 이 묶음의 글로 읽습니다(21-5).
+    expect(extensionEntry(log, log)).toBeNull();
+    expect(extensionEntry(appendExtensionRow(log, '2026-12-27', '값 a|b 추가'), log)).toBe('값 a|b 추가');
     expect(prepared.commit).toContain('update vocab.json');
   });
   it('폐기는 따로 적습니다', () => {

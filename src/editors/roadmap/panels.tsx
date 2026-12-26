@@ -197,6 +197,8 @@ interface RightPanelProps {
   readonly taxonomyForm?: ReactNode;
   /** 작업 노드의 슬롯(15.11) */
   readonly slotPanel?: ReactNode;
+  /** 연 레시피의 요약(14.5). 있으면 첫 탭이고, 속성 탭은 고른 것이 있을 때만 보입니다 */
+  readonly recipePanel?: ReactNode;
   /** 더 보일 탭(작업자 제안 등) */
   readonly extraTabs?: readonly { readonly id: string; readonly label: string; readonly content: ReactNode }[];
   readonly onClose: () => void;
@@ -410,17 +412,23 @@ export function RightPanel(props: RightPanelProps) {
     </div>
   );
 
+  const picked = Boolean(props.taxonomyForm) || ids.length > 0;
   const tabs = [
-    {
-      id: 'props',
-      label: '속성',
-      content: props.taxonomyForm ?? (
-        <>
-          {readOnlyNote}
-          {properties}
-        </>
-      ),
-    },
+    ...(props.recipePanel ? [{ id: 'recipe', label: '레시피', content: props.recipePanel }] : []),
+    ...(props.recipePanel && !picked
+      ? []
+      : [
+          {
+            id: 'props',
+            label: '속성',
+            content: props.taxonomyForm ?? (
+              <>
+                {readOnlyNote}
+                {properties}
+              </>
+            ),
+          },
+        ]),
     ...(node?.type === 'task'
       ? [{ id: 'slots', label: '슬롯', content: props.slotPanel ?? <Empty>로드맵을 읽는 중입니다.</Empty> }]
       : []),
@@ -430,7 +438,7 @@ export function RightPanel(props: RightPanelProps) {
   return (
     <PanelTabs
       label="오른쪽 패널"
-      active={tabs.some((tab) => tab.id === props.tab) ? props.tab : 'props'}
+      active={tabs.some((tab) => tab.id === props.tab) ? props.tab : tabs[0]!.id}
       onChange={props.onTab}
       className="ps-panel-body"
       tabListClassName="ps-tabs"
@@ -510,15 +518,16 @@ export function BottomPanel({ problems, loaded, onPick, onCoverage, onRuleHelp, 
                   {group.items.map(({ problem, text }, index) => {
                     const [whole = text, fix] = text.split(' — ');
                     // 문장 앞의 id는 이름으로 바꿔 보이고, id는 올리면 보입니다.
-                    const name = problem.target && whole.startsWith(`${problem.target} `) ? nameOf(problem.target) : null;
-                    const body = name ? whole.slice(problem.target!.length + 1) : whole;
+                    const place = problem.target ?? problem.recipe ?? null;
+                    const name = place && whole.startsWith(`${place} `) ? nameOf(place) : null;
+                    const body = name ? whole.slice(place!.length + 1) : whole;
                     const content = (
                       <>
                         <span className="sr-only">{group.rule ? `[${group.rule}] ` : ''}</span>
                         {name ? (
-                          <strong title={problem.target ?? undefined}>
+                          <strong title={place ?? undefined}>
                             {name}
-                            <span className="sr-only"> ({problem.target})</span>:{' '}
+                            <span className="sr-only"> ({place})</span>:{' '}
                           </strong>
                         ) : null}
                         {body}
@@ -527,7 +536,7 @@ export function BottomPanel({ problems, loaded, onPick, onCoverage, onRuleHelp, 
                     );
                     return (
                       <li key={index} className="ps-problem">
-                        {problem.target || problem.term ? (
+                        {problem.target || problem.term || problem.recipe ? (
                           <button type="button" className="ps-problem-go" title="그 자리로 가기" onClick={() => onPick(problem)}>
                             <span>{content}</span>
                             <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
