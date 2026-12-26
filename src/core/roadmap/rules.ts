@@ -28,6 +28,8 @@ export interface RoadmapIssue {
   readonly slot?: string;
   /** 문제가 난 어휘 값 `{묶음}.{값}` */
   readonly term?: string;
+  /** 문제가 난 레시피의 파일 */
+  readonly recipe?: string;
 }
 
 /** 12.4 표의 빠른 고침 이름 */
@@ -241,7 +243,7 @@ export function checkRoadmapRules(input: RoadmapCheckInput): RoadmapCheckResult 
   if (accepts && input.extension) {
     const extension = checkExtensionRules({ ...input.extension, roadmap: file, baseRoadmap: base, kb: input.kb });
     catalog = extension.catalog;
-    for (const issue of extension.issues) add(issue.rule, issue.level, issue.target, issue.message, issue.file, { ...(issue.slot ? { slot: issue.slot } : {}), ...(issue.term ? { term: issue.term } : {}) });
+    for (const issue of extension.issues) add(issue.rule, issue.level, issue.target, issue.message, issue.file, { ...(issue.slot ? { slot: issue.slot } : {}), ...(issue.term ? { term: issue.term } : {}), ...(issue.recipe ? { recipe: issue.recipe } : {}) });
   }
 
   // N-2: 노드와 엣지를 합쳐 id가 겹침(저장소 검사는 따로 봄)

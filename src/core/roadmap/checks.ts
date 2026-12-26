@@ -17,6 +17,8 @@ export interface RoadmapProblem {
   readonly slot?: string;
   /** 문제가 난 어휘 값 `{묶음}.{값}` */
   readonly term?: string;
+  /** 문제가 난 레시피의 파일 */
+  readonly recipe?: string;
 }
 
 export function checkRoadmap(roadmap: RoadmapFile, hasPage: (id: string) => boolean): RoadmapProblem[] {

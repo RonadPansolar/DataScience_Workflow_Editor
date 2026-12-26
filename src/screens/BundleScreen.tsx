@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { EDITOR_VERSION } from '../app/build-info.ts';
-import { deleteUnusedImage, exportEditBundle, findPullRequest, importCheckReport, mergedAfterExport, rebaseWithMerge, saveChangelogLine, useBundlePlan, usePullRequestStatus, type EditPlan } from '../app/edit-actions.ts';
+import { deleteUnusedImage, exportEditBundle, findPullRequest, importCheckReport, mergedAfterExport, rebaseWithMerge, saveChangelogLines, useBundlePlan, usePullRequestStatus, type EditPlan } from '../app/edit-actions.ts';
 import { ProgressPanel } from '../components/ProgressPanel.tsx';
 import { formatDateTime, shortSha } from '../app/format.ts';
 import { href } from '../app/router.ts';
@@ -87,7 +87,7 @@ function rowState(page: BundlePlan['pages'][number]): string {
   return page.action === 'add' ? '새 페이지' : '수정';
 }
 
-function PageTable({ bundle, plan, editable }: { bundle: EditBundle; plan: BundlePlan; editable: boolean }) {
+function PageTable({ bundle, plan, editable }: { bundle: EditBundle; plan: EditPlan; editable: boolean }) {
   const [discard, setDiscard] = useState<BundlePlan['pages'][number] | null>(null);
   if (plan.pages.length === 0) {
     return (
@@ -117,6 +117,8 @@ function PageTable({ bundle, plan, editable }: { bundle: EditBundle; plan: Bundl
             {plan.pages.map((page) => {
               const count = { error: 0, warning: 0, notice: 0 };
               for (const item of page.diagnostics) count[item.level]++;
+              // 로드맵·레시피·어휘·방법의 규칙도 그 파일의 줄에 셉니다. 알림은 검사 결과에서만 보입니다.
+              for (const issue of plan.roadmap?.issues ?? []) if (issue.file === page.path && issue.level !== 'notice') count[issue.level]++;
               const openable = page.kind === 'page' && /\.mdx?$/.test(page.path);
               return (
                 <tr key={page.path}>
@@ -320,11 +322,39 @@ function ExportCard({ bundle, state, plan }: { bundle: EditBundle; state: AppSta
   );
 }
 
+/** CHANGELOG에 적힐 한 줄(11.2). 자동 초안을 다듬어 저장합니다. */
+function ChangelogLine({ label, testId, value, suggested, editable, onSave }: { label: string; testId: string; value: string; suggested: string; editable: boolean; onSave: (line: string) => Promise<boolean> }) {
+  const [line, setLine] = useState<string | null>(null);
+  const shown = line ?? value;
+  return (
+    <form
+      className="mt-2 flex flex-wrap items-end gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void onSave(shown).then((ok) => {
+          if (!ok) return;
+          setLine(null);
+          appStore.toast('success', `${label}을 이 묶음에 저장했습니다.`);
+        });
+      }}
+    >
+      <label className="flex min-w-72 flex-1 flex-col gap-1">
+        <span>{label}</span>
+        <input className="input" value={shown} maxLength={400} disabled={!editable} onChange={(event) => setLine(event.target.value)} data-testid={testId} />
+      </label>
+      <button type="submit" className="btn btn-secondary" disabled={!editable || line === null}>
+        한 줄 저장
+      </button>
+      <button type="button" className="btn btn-secondary" disabled={!editable} onClick={() => setLine(suggested)}>
+        초안 다시 만들기
+      </button>
+    </form>
+  );
+}
+
 /** 로드맵 묶음의 내보내기 화면(로드맵 편집기 정책안 21.1): 판 변경, CHANGELOG 한 줄, 바뀐 노드·엣지, 경고·알림, 화면이 바뀌는 작업 단계 페이지 */
 function RoadmapExportSection({ bundle, plan, editable }: { bundle: EditBundle; plan: EditPlan; editable: boolean }) {
   const roadmap = plan.roadmap!;
-  const [line, setLine] = useState<string | null>(null);
-  const shown = line ?? roadmap.changelog ?? roadmap.suggestedChangelog;
   const bumped = roadmap.to !== roadmap.from;
   const pages = roadmap.issues.filter((issue) => issue.rule === 'H-7' && issue.target).map((issue) => issue.target!);
   return (
@@ -344,31 +374,24 @@ function RoadmapExportSection({ bundle, plan, editable }: { bundle: EditBundle; 
         )}
       </p>
       {bumped ? (
-        <form
-          className="mt-2 flex flex-wrap items-end gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void saveChangelogLine(bundle, roadmap.to, shown).then((ok) => {
-              if (ok) {
-                setLine(null);
-                appStore.toast('success', 'CHANGELOG 한 줄을 이 묶음에 저장했습니다.');
-              }
-            });
-          }}
-        >
-          <label className="flex min-w-72 flex-1 flex-col gap-1">
-            <span>
-              CHANGELOG 한 줄 <code className="text-xs">content/roadmap/CHANGELOG.md</code>
-            </span>
-            <input className="input" value={shown} maxLength={400} disabled={!editable} onChange={(event) => setLine(event.target.value)} data-testid="changelog-line" />
-          </label>
-          <button type="submit" className="btn btn-secondary" disabled={!editable || line === null}>
-            한 줄 저장
-          </button>
-          <button type="button" className="btn btn-secondary" disabled={!editable} onClick={() => setLine(roadmap.suggestedChangelog)}>
-            초안 다시 만들기
-          </button>
-        </form>
+        <ChangelogLine
+          label="CHANGELOG 한 줄"
+          testId="changelog-line"
+          value={roadmap.changelog ?? roadmap.suggestedChangelog}
+          suggested={roadmap.suggestedChangelog}
+          editable={editable}
+          onSave={(line) => saveChangelogLines(bundle, roadmap.to, { roadmap: line, extension: roadmap.extensionChangelog })}
+        />
+      ) : null}
+      {roadmap.extensionChangelog ? (
+        <ChangelogLine
+          label="CHANGELOG의 어휘·레시피 한 줄"
+          testId="changelog-extension-line"
+          value={roadmap.extensionChangelog}
+          suggested={roadmap.suggestedExtensionChangelog}
+          editable={editable}
+          onSave={(line) => saveChangelogLines(bundle, roadmap.to, { roadmap: bumped ? roadmap.changelog : null, extension: line })}
+        />
       ) : null}
       {roadmap.changes.length > 0 ? (
         <details className="mt-2">

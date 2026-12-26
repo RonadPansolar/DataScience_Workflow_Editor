@@ -14,7 +14,7 @@ import { draftKind, type EditBundle } from '../core/edit/types.ts';
 import { describeError, EditorError } from '../core/errors.ts';
 import { fetchOpenPullRequestsTouching, fetchPullRequestForBranch, type PullRequestInfo } from '../core/source/github.ts';
 import { ROADMAP_ROOT } from '../core/bundle/manifest.ts';
-import { appendChangelogRow, CHANGELOG_PATH } from '../core/roadmap/files.ts';
+import { appendChangelogRow, appendExtensionRow, CHANGELOG_PATH } from '../core/roadmap/files.ts';
 import { isMethodPath } from '../core/roadmap/extension.ts';
 import { issueItem, prepareRoadmapExport, ROADMAP_EDITOR_VERSION, touchesRoadmap, type RoadmapPrepared } from '../core/roadmap/prepare.ts';
 import { checkMethodPages, formatIssue, type OpenRoadmapPullRequest } from '../core/roadmap/rules.ts';
@@ -258,15 +258,19 @@ export async function exportEditBundle(bundleId: string, applicable: boolean): P
 }
 
 /**
- * CHANGELOG 한 줄(로드맵 편집기 정책안 11.2)을 고칩니다. main의 CHANGELOG.md 판 표에 그 줄을 더한 글을 이 묶음의 초안으로 두고,
+ * CHANGELOG 한 줄(로드맵 편집기 정책안 11.2)을 고칩니다. main의 CHANGELOG.md에 판 표의 줄(rows.roadmap)과 "어휘·레시피 변경" 줄(rows.extension)을
+ * 더한 글을 이 묶음의 초안으로 두고,
  * 내보낼 때 그 줄을 씁니다(판이 바뀌면 같은 글을 새 판 번호로 다시 씀).
  */
-export async function saveChangelogLine(bundle: EditBundle, version: number, line: string): Promise<boolean> {
+export async function saveChangelogLines(bundle: EditBundle, version: number, rows: { readonly roadmap: string | null; readonly extension: string | null }): Promise<boolean> {
   const source = bundleSource(bundle);
   if (!source) return false;
   const files = await getSourceFiles(source);
   const bytes = files.read(CHANGELOG_PATH) ?? (await readSourceBytes(source, CHANGELOG_PATH));
-  const text = bytes ? appendChangelogRow(decodeUtf8(bytes, false), version, localDate(new Date()), line.trim() || '로드맵 변경') : null;
+  const today = localDate(new Date());
+  let text: string | null = bytes ? decodeUtf8(bytes, false) : null;
+  if (text !== null && rows.roadmap !== null) text = appendChangelogRow(text, version, today, rows.roadmap.trim() || '로드맵 변경');
+  if (text !== null && rows.extension?.trim()) text = appendExtensionRow(text, today, rows.extension.trim());
   if (text === null) {
     appStore.toast('error', 'CHANGELOG.md에서 판 표를 찾지 못했습니다. 라이브러리의 CHANGELOG.md 모양을 확인하세요.');
     return false;

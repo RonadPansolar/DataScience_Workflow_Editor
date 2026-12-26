@@ -4154,3 +4154,110 @@ button.obs-link-row:hover {
 .ps-root .more-panel [aria-disabled='true'] {
   color: var(--ps-dim);
 }
+
+/* 레시피 화면(정책안 10절, 14.5) */
+.ps-recipe {
+  min-width: 0;
+  max-width: 880px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ps-recipe-title {
+  margin: 16px 0 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.ps-recipe-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px 12px;
+  align-items: start;
+}
+.ps-recipe-grid .ps-field > label {
+  display: flex;
+  min-height: 24px;
+  align-items: center;
+}
+.ps-recipe-grid select.ps-input {
+  min-height: 31px;
+}
+.ps-recipe-steps {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ps-recipe-step {
+  padding: 6px 10px 8px;
+  border: 1px solid var(--ps-border);
+  border-radius: 6px;
+}
+.ps-recipe-step-head {
+  display: flex;
+  min-height: 28px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ps-recipe-step-head h4 {
+  font-size: 13px;
+  font-weight: 600;
+}
+.ps-recipe-slot {
+  min-width: 0;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--ps-hover);
+}
+.ps-recipe-slot > legend {
+  float: left;
+  width: 100%;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.ps-recipe-slot > legend + * {
+  clear: both;
+}
+.ps-recipe-advice {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 12px;
+  list-style: none;
+}
+.ps-recipe-advice li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.ps-recipe-count {
+  font-size: 13px;
+}
+.ps-recipe-count strong {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.ps-recipe-plan,
+.ps-recipe-problems {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  list-style: disc;
+}
+.ps-recipe-group h4 {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ps-recipe .ps-check {
+  min-height: 24px;
+}

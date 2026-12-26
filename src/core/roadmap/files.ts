@@ -64,3 +64,17 @@ export function appendExtensionRow(text: string, date: string, line: string): st
   }
   return `${lines.join(eol)}${eol}`;
 }
+
+const extensionRows = (text: string): string[] => {
+  const lines = text.split(/\r?\n/);
+  const heading = lines.findIndex((item) => item.trim() === EXTENSION_HEADING);
+  return heading < 0 ? [] : lines.slice(heading).filter((item) => /^\|\s*\d{4}-\d{2}-\d{2}\s*\|/.test(item));
+};
+
+/** 이 묶음의 CHANGELOG 초안이 main보다 더 적은 "어휘·레시피 변경" 줄의 바뀐 점. 없으면 null */
+export function extensionEntry(text: string, base: string): string | null {
+  const rows = extensionRows(text);
+  if (rows.length <= extensionRows(base).length) return null;
+  const match = /^\|[^|]*\|\s*(.*?)\s*\|\s*$/.exec(rows.at(-1)!);
+  return match ? match[1]!.replace(/\\\|/g, '|') : null;
+}

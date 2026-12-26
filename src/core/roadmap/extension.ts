@@ -48,6 +48,8 @@ export interface ExtensionIssue {
   readonly slot?: string;
   /** 어휘 값 `{묶음}.{값}` */
   readonly term?: string;
+  /** 문제가 난 레시피의 파일 */
+  readonly recipe?: string;
 }
 
 /** 불러온 파일에서 어휘와 레시피를 모읍니다. */
@@ -219,7 +221,8 @@ function toBase(roadmap: RoadmapFile | null, kb: KbIndex, files: ExtensionFiles,
 }
 
 /** 문제가 난 슬롯의 id나 어휘 값(`{묶음}.{값}`). 문제를 고르면 그 화면의 그 자리를 엽니다(12.7). */
-function placeOf(file: string, target: string | null): { slot?: string; term?: string } {
+function placeOf(file: string, target: string | null): { slot?: string; term?: string; recipe?: string } {
+  if (RECIPE.test(file)) return { recipe: file };
   if (!target) return {};
   if (file === ROADMAP_FILE && target.includes('.')) return { slot: target.slice(target.indexOf('.') + 1) };
   return file === VOCAB_PATH ? { term: target } : {};

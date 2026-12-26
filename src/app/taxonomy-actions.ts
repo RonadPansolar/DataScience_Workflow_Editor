@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { vocabSchema, type Vocab } from '@dsl/schema/extension';
+import { vocabSchema, type Recipe, type Vocab } from '@dsl/schema/extension';
 import { decodeUtf8 } from '../core/bytes.ts';
 import { siteUrlOf } from '../core/convert/context.ts';
 import { reversePage } from '../core/convert/reverse.ts';
@@ -7,8 +7,10 @@ import { fillTemplate, findReferences, hasAddress, movedAssetPath, readPropertie
 import type { AssetInput, DraftInput } from '../core/edit/store.ts';
 import { draftKey, draftKind, type Draft, type DraftAsset } from '../core/edit/types.ts';
 import { EditorError } from '../core/errors.ts';
+import { listProp } from '../core/kb/front-matter.ts';
 import type { KbIndex, KbPage } from '../core/kb/kb-index.ts';
-import { acceptsExtension, VOCAB_PATH, writeVocab } from '../core/roadmap/extension.ts';
+import { acceptsExtension, VOCAB_PATH, writeRecipe, writeVocab } from '../core/roadmap/extension.ts';
+import { parseRecipe } from '../core/roadmap/recipes.ts';
 import {
   addMethodsMenu,
   buildTaxonomy,
@@ -66,6 +68,8 @@ export interface TaxonomyWorkspace {
   readonly templates: KbIndex;
   /** 레시피의 데이터 프로필(적합성 미리보기) */
   readonly profiles: readonly ExampleProfile[];
+  /** 이름이 바뀐 방법의 옛 id → 지금 id(former_ids, Q-11) */
+  readonly renamed: ReadonlyMap<string, string>;
   /** 방법 id → 쓰는 레시피 이름 */
   readonly recipesOf: ReadonlyMap<string, readonly string[]>;
 }
@@ -145,6 +149,7 @@ export function readTaxonomy(workspace: Workspace): TaxonomyWorkspace {
     templates: extension.baseKb,
     profiles,
     recipesOf,
+    renamed: new Map(workspace.overlay.kb.pages.filter((page) => page.type === 'method').flatMap((page) => listProp(page.data, 'former_ids').map((old) => [old, page.id] as const))),
   };
 }
 
@@ -527,6 +532,24 @@ export async function saveVocab(workspace: Workspace, change: (vocab: Vocab) => 
     const parsed = vocabSchema.safeParse(json(draft ? draft.source : textAt(workspace, VOCAB_PATH)));
     if (!parsed.success) throw new EditorError('page.invalid', '통제 어휘(content/roadmap/vocab.json)를 읽지 못했습니다. 문제 목록의 K-1을 보세요.');
     changes.setText(VOCAB_PATH, writeVocab(change(parsed.data)));
+    return await commit(workspace, label, changes, null);
+  } catch (error) {
+    return fail(error, label);
+  }
+}
+
+/**
+ * 레시피 하나를 만들거나(지금 것이 null) 고치거나 지웁니다(결과가 null). 저장된 초안 위에 얹고, main과 같아지면 초안을 없앱니다.
+ */
+export async function saveRecipe(workspace: Workspace, path: string, change: (recipe: Recipe | null) => Recipe | null, label: string): Promise<TaxonomyResult | null> {
+  try {
+    const changes = new Changes(workspace);
+    const draft = await appStore.readDraft(workspace.bundle!.id, path);
+    const text = draft ? (draft.kind === 'delete' ? null : draft.source) : textAt(workspace, path);
+    const now = text === null ? null : parseRecipe(json(text));
+    if (now && 'problem' in now) throw new EditorError('page.invalid', `${path}를 읽지 못했습니다: ${now.problem}`);
+    const next = change(now?.recipe ?? null);
+    changes.setText(path, next === null ? null : writeRecipe(next));
     return await commit(workspace, label, changes, null);
   } catch (error) {
     return fail(error, label);
