@@ -248,6 +248,7 @@
   border-bottom: 1px solid var(--pal-border);
 }
 .shortcuts-table kbd {
+  white-space: nowrap;
   font-family: var(--editor-mono);
   font-size: 11px;
 }
@@ -2997,12 +2998,32 @@ button.obs-link-row:hover {
   --xy-edge-stroke-default: #64748b;
   --xy-minimap-mask-background-color-default: rgb(240 240 240 / 0.6);
 }
-.roadmap-flow.is-panning .react-flow__pane {
+/* 단계 상자의 안쪽은 바탕과 같습니다: 끌면 화면 이동, 누르면 그 단계 고르기(FlowCanvas의 onPaneClick). 상자는 머리를 끌어 옮깁니다. */
+.roadmap-flow .react-flow__node-phase {
+  pointer-events: none !important;
+}
+.roadmap-flow .react-flow__node-phase :is(.phase-drag, .rm-resize-line, .rm-resize-handle) {
+  pointer-events: all;
+}
+/* 여럿 고른 뒤 React Flow가 덮는 사각형은 그 안의 노드 누르기와 화면 끌기를 막으므로 두지 않습니다. 고른 노드 하나를 끌면 함께 움직입니다. */
+.roadmap-flow .react-flow__nodesselection {
+  display: none;
+}
+.roadmap-flow.is-panning .react-flow__pane,
+.roadmap-flow.is-panning .react-flow__node {
   cursor: grab;
 }
+.roadmap-flow .react-flow__pane.dragging,
+.roadmap-flow .react-flow__pane.dragging ~ * .react-flow__node {
+  cursor: grabbing;
+}
+.roadmap-flow.is-boxing .react-flow__pane,
 .roadmap-flow.is-placing .react-flow__pane,
 .roadmap-flow.is-placing .react-flow__node,
-.roadmap-flow.is-connecting .react-flow__node {
+.roadmap-flow.is-placing .phase-drag,
+.roadmap-flow.is-connecting .react-flow__pane,
+.roadmap-flow.is-connecting .react-flow__node,
+.roadmap-flow.is-connecting .phase-drag {
   cursor: crosshair;
 }
 .roadmap-flow .react-flow__node {

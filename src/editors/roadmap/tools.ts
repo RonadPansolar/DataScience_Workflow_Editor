@@ -1,10 +1,10 @@
-import { Diamond, Flag, Grid3x3, Hand, MapIcon, MousePointer2, Route, Spline, Wand2, type LucideIcon } from 'lucide-react';
+import { Diamond, Flag, Grid3x3, MapIcon, MousePointer2, Route, Spline, Wand2, type LucideIcon } from 'lucide-react';
 
 // 도구 상자(로드맵 편집기 정책안 15.1). 단계·작업 노드를 더하는 도구는 두지 않습니다(구조 잠금).
 
 export const STAGE5_REASON = '로드맵 편집은 5단계에서 더해집니다. 지금은 읽기 전용 미리보기입니다.';
 
-export type ToolId = 'select' | 'pan' | 'decision' | 'deliverable' | 'connect' | 'flow';
+export type ToolId = 'select' | 'decision' | 'deliverable' | 'connect' | 'flow';
 
 export interface ToolDef {
   readonly id: ToolId;
@@ -17,25 +17,22 @@ export interface ToolDef {
   readonly hint: string;
 }
 
+/**
+ * 기본 동작: 고르기, 옮기기, 화면 이동을 도구를 바꾸지 않고 한다(15.1). 늘 켜져 있는 것이라 도구 상자에는 두지 않습니다.
+ * 다른 도구에서는 V나 Esc, 그 도구를 한 번 더 누르기, 옵션 막대의 "그만두기"로 돌아옵니다.
+ */
+export const DEFAULT_TOOL: ToolDef = {
+  id: 'select',
+  label: '선택·화면 이동',
+  keys: 'V',
+  icon: MousePointer2,
+  description: '노드와 엣지를 누르면 고르고, 노드를 끌면 옮깁니다(20px 격자, 같은 단계 안). 빈 곳이나 단계 상자 안을 끌면 화면이 움직이고, 휠은 확대·축소입니다. Shift를 누른 채 빈 곳을 끌면 여럿을 고릅니다.',
+  disabledReason: null,
+  hint: '',
+};
+
+/** 도구 상자에 보이는 도구 */
 export const TOOLS: readonly ToolDef[] = [
-  {
-    id: 'select',
-    label: '선택',
-    keys: 'V',
-    icon: MousePointer2,
-    description: '노드와 엣지를 눌러 고르고, 끌어서 옮깁니다(20px 격자, 같은 단계 안). 빈 곳에서 끌면 사각형 안의 노드를 여럿 고릅니다. Shift나 Ctrl/⌘를 누른 채 누르면 고른 것에 더하거나 뺍니다. 노드 가장자리의 손잡이를 끌어 다른 노드에 놓으면 엣지를 잇습니다.',
-    disabledReason: null,
-    hint: '누르면 고르기 · 끌어 옮기기 · 빈 곳을 끌어 여럿 고르기 · 손잡이를 끌어 잇기 · 두 번 눌러 바로 고치기',
-  },
-  {
-    id: 'pan',
-    label: '화면 이동',
-    keys: 'H',
-    icon: Hand,
-    description: '끌어서 화면을 옮깁니다. 다른 도구를 쓰는 중에도 Space를 누르고 있으면 잠깐 이 도구가 됩니다.',
-    disabledReason: null,
-    hint: '끌어서 화면 이동 · Space를 누르는 동안 잠깐 쓰기 · 휠로 위아래, Shift+휠로 옆',
-  },
   {
     id: 'decision',
     label: '판단 더하기',

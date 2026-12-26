@@ -17,7 +17,6 @@ import {
   NodeChangeset,
   type NodeProps,
   type NodeTypes,
-  type OnSelectionChangeParams,
 } from '@xyflow/react';
 import { keepMeasured } from './measured.ts';
 import { EdgeShapeHandles } from '@dsl/roadmap-ui/edge-editor';
@@ -25,7 +24,7 @@ import type { EdgeShape } from '@dsl/schema/edge-shape';
 import { geometryOf, withDraftShape } from './geometry.ts';
 import { DecisionNode, DeliverableNode, PHASE_HEX, PhaseNode, TaskNode, edgeTypes, nodeIndex, toFlowEdge, toFlowNode, type RoadmapFlowNode } from '@dsl/roadmap-ui';
 import type { RoadmapView as SiteView, ViewNode as SiteNode } from '@dsl/schema';
-import { memo, useEffect, useMemo, useRef, useState, type ComponentType, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ComponentType, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { roundedPath, type RoadmapView } from '../../core/roadmap/view.ts';
 import { Tooltip } from '../shared/Tooltip.tsx';
 import { nodeNameParts, type ViewMode, type Viewport } from './Canvas.tsx';
@@ -206,9 +205,28 @@ const ARIA_LABELS = {
   'minimap.ariaLabel': '미니맵: 누르면 그 자리로 화면을 옮깁니다',
 };
 
+/** Shift를 누르고 있는지. 창을 벗어났다 오면 뗀 것으로 봅니다. */
+function useShiftHeld(): boolean {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => setHeld(event.shiftKey);
+    const release = () => setHeld(false);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKey);
+    window.addEventListener('blur', release);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKey);
+      window.removeEventListener('blur', release);
+    };
+  }, []);
+  return held;
+}
+
 function FlowInner(props: FlowCanvasProps) {
   const { siteView, view, mode, tool, selection, flow, compare, connectFrom, inline } = props;
   const flowApi = useReactFlow();
+  const shift = useShiftHeld();
   const editing = mode === 'edit' && props.editable;
   const byId = useMemo(() => (siteView ? nodeIndex(siteView) : new Map<string, SiteNode>()), [siteView]);
   const absolute = useMemo(() => new Map((view?.nodes ?? []).map((node) => [node.id, node])), [view]);
@@ -297,8 +315,23 @@ function FlowInner(props: FlowCanvasProps) {
   const cancelDrag = useRef(false);
   const [guides, setGuides] = useState<{ x: number[]; y: number[] }>({ x: [], y: [] });
 
-  // 선택은 위에서 정하므로 자리·크기 바꿈만 받아 그립니다.
+  // 여럿 고르기 사각형(15.6)을 끄는 동안 그 안에 다 들어온 노드
+  const boxed = useRef<Set<string> | null>(null);
+
+  // 선택은 위에서 정하므로 자리·크기 바꿈만 받아 그립니다. 고름의 바꿈은 사각형을 끄는 동안의 것만 위로 넘깁니다.
   const onNodesChange = (changes: NodeChangeset<RoadmapFlowNode>) => {
+    if (boxed.current) {
+      const next = new Set(boxed.current);
+      for (const change of changes.toArray())
+        if (change.type === 'select') {
+          if (change.selected) next.add(change.id);
+          else next.delete(change.id);
+        }
+      if (next.size !== boxed.current.size || [...next].some((id) => !boxed.current!.has(id))) {
+        boxed.current = next;
+        props.onSelectionChange(next);
+      }
+    }
     const moving = new NodeChangeset<RoadmapFlowNode>(changes.toArray().filter((change) => change.type === 'position' || change.type === 'dimensions'));
     if (!moving.isEmpty()) setState((current) => ({ source: current.source, nodes: moving.applyTo(current.nodes) }));
   };
@@ -348,7 +381,7 @@ function FlowInner(props: FlowCanvasProps) {
   };
 
   const clickNode = (event: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }, id: string) => {
-    if (props.panning || tool === 'pan') return;
+    if (props.panning) return;
     if (tool === 'flow') return props.onFlow(id);
     if (tool === 'decision' || tool === 'deliverable') {
       const at = flowPoint(event);
@@ -450,6 +483,40 @@ function FlowInner(props: FlowCanvasProps) {
     props.onViewport({ ...v, x: rect.width / 2 - (node.x + node.width / 2) * v.zoom, y: rect.height / 2 - (node.y + node.height / 2) * v.zoom });
   };
 
+  // 단계 상자의 안쪽을 두 번 누르면 상자를 두 번 누른 것과 같습니다.
+  const onDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!(event.target as HTMLElement).classList.contains('react-flow__pane')) return;
+    const phase = phaseAt(flowPoint(event));
+    if (phase && tool === 'select') props.onDoubleClick(phase, 'node');
+  };
+
+  // React Flow는 엣지 위에서 시작한 끌기로 화면을 움직이지 않습니다. 선이 많은 곳에서도 끌면 움직이게 여기서 옮깁니다.
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || event.pointerType === 'touch' || !(event.target as Element).closest('.react-flow__edge')) return;
+    const start = { x: event.clientX, y: event.clientY, viewport: props.viewport };
+    let moved = false;
+    const stopClick = (click: globalThis.MouseEvent) => click.stopPropagation();
+    const onMove = (move: globalThis.PointerEvent) => {
+      const dx = move.clientX - start.x;
+      const dy = move.clientY - start.y;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      moved = true;
+      props.onViewport({ ...start.viewport, x: start.viewport.x + dx, y: start.viewport.y + dy });
+    };
+    const onEnd = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      if (!moved) return;
+      // 끌고 놓은 자리의 click이 엣지나 바탕을 고르지 않게 합니다.
+      window.addEventListener('click', stopClick, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', stopClick, { capture: true }), 0);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+  };
+
   const inlineBox = useMemo(() => {
     if (!inline) return null;
     if (inline.kind === 'node') {
@@ -461,11 +528,13 @@ function FlowInner(props: FlowCanvasProps) {
     return at ? { x: at.x - 80, y: at.y - 16, width: 160 } : null;
   }, [inline, absolute, siteView]);
 
+  // 기본 동작에서 끌기는 화면 이동이고, Shift를 누르고 있는 동안만 사각형으로 여럿 고릅니다(15.6).
   const selectionMode = editing && tool === 'select' && !props.panning;
+  const boxing = selectionMode && shift;
   return (
-    <div className="rm-flow-wrap" onKeyDown={onKeyDown} onFocus={onFocus}>
+    <div className="rm-flow-wrap" onKeyDown={onKeyDown} onFocus={onFocus} onDoubleClick={onDoubleClick} onPointerDown={onPointerDown}>
     <ReactFlow<RoadmapFlowNode, BuiltInEdge>
-      className={`roadmap-flow ${tool === 'pan' || props.panning ? 'is-panning' : ''} ${connectFrom || tool === 'connect' ? 'is-connecting' : ''} ${tool === 'decision' || tool === 'deliverable' ? 'is-placing' : ''}`}
+      className={`roadmap-flow ${props.panning ? 'is-panning' : ''} ${boxing ? 'is-boxing' : ''} ${connectFrom || tool === 'connect' ? 'is-connecting' : ''} ${tool === 'decision' || tool === 'deliverable' ? 'is-placing' : ''}`}
       nodes={nodes}
       edges={edges}
       nodeTypes={NODE_TYPES}
@@ -474,12 +543,12 @@ function FlowInner(props: FlowCanvasProps) {
       onViewportChange={props.onViewport}
       minZoom={0.2}
       maxZoom={1.75}
-      panOnScroll
-      zoomOnScroll={false}
+      zoomOnScroll
       zoomOnPinch
       zoomOnDoubleClick={false}
-      panOnDrag={selectionMode ? [1] : true}
-      selectionOnDrag={selectionMode}
+      panOnDrag={boxing ? [1] : true}
+      selectionOnDrag={boxing}
+      paneDragThreshold={4}
       selectNodesOnDrag={false}
       snapToGrid
       snapGrid={[20, 20]}
@@ -509,20 +578,21 @@ function FlowInner(props: FlowCanvasProps) {
       onNodeDoubleClick={(_, node) => props.onDoubleClick(node.id, 'node')}
       onEdgeDoubleClick={(_, edge) => props.onDoubleClick(edge.id, 'edge')}
       onPaneClick={(event) => {
-        if (tool === 'decision' || tool === 'deliverable') {
-          const at = flowPoint(event);
-          props.onPlace(at, phaseAt(at));
-          return;
-        }
+        const at = flowPoint(event);
+        // 단계 상자의 안쪽은 끌면 화면이 움직이게 포인터를 받지 않습니다. 누르기는 여기서 그 단계를 누른 것으로 넘깁니다.
+        const phase = phaseAt(at);
+        if (tool === 'decision' || tool === 'deliverable') return props.onPlace(at, phase);
+        if (phase) return clickNode(event, phase);
         if (connectFrom) return props.onConnectCancel();
         if (tool === 'flow') props.onFlow(null);
         if (tool === 'select' && selection.size) props.onSelectionChange(new Set());
       }}
-      onSelectionChange={(params: OnSelectionChangeParams<RoadmapFlowNode, BuiltInEdge>) => {
-        // 빈 곳에서 끌어 여럿 고르기(15.6)만 받습니다. 누르기는 위에서 처리합니다.
-        if (!selectionMode) return;
-        const ids = new Set([...params.nodes.map((node) => node.id), ...params.edges.map((edge) => edge.id)]);
-        if (ids.size && [...ids].some((id) => !selection.has(id))) props.onSelectionChange(ids);
+      onSelectionStart={() => {
+        boxed.current = new Set();
+        props.onSelectionChange(new Set());
+      }}
+      onSelectionEnd={() => {
+        boxed.current = null;
       }}
       onNodeDragStart={(_, __, dragged) => {
         cancelDrag.current = false;
@@ -564,7 +634,7 @@ function FlowInner(props: FlowCanvasProps) {
         const target = document
           .elementsFromPoint(point.clientX, point.clientY)
           .map((element) => element.closest('.react-flow__node')?.getAttribute('data-id'))
-          .find((id): id is string => Boolean(id) && id !== connection.fromNode!.id);
+          .find((id): id is string => Boolean(id) && id !== connection.fromNode!.id) ?? phaseAt(flowPoint(point));
         if (!target) return;
         const reason = props.connectReason(connection.fromNode.id, target);
         if (reason) props.onRejected(reason);
@@ -818,7 +888,7 @@ export function FlowCanvas(props: FlowCanvasProps) {
     >
       <p id="rm-canvas-help" className="sr-only">
         Tab으로 노드 사이를 흐름 순서대로 옮기고, Enter로 속성을 엽니다. Space는 고르기, 화살표는 고른 노드 옮기기(고른 것이 없으면 화면 이동), Esc는 고르기
-        풀기입니다. E는 포커스가 있는 노드에서 엣지 잇기, F2는 바로 고치기입니다.
+        풀기입니다. 마우스로는 빈 곳을 끌면 화면 이동, 휠은 확대·축소, Shift를 누른 채 빈 곳을 끌면 여럿 고르기입니다. E는 포커스가 있는 노드에서 엣지 잇기, F2는 바로 고치기입니다.
       </p>
       {/* 늘 같은 "편집 모드" 배지는 두지 않고, 평소와 다를 때만 알립니다. */}
       <p className={modeText || props.flow ? 'ps-canvas-mode' : 'sr-only'} aria-live="polite">
