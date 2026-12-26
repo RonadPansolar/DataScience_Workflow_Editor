@@ -299,22 +299,9 @@ export function publishChecklist(gaps: readonly string[]): CheckItem[] {
   return other.length > 0 ? [...items, { label: '그 밖', where: 'page', gaps: other }] : items;
 }
 
-/* ---------------- 적합성 미리보기의 예시 데이터(8.7) ---------------- */
+/* ---------------- 어휘와 예시 데이터(8.7) ---------------- */
 
-export interface ExampleProfile {
-  readonly id: string;
-  readonly label: string;
-  readonly target: { readonly kind: string };
-  readonly features: Readonly<Record<string, number>>;
-  readonly missingRate: number;
-}
-
-export const EXAMPLE_PROFILES: readonly ExampleProfile[] = [
-  { id: 'churn', label: '고객 이탈: 떠남·남음을 맞힘, 범주형 변수와 결측 있음', target: { kind: 'binary' }, features: { nominal: 4, ordinal: 1, discrete: 2, continuous: 3 }, missingRate: 0.05 },
-  { id: 'numeric', label: '숫자 변수만: 여러 범주 가운데 하나를 맞힘, 결측 없음', target: { kind: 'multiclass' }, features: { discrete: 2, continuous: 8 }, missingRate: 0 },
-  { id: 'sales', label: '매출 예측: 숫자 값을 맞힘, 범주형 변수 있음', target: { kind: 'continuous' }, features: { nominal: 3, continuous: 6 }, missingRate: 0 },
-  { id: 'segment', label: '고객 나누기: 맞힐 목표 없이 묶음을 찾음', target: { kind: 'none' }, features: { discrete: 2, continuous: 4 }, missingRate: 0 },
-];
+export { EXAMPLE_PROFILES, type ExampleProfile } from '@dsl/validate/sequence';
 
 /** 어휘의 보이는 이름. 없으면 값 그대로 */
 export function vocabLabel(vocab: Vocab | null, group: keyof Vocab, key: string): string {

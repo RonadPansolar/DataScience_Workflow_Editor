@@ -161,6 +161,28 @@ test('레시피를 만들어 방법을 고르고, 조합을 정하고, 반영 zi
   expect(await watcher.problems()).toEqual([]);
 });
 
+test('고칠 파라미터가 없는 방법에는 "다른 값으로 하나 더 견주기"를 보이지 않는다', async ({ page }) => {
+  await loadRoadmapLibrary(page, [...extensionFiles(), ...methodFiles(), slottedRoadmap()]);
+  await createBundle(page);
+  await page.goto('./#/roadmap');
+  await page.getByRole('group', { name: '화면', exact: true }).getByRole('button', { name: '레시피' }).click();
+  await page.getByTestId('recipes').getByRole('button', { name: '레시피 만들기' }).click();
+  const dialog = page.getByTestId('recipe-dialog');
+  await dialog.getByTestId('recipe-title').fill('숫자 변수 실험');
+  await dialog.getByTestId('recipe-id').fill('recipe-numeric');
+  await dialog.getByRole('combobox', { name: /^데이터/ }).selectOption({ value: 'numeric' });
+  await dialog.getByRole('button', { name: '레시피 만들기' }).click();
+  const slot = page.getByTestId('recipe-composer').locator('[data-slot]');
+  const again = (name: string) => slot.locator('[data-fold^="recipe-option"]').filter({ hasText: name });
+  await slot.getByRole('checkbox', { name: /^랜덤 포레스트/ }).check();
+  await again('랜덤 포레스트').locator('summary').click();
+  await expect(again('랜덤 포레스트')).toContainText('고칠 파라미터가 없습니다');
+  await expect(again('랜덤 포레스트').getByRole('button')).toHaveCount(0);
+  await slot.getByRole('checkbox', { name: /KNN/ }).check();
+  await again('KNN').locator('summary').click();
+  await expect(again('KNN').getByRole('button', { name: '다른 값으로 하나 더 견주기' })).toBeVisible();
+});
+
 test('편집 묶음이 없으면 레시피를 볼 수만 있다', async ({ page }) => {
   const recipe = readFileSync(new URL('../../samples/extension/content/roadmap/recipes/recipe-churn-baseline.json', import.meta.url));
   await loadRoadmapLibrary(page, [...extensionFiles(), ...methodFiles(), slottedRoadmap(), ['content/roadmap/recipes/recipe-churn-baseline.json', new Uint8Array(recipe)]]);

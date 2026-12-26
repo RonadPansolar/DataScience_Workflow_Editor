@@ -14,7 +14,8 @@
     "./roadmap-edit": "./src/roadmap-edit.ts",
     "./roadmap-edit-check": "./src/roadmap-edit-check.ts",
     "./extension": "./src/extension.ts",
-    "./fitness": "./src/fitness.ts"
+    "./fitness": "./src/fitness.ts",
+    "./sequence": "./src/sequence.ts"
   },
   "dependencies": {
     "@dsl/schema": "workspace:*"

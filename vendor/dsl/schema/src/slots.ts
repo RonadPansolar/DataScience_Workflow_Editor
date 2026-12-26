@@ -31,5 +31,4 @@ export const roadmapSlotSchema = z.strictObject({
 });
 export type RoadmapSlot = z.infer<typeof roadmapSlotSchema>;
 
-/** min·max를 적지 않으면 1, 1입니다(7.1) */
-export const slotRange = (slot: Pick<RoadmapSlot, 'min' | 'max'>) => ({ min: slot.min ?? 1, max: slot.max ?? 1 });
+export { slotRange } from './slot-range.ts';
