@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, FolderPlus, FolderTree, MoveRight, Pencil, Shapes, SquarePlus, Trash2, type LucideIcon } from 'lucide-react';
 import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { fuzzyIncludes } from '../shared/keys.ts';
+import { href } from '../../app/router.ts';
 import type { TaxonomyWorkspace } from '../../app/taxonomy-actions.ts';
 import { descendants, moveProblem, siblingsOf, type TaxonomyNode } from '../../core/roadmap/taxonomy.ts';
 import type { RoadmapFile } from '../../core/roadmap/schema.ts';
@@ -63,7 +64,20 @@ export function TaxonomyPanel(props: TaxonomyPanelProps) {
   }, [taxonomy, collapsed]);
 
   if (!data || !taxonomy) return <p className="ps-empty">라이브러리를 불러오면 방법군과 방법이 여기에 나무 모양으로 보입니다.</p>;
-  if (data.blocked) return <p className="ps-empty">{data.blocked}</p>;
+  if (data.blocked)
+    return (
+      <div data-testid="taxonomy-blocked">
+        <p className="ps-empty">{data.blocked}</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <a className="ps-button" href={href('/load')}>
+            최신 main 불러오기
+          </a>
+          <a className="ps-button" href={href('/bundle')}>
+            편집 묶음 화면
+          </a>
+        </div>
+      </div>
+    );
 
   const node = selected ? (taxonomy.byId.get(selected) ?? null) : null;
   const current = node && visible.includes(node) ? node.id : visible[0]?.id;

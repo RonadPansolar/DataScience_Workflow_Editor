@@ -109,7 +109,8 @@ test('페이지를 고쳐 반영 zip으로 내보내고, 합쳐진 main을 다�
   await page.getByRole('button', { name: 'main 다시 불러와 합쳐짐 확인' }).click();
   await expect(page.getByText('main에 합쳐진 편집 묶음("데이터 유형 다듬기")을 닫았습니다')).toBeVisible();
   await expect(detail).toContainText('합쳐짐');
-  await expect(page.getByTestId('export-reason')).toHaveText('이미 main에 합쳐진 묶음입니다.');
+  await expect(page.getByRole('heading', { name: '반영한 파일' })).toBeVisible();
+  await expect(page.getByTestId('export-applicable')).toHaveCount(0);
 
   // 합친 뒤 다시 열면 보관 원문(내가 쓴 편집 원문)에서 엶
   await page.goto('./#/db?open=data-types');

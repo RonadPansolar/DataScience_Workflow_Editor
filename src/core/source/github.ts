@@ -130,6 +130,8 @@ const pullListSchema = z.array(
 export interface PullRequestInfo {
   readonly number: number;
   readonly state: 'open' | 'closed' | 'merged';
+  /** 합친 시각(state가 merged일 때) */
+  readonly mergedAt: string | null;
   readonly url: string;
   readonly title: string;
 }
@@ -151,7 +153,7 @@ export async function fetchPullRequestForBranch(repo: RepoRef, branch: string, o
   if (!parsed.success) throw new EditorError('source.bad-response', 'GitHub의 Pull Request 목록 모양이 예상과 다릅니다.', { details: [url] });
   const latest = [...parsed.data].sort((a, b) => b.number - a.number)[0];
   if (!latest) return null;
-  return { number: latest.number, state: latest.merged_at ? 'merged' : latest.state, url: latest.html_url, title: latest.title };
+  return { number: latest.number, state: latest.merged_at ? 'merged' : latest.state, mergedAt: latest.merged_at ?? null, url: latest.html_url, title: latest.title };
 }
 
 const openPullsSchema = z.array(

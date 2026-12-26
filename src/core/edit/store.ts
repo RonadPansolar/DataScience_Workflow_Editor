@@ -1,6 +1,7 @@
 import { EditorError } from '../errors.ts';
 import type { SourceBundle } from '../source/types.ts';
-import type { EditorDB } from '../store/db.ts';
+import type { IDBPTransaction } from 'idb';
+import type { EditorDB, EditorDBSchema } from '../store/db.ts';
 import { ulid } from '../ulid.ts';
 import { sha256Hex } from '../hash.ts';
 import {
@@ -353,18 +354,36 @@ export async function closeMergedBundles(db: EditorDB, source: SourceBundle): Pr
     if (bundle.status !== 'exported' || !bundle.exported || bundle.exported.length === 0) continue;
     // 지운 파일(deleted)은 main에 없어야 들어온 것입니다.
     if (!bundle.exported.every((file) => (file.deleted ? !files.has(file.path) : files.get(file.path) === file.sha256))) continue;
-    const now = new Date().toISOString();
-    const closed = { ...bundle, status: 'merged' as const, updatedAt: now };
-    await tx.objectStore('bundles').put(closed);
-    for (const key of await tx.objectStore('drafts').index('bundleId').getAllKeys(bundle.id)) await tx.objectStore('drafts').delete(key);
-    for (const key of await tx.objectStore('assets').index('bundleId').getAllKeys(bundle.id)) await tx.objectStore('assets').delete(key);
-    for (const original of await tx.objectStore('originals').getAll()) {
-      if (original.bundleId === bundle.id) await tx.objectStore('originals').put({ ...original, state: 'applied', recordedAt: now });
-    }
-    merged.push(closed);
+    merged.push(await closeBundle(tx, bundle));
   }
   await tx.done;
   return merged;
+}
+
+type CloseTransaction = IDBPTransaction<EditorDBSchema, ('bundles' | 'drafts' | 'assets' | 'originals')[], 'readwrite'>;
+
+async function closeBundle(tx: CloseTransaction, bundle: EditBundle): Promise<EditBundle> {
+  const now = new Date().toISOString();
+  const closed = { ...bundle, status: 'merged' as const, updatedAt: now };
+  await tx.objectStore('bundles').put(closed);
+  for (const key of await tx.objectStore('drafts').index('bundleId').getAllKeys(bundle.id)) await tx.objectStore('drafts').delete(key);
+  for (const key of await tx.objectStore('assets').index('bundleId').getAllKeys(bundle.id)) await tx.objectStore('assets').delete(key);
+  for (const original of await tx.objectStore('originals').getAll()) {
+    if (original.bundleId === bundle.id) await tx.objectStore('originals').put({ ...original, state: 'applied', recordedAt: now });
+  }
+  return closed;
+}
+
+/**
+ * Pull Request가 합쳐진 묶음을 관리자가 닫습니다. main이 그 뒤로 더 바뀌어 내보낸 출력과 달라지면
+ * closeMergedBundles가 알아보지 못하기 때문입니다. 내보낸 뒤에 다시 고친 묶음은 닫지 않습니다.
+ */
+export async function closeExportedBundle(db: EditorDB, id: string): Promise<EditBundle | null> {
+  const tx = db.transaction(['bundles', 'drafts', 'assets', 'originals'], 'readwrite');
+  const bundle = await tx.objectStore('bundles').get(id);
+  const closed = bundle?.status === 'exported' ? await closeBundle(tx, bundle) : null;
+  await tx.done;
+  return closed;
 }
 
 /** 편집 묶음이 기준으로 쓰는 원본 묶음(합쳐지지 않은 묶음만) */

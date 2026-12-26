@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { EDITOR_VERSION } from '../app/build-info.ts';
-import { deleteUnusedImage, exportEditBundle, findPullRequest, importCheckReport, rebaseWithMerge, saveChangelogLine, useBundlePlan, usePullRequestStatus, type EditPlan } from '../app/edit-actions.ts';
+import { deleteUnusedImage, exportEditBundle, findPullRequest, importCheckReport, mergedAfterExport, rebaseWithMerge, saveChangelogLine, useBundlePlan, usePullRequestStatus, type EditPlan } from '../app/edit-actions.ts';
 import { ProgressPanel } from '../components/ProgressPanel.tsx';
 import { formatIssue } from '../core/roadmap/rules.ts';
 import { formatDateTime, shortSha } from '../app/format.ts';
@@ -258,9 +258,7 @@ function ExportCard({ bundle, state, plan }: { bundle: EditBundle; state: AppSta
   const base = state.sources.find((source) => source.id === bundle.sourceId) ?? null;
   const busy = state.task !== null;
   const common =
-    bundle.status === 'merged'
-      ? '이미 main에 합쳐진 묶음입니다.'
-      : !base
+    !base
         ? '이 묶음의 기준 원본 묶음이 이 브라우저에 없습니다. 기준 커밋을 다시 불러오세요.'
         : !plan
           ? '내보내기 전 검사를 하는 중입니다.'
@@ -305,7 +303,7 @@ function ExportCard({ bundle, state, plan }: { bundle: EditBundle; state: AppSta
           <ProgressPanel task={state.task} onCancel={() => appStore.cancelTask()} />
         </div>
       ) : null}
-      {plan?.roadmap ? <RoadmapExportSection bundle={bundle} plan={plan} editable={bundle.status !== 'merged' && !busy} /> : null}
+      {plan?.roadmap ? <RoadmapExportSection bundle={bundle} plan={plan} editable={!busy} /> : null}
       {bundle.status === 'exported' ? (
         <div className="mt-3 rounded-md border border-slate-200 p-3 text-sm dark:border-slate-700" data-testid="export-next">
           <p className="font-medium">다음 할 일</p>
@@ -404,10 +402,42 @@ function RoadmapExportSection({ bundle, plan, editable }: { bundle: EditBundle; 
   );
 }
 
-function ReviewCard({ bundle, state }: { bundle: EditBundle; state: AppState }) {
-  const [asked, setPr] = useState<PullRequestInfo | null>(null);
-  const auto = usePullRequestStatus(bundle);
-  const pr = asked ?? auto;
+/** Pull Request가 합쳐졌는데 main이 그 뒤로 더 바뀌어 저절로 닫히지 않은 묶음 */
+function MergedNotice({ bundle, pr }: { bundle: EditBundle; pr: PullRequestInfo }) {
+  return (
+    <Card title={`Pull Request #${pr.number}는 합쳐졌습니다`}>
+      <p className="text-sm" data-testid="bundle-pr-merged">
+        이 묶음에서 내보낸 내용은 이미 라이브러리에 들어갔습니다. 닫으면 상태가 "합쳐짐"이 되고, 이 브라우저에 남은 초안만 정리됩니다. 라이브러리는 바뀌지 않습니다.
+      </p>
+      <button type="button" className="btn btn-primary mt-3" onClick={() => void appStore.closeMergedBundle(bundle.id)}>
+        합쳐짐으로 닫기
+      </button>
+    </Card>
+  );
+}
+
+/** 합쳐진 묶음이 바꾼 파일 */
+function MergedFiles({ bundle }: { bundle: EditBundle }) {
+  const files = bundle.exported ?? [];
+  return (
+    <Card title="반영한 파일">
+      <p className="text-sm">이 묶음의 파일 {files.length}개는 라이브러리에 들어갔습니다. 더 고치려면 최신 main을 불러와 새 편집 묶음을 만드세요.</p>
+      <details className="mt-2 text-sm">
+        <summary>파일 {files.length}개 보기</summary>
+        <ul className="mt-1 list-disc pl-5">
+          {files.map((file) => (
+            <li key={file.path} className="break-all">
+              <code>{file.path}</code>
+              {file.deleted ? ' (지움)' : ''}
+            </li>
+          ))}
+        </ul>
+      </details>
+    </Card>
+  );
+}
+
+function ReviewCard({ bundle, state, pr, onFound }: { bundle: EditBundle; state: AppState; pr: PullRequestInfo | null; onFound: (pr: PullRequestInfo | null) => void }) {
   const [prInput, setPrInput] = useState('');
   const report = bundle.report?.data ?? null;
   const busy = state.task !== null;
@@ -462,7 +492,7 @@ function ReviewCard({ bundle, state }: { bundle: EditBundle; state: AppState }) 
       ) : null}
       <div className="mt-3 flex flex-wrap items-end gap-2">
         {bundle.branch ? (
-          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void findPullRequest(bundle).then((found) => setPr(found))}>
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void findPullRequest(bundle).then(onFound)}>
             브랜치로 Pull Request 찾기
           </button>
         ) : null}
@@ -500,6 +530,9 @@ function ReviewCard({ bundle, state }: { bundle: EditBundle; state: AppState }) 
 
 function BundleDetail({ bundle, state }: { bundle: EditBundle; state: AppState }) {
   const planState = useBundlePlan(bundle);
+  const [asked, setAsked] = useState<PullRequestInfo | null>(null);
+  const found = usePullRequestStatus(bundle);
+  const pr = asked ?? found;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(bundle.name);
@@ -604,14 +637,19 @@ function BundleDetail({ bundle, state }: { bundle: EditBundle; state: AppState }
           ) : null}
         </div>
       </Card>
-      <Card title="바뀐 페이지">
-        {planState?.status === 'error' ? <p className="text-sm text-red-800 dark:text-red-200">{planState.message}</p> : null}
-        {planState?.status === 'loading' ? <p className="muted text-sm">내보내기 전 검사를 하는 중…</p> : null}
-        {plan ? <PageTable bundle={bundle} plan={plan} editable={editable} /> : null}
-      </Card>
-      <RebaseCard bundle={bundle} state={state} />
-      <ExportCard bundle={bundle} state={state} plan={plan} />
-      <ReviewCard key={bundle.id} bundle={bundle} state={state} />
+      {pr && mergedAfterExport(bundle, pr) ? <MergedNotice bundle={bundle} pr={pr} /> : null}
+      {editable ? (
+        <Card title="바뀐 페이지">
+          {planState?.status === 'error' ? <p className="text-sm text-red-800 dark:text-red-200">{planState.message}</p> : null}
+          {planState?.status === 'loading' ? <p className="muted text-sm">내보내기 전 검사를 하는 중…</p> : null}
+          {plan ? <PageTable bundle={bundle} plan={plan} editable={editable} /> : null}
+        </Card>
+      ) : (
+        <MergedFiles bundle={bundle} />
+      )}
+      {editable ? <RebaseCard bundle={bundle} state={state} /> : null}
+      {editable ? <ExportCard bundle={bundle} state={state} plan={plan} /> : null}
+      <ReviewCard key={bundle.id} bundle={bundle} state={state} pr={pr} onFound={setAsked} />
       <FormDialog
         open={confirmDiscard}
         title={`편집 묶음("${bundle.name}")을 버릴까요?`}

@@ -322,19 +322,20 @@ export async function findPullRequest(bundle: EditBundle, options: { quiet?: boo
   return found;
 }
 
-/** 이번 세션에 저절로 찾아본 묶음(같은 묶음은 한 번만 묻습니다 — API 호출을 아낌) */
-const lookedUp = new Set<string>();
+/** 이번 세션에 저절로 찾아본 묶음과 그 결과(같은 묶음은 한 번만 묻습니다 — API 호출을 아낌) */
+const lookedUp = new Map<string, Promise<PullRequestInfo | null>>();
 
 /** 내보낸 묶음이면 인터넷이 될 때 한 번 브랜치로 Pull Request를 찾아 상태를 돌려줍니다(정책 12.10). */
 export function usePullRequestStatus(bundle: EditBundle): PullRequestInfo | null {
   const { online } = useAppState();
   const [found, setFound] = useState<{ key: string; pr: PullRequestInfo | null } | null>(null);
-  const key = `${bundle.id}:${bundle.branch ?? ''}`;
+  const key = `${bundle.id}:${bundle.branch ?? ''}:${bundle.exportedAt ?? ''}`;
   useEffect(() => {
-    if (!online || !bundle.branch || bundle.status === 'editing' || lookedUp.has(key)) return;
-    lookedUp.add(key);
+    if (!online || !bundle.branch || bundle.status === 'editing') return;
     let cancelled = false;
-    void findPullRequest(bundle, { quiet: true }).then((pr) => {
+    const asked = lookedUp.get(key) ?? findPullRequest(bundle, { quiet: true });
+    lookedUp.set(key, asked);
+    void asked.then((pr) => {
       if (!cancelled) setFound({ key, pr });
     });
     return () => {
@@ -342,6 +343,11 @@ export function usePullRequestStatus(bundle: EditBundle): PullRequestInfo | null
     };
   }, [online, bundle, key]);
   return found?.key === key ? found.pr : null;
+}
+
+/** 내보낸 것이 그 뒤에 합쳐졌는지. 다시 내보내고 아직 새 Pull Request를 열지 않았으면 옛 Pull Request라 아닙니다. */
+export function mergedAfterExport(bundle: EditBundle, pr: PullRequestInfo | null): boolean {
+  return bundle.status === 'exported' && pr?.state === 'merged' && pr.mergedAt !== null && bundle.exportedAt !== null && Date.parse(pr.mergedAt) >= Date.parse(bundle.exportedAt);
 }
 
 /**

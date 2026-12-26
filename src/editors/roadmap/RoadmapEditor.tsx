@@ -5,10 +5,14 @@ import { useLibraryData } from '../../app/library-data.ts';
 import { href, navigate } from '../../app/router.ts';
 import { appStore, useActiveSource, useAppState } from '../../app/store.ts';
 import { useSaveStatus } from '../../app/use-save-status.ts';
-import { editBlockReason, editRoadmap, reorderRoadmap, saveRoadmapText, useRoadmapWorkspace } from '../../app/roadmap-actions.ts';
-import { createFamily, createMethod, deleteNode, enqueue, isNewPage, nodeUse, relocateNode, reorderNode as reorderTaxonomy, restoreState, saveStructure, useTaxonomy, type DraftState, type TaxonomyResult } from '../../app/taxonomy-actions.ts';
+import { editBlockReason, editRoadmap, latestRoadmap, reorderRoadmap, saveRoadmapText, useRoadmapWorkspace } from '../../app/roadmap-actions.ts';
+import { createFamily, createMethod, deleteNode, enqueue, isNewPage, nodeUse, relocateNode, reorderNode as reorderTaxonomy, restoreState, saveStructure, saveVocab, useTaxonomy, type TaxonomyResult } from '../../app/taxonomy-actions.ts';
 import { draftsLoading, readSourceBytes, useWorkspace } from '../../app/workspace.ts';
 import { decodeUtf8 } from '../../core/bytes.ts';
+import type { RoadmapSlot, VocabGroup } from '@dsl/schema/extension';
+import type { RoadmapProblem } from '../../core/roadmap/checks.ts';
+import { addSlot, coverageRows, recipesUsingSlot, removeSlot } from '../../core/roadmap/slots.ts';
+import { groupOfTerm, termUses } from '../../core/roadmap/vocab-edit.ts';
 import { decideVersion, roadmapChanges } from '../../core/roadmap/changes.ts';
 import { addDecision, addDeliverable, addEdge, clearLayout, moveNode, removeEdge, removeNode, resizePhase, reverseEdge, setEdgeShape, snap, tasksOf, updateEdge, updateNode } from '../../core/roadmap/edit.ts';
 import { allowedEdgeTypes, connectReason as connectReasonOf, formatIssue, validatePages } from '../../core/roadmap/rules.ts';
@@ -30,13 +34,17 @@ import { FlowCanvas, type CompareInfo, type InlineEdit } from './FlowCanvas.tsx'
 import { TaxonomyForm } from './MethodForm.tsx';
 import { PropsEditor } from './PropsEditor.tsx';
 import { MoveNodeDialog, NewNodeDialog, RenameNodeDialog } from './TaxonomyDialogs.tsx';
+import { NewSlotDialog, SlotPanel } from './SlotPanel.tsx';
 import { TaxonomyPanel } from './TaxonomyPanel.tsx';
+import { VocabView } from './VocabView.tsx';
 import { useEditLock } from '../../app/edit-lock.ts';
 import { draftKey } from '../../core/edit/types.ts';
+import { useEditHistory, type HistorySnapshot } from './edit-history.ts';
 import { copySelection, pasteClip, readClip } from '../../core/roadmap/clip.ts';
 import { EDITOR_VERSION } from '../../app/build-info.ts';
 import { HelpDialog } from '../db/HelpDialog.tsx';
-import { OptionsBar, Toolbox } from './chrome.tsx';
+import { OptionsBar, Toolbox, type ScreenId } from './chrome.tsx';
+import { CoverageView } from './CoverageView.tsx';
 import { BottomPanel, LeftPanel, RightPanel } from './panels.tsx';
 import { acceptEdge, acceptMove, acceptNode, type WorkerImport } from '../../core/roadmap/worker-import.ts';
 import { proposalGhosts, WorkerFileDialog, WorkerImportPanel, type WorkerImportState } from './WorkerImport.tsx';
@@ -118,9 +126,9 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     return buildSiteView(data.data.roadmap.file, validatePages(data.data.kb)).view ?? null;
   }, [roadmap, data]);
   const problems = useMemo(
-    () =>
+    (): readonly RoadmapProblem[] =>
       roadmap
-        ? roadmap.issues.map((issue) => ({ level: issue.level, message: formatIssue(issue), target: issue.target }))
+        ? roadmap.issues.map((issue): RoadmapProblem => ({ level: issue.level, message: formatIssue(issue), target: issue.target, rule: issue.rule, ...(issue.slot ? { slot: issue.slot } : {}), ...(issue.term ? { term: issue.term } : {}) }))
         : data.status === 'ready'
           ? (data.data.roadmap?.problems ?? [])
           : [],
@@ -150,13 +158,8 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   const theme: WorkspaceTheme = THEMES.includes(layout.theme) ? layout.theme : 'dark';
   const light = theme === 'light' || (theme === 'system' && !systemDark);
   const saveStatus = useSaveStatus();
-  // 되돌리기 기록(16.6): 편집 묶음마다 100번. 로드맵 글과, 순서를 바꿨으면 그 단계의 작업 순서를 남깁니다.
-  // 분류 체계의 조작은 로드맵 글 대신 바뀐 초안들의 앞뒤 모습(files)을 남깁니다.
-  type Snapshot = { readonly text: string; readonly orders: Readonly<Record<string, readonly string[]>>; readonly files?: DraftState };
-  type HistoryEntry = { readonly label: string; readonly before: Snapshot; readonly after: Snapshot; readonly group?: string };
-  const [history, setHistory] = useState<{ bundleId: string | null; past: HistoryEntry[]; future: HistoryEntry[] }>({ bundleId: null, past: [], future: [] });
-  const past = history.bundleId === (bundle?.id ?? null) ? history.past : [];
-  const future = history.bundleId === (bundle?.id ?? null) ? history.future : [];
+  // 되돌리기 기록(16.6)
+  const { history, past, future } = useEditHistory(bundle?.id ?? null);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   // 작업자 편집 가져오기(24.6): 받은 제안. 받아들인 것은 초안에서 세므로 되돌리기와 어긋나지 않습니다.
   const [worker, setWorker] = useState<WorkerImportState | null>(null);
@@ -180,6 +183,15 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     | { readonly kind: 'delete'; readonly items: readonly string[]; readonly ids: readonly string[] }
   >(null);
 
+
+  // 캔버스 자리의 화면(14.5)과 슬롯(7절). 라이브러리가 확장을 받지 않으면 늘 캔버스입니다.
+  const [wantedScreen, setScreen] = useState<ScreenId>('canvas');
+  const extended = Boolean(taxonomy && taxonomy.blocked === null);
+  const screen: ScreenId = extended ? wantedScreen : 'canvas';
+  const [slotId, setSlotId] = useState<string | null>(null);
+  const [slotDialog, setSlotDialog] = useState<null | { readonly kind: 'new'; readonly task: string } | { readonly kind: 'delete'; readonly task: string; readonly slot: RoadmapSlot }>(null);
+  const [vocabGroup, setVocabGroup] = useState<VocabGroup>('var_types');
+  const [markedTerm, setMarkedTerm] = useState<string | null>(null);
 
   const toolDef = TOOLS.find((candidate) => candidate.id === tool) ?? TOOLS[0]!;
   // 분류 체계 나무에는 알림(M-10 "실행 불가" 등)을 뺀 문제만 셉니다.
@@ -276,6 +288,29 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     [view, centerOn, taxonomy, layout, setLayout, pickTaxonomy],
   );
 
+
+  /** 작업의 슬롯을 오른쪽 "슬롯" 탭에 엽니다. slot이 null이면 목록만 */
+  const openSlot = (task: string, slot: string | null) => {
+    setTaxonomyId(null);
+    setSelection(new Set([task]));
+    setSlotId(slot);
+    setRightTab('slots');
+    setLayout({ ...layout, right: true });
+    centerOn(task);
+  };
+  /** 문제 목록의 "보기": 문제가 난 화면의 그 자리를 엽니다(12.7). */
+  const openProblem = (problem: RoadmapProblem) => {
+    const group = problem.term ? groupOfTerm(problem.term) : null;
+    if (group) {
+      setScreen('vocab');
+      setVocabGroup(group);
+      setMarkedTerm(problem.term!);
+    } else if (problem.target && problem.slot) openSlot(problem.target, problem.slot);
+    else if (problem.target) {
+      if (!taxonomy?.taxonomy.byId.has(problem.target)) setScreen('canvas');
+      pick(problem.target);
+    }
+  };
 
   const focusRegion = useCallback(
     (region: Region) => {
@@ -383,16 +418,10 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     if (node.type === 'task' || node.type === 'decision') return node.parent;
     return file?.nodes.find((item) => item.type === 'phase' && item.phase === 'de')?.id ?? null;
   };
-  const snapshot = (orders: Readonly<Record<string, readonly string[]>> = {}): Snapshot => ({ text: roadmap?.text ?? '', orders });
+  const snapshot = (orders: Readonly<Record<string, readonly string[]>> = {}): HistorySnapshot => ({ text: roadmap?.text ?? '', orders });
   /** group이 같은 이어진 입력(패널 입력란 하나)은 되돌리기 한 번으로 셉니다(15.10, 16.6). */
-  const record = (label: string, before: Snapshot, after: Snapshot, group?: string) => {
-    const id = bundle?.id ?? null;
-    setHistory((current) => {
-      const list = current.bundleId === id ? current.past : [];
-      const last = list.at(-1);
-      if (group && last?.group === group) return { bundleId: id, past: [...list.slice(0, -1), { ...last, after }], future: [] };
-      return { bundleId: id, past: [...list, { label, before, after, ...(group ? { group } : {}) }].slice(-100), future: [] };
-    });
+  const record = (label: string, before: HistorySnapshot, after: HistorySnapshot, group?: string) => {
+    history.record(bundle?.id ?? null, { label, before, after, ...(group ? { group } : {}) });
     announce(`${label}: 저장했습니다`);
   };
   /** anyMode: 비교 보기에서도 고침(작업자 제안 받아들이기, 24.6). 편집 묶음·탭 잠금 규칙은 그대로 */
@@ -402,37 +431,44 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       onDisabled(label, reason);
       return false;
     }
-    const before = snapshot();
-    const saved = await editRoadmap(workspace, roadmap, label, op);
-    if (saved === null) return false;
-    if (saved !== before.text) record(label, before, { text: saved, orders: {} }, group);
-    return true;
+    return enqueue(async () => {
+      const current = await latestRoadmap(workspace!, roadmap!);
+      const saved = await editRoadmap(workspace, current, label, op);
+      if (saved === null) return false;
+      if (saved !== current.text) record(label, { text: current.text, orders: {} }, { text: saved, orders: {} }, group);
+      return true;
+    });
   };
-  const restore = async (target: Snapshot) => {
+  const restore = async (target: HistorySnapshot) => {
     if (!workspace || !roadmap) return;
     for (const [phaseId, ordered] of Object.entries(target.orders)) await reorderRoadmap(workspace, roadmap, phaseId, ordered, false);
-    await saveRoadmapText(workspace, roadmap, target.text, '되돌리기');
+    await saveRoadmapText(workspace, await latestRoadmap(workspace, roadmap), target.text, '되돌리기');
   };
   /** 분류 체계의 조작이면 초안들을, 아니면 로드맵을 되돌립니다. 되돌리지 못했으면 false */
-  const apply = async (label: string, target: Snapshot, from: Snapshot): Promise<boolean> => {
+  const apply = async (label: string, target: HistorySnapshot, from: HistorySnapshot): Promise<boolean> => {
     if (!target.files || !from.files) {
       await restore(target);
       return true;
     }
     return workspace !== null && restoreState(workspace, target.files, from.files, label);
   };
-  const undo = async () => {
-    const entry = past.at(-1);
-    if (!entry || !(await apply(`되돌리기(${entry.label})`, entry.before, entry.after))) return;
-    setHistory({ bundleId: bundle?.id ?? null, past: past.slice(0, -1), future: [...future, entry] });
-    announce(`되돌림: ${entry.label}`);
-  };
-  const redo = async () => {
-    const entry = future.at(-1);
-    if (!entry || !(await apply(`다시 하기(${entry.label})`, entry.after, entry.before))) return;
-    setHistory({ bundleId: bundle?.id ?? null, past: [...past, entry], future: future.slice(0, -1) });
-    announce(`다시 함: ${entry.label}`);
-  };
+  // 앞의 저장이 끝난 뒤의 기록을 읽습니다(enqueue).
+  const undo = () =>
+    enqueue(async () => {
+      const id = bundle?.id ?? null;
+      const entry = history.of(id).past.at(-1);
+      if (!entry || !(await apply(`되돌리기(${entry.label})`, entry.before, entry.after))) return;
+      history.undone(id, entry);
+      announce(`되돌림: ${entry.label}`);
+    });
+  const redo = () =>
+    enqueue(async () => {
+      const id = bundle?.id ?? null;
+      const entry = history.of(id).future.at(-1);
+      if (!entry || !(await apply(`다시 하기(${entry.label})`, entry.after, entry.before))) return;
+      history.redone(id, entry);
+      announce(`다시 함: ${entry.label}`);
+    });
   // ---------- 분류 체계(8.5, 15.11) ----------
   const taxonomyReason = editBlockReason(workspace, roadmap) ?? taxonomy?.blocked ?? lockReason;
   /** 저장했으면 true */
@@ -484,6 +520,22 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
   });
   const moveTaxonomyDialog = onTaxonomy('다른 방법군으로 옮기기', (node) => (taxonomyReason ? onDisabled('옮기기', taxonomyReason) : setTaxonomyDialog({ kind: 'move', node })));
   const openTaxonomyBody = onTaxonomy('본문 열기', (node) => navigate(`/db?open=${encodeURIComponent(node.id)}${bundle ? '&edit=1' : ''}`));
+  // ---------- 슬롯, 커버리지, 어휘(7절, 9절, 15.11) ----------
+  const slotReason = editReason ?? taxonomy?.blocked ?? null;
+  const addSlotTo = (task: string | null) => {
+    if (slotReason) return onDisabled('슬롯 더하기', slotReason);
+    if (!task || !file?.nodes.some((node) => node.id === task && node.type === 'task')) return onDisabled('슬롯 더하기', '작업 노드를 하나 고르세요. 슬롯은 작업에만 둡니다.');
+    if (!taxonomy?.vocab) return onDisabled('슬롯 더하기', '통제 어휘(content/roadmap/vocab.json)를 읽지 못했습니다. 문제 목록의 K-1을 보세요.');
+    if (taxonomy.taxonomy.roots.length === 0) return onDisabled('슬롯 더하기', '슬롯이 받을 방법군이 아직 없습니다. 왼쪽 "분류 체계" 탭에서 방법군을 먼저 만드세요.');
+    setSlotDialog({ kind: 'new', task });
+  };
+  const deleteSlot = (task: string, slot: RoadmapSlot) => {
+    if (slotReason) return onDisabled('슬롯 지우기', slotReason);
+    const used = recipesUsingSlot(taxonomy?.recipes ?? [], task, slot.id);
+    if (used.length > 0) return onDisabled('슬롯 지우기', `레시피 ${used.join(', ')}가 쓰는 슬롯입니다. 먼저 레시피를 고치세요(S-6).`);
+    setSlotDialog({ kind: 'delete', task, slot });
+  };
+  const uses = useMemo(() => (taxonomy && screen === 'vocab' ? termUses(taxonomy.taxonomy, file, taxonomy.recipes) : null), [taxonomy, file, screen]);
   const taxonomyPanel = (
     <TaxonomyPanel
       data={taxonomy}
@@ -853,6 +905,27 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
       run: () => setMode('compare'),
     },
     { id: 'view.toggle', group: '보기', label: '편집과 미리보기 바꾸기', keys: 'Mod+E', run: () => setMode(mode === 'edit' ? 'preview' : 'edit') },
+    { id: 'view.canvas', group: '화면', label: '캔버스 화면', checked: screen === 'canvas', radio: true, run: () => setScreen('canvas') },
+    {
+      id: 'view.coverage',
+      group: '화면',
+      label: '커버리지 화면',
+      description: '작업의 슬롯마다 고를 수 있는 방법이 몇 개인지 표로 봅니다(정책안 7.3).',
+      checked: screen === 'coverage',
+      radio: true,
+      disabledReason: taxonomy ? taxonomy.blocked : noRoadmap,
+      run: () => setScreen('coverage'),
+    },
+    {
+      id: 'view.vocab',
+      group: '화면',
+      label: '어휘 화면',
+      description: '방법과 슬롯이 함께 쓰는 통제 어휘를 더하고, 고치고, 폐기합니다(정책안 9절).',
+      checked: screen === 'vocab',
+      radio: true,
+      disabledReason: taxonomy ? taxonomy.blocked : noRoadmap,
+      run: () => setScreen('vocab'),
+    },
     { id: 'view.zoomIn', group: '보기', label: '확대', keys: '=', keyScope: 'canvas', disabledReason: noRoadmap, run: () => zoomBy(1) },
     { id: 'view.zoomOut', group: '보기', label: '축소', keys: '-', keyScope: 'canvas', disabledReason: noRoadmap, run: () => zoomBy(-1) },
     { id: 'view.zoom100', group: '보기', label: '100%로', keys: 'Shift+0', keyScope: 'canvas', disabledReason: noRoadmap, run: () => zoomTo(1) },
@@ -900,6 +973,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         radio: true,
         disabledReason: definition.disabledReason,
         run: () => {
+          setScreen('canvas');
           if (definition.id === 'decision') return openNode('add-decision', true);
           if (definition.id === 'deliverable') return openNode('add-deliverable', true);
           if (definition.id === 'connect') return startConnect();
@@ -945,6 +1019,15 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
           }),
         })),
     },
+    {
+      id: 'node.slots',
+      group: '노드',
+      label: '슬롯 보기',
+      description: '고른 작업의 슬롯을 오른쪽 "슬롯" 탭에 엽니다(정책안 7절).',
+      disabledReason: singleNode?.type === 'task' ? null : '작업 노드를 하나 고르세요.',
+      run: () => singleNode && openSlot(singleNode.id, null),
+    },
+    { id: 'node.addSlot', group: '노드', label: '슬롯 더하기…', disabledReason: slotReason ?? (singleNode?.type === 'task' ? null : '작업 노드를 하나 고르세요.'), run: () => addSlotTo(singleNode?.id ?? null) },
     { id: 'node.addDecision', group: '노드', label: '판단 더하기…', disabledReason: editReason, run: () => openNode('add-decision') },
     { id: 'node.addDeliverable', group: '노드', label: '최종 산출물 더하기…', disabledReason: editReason, run: () => openNode('add-deliverable') },
     { id: 'edge.add', group: '엣지', label: '엣지 잇기…', disabledReason: editReason, run: openConnect },
@@ -1062,6 +1145,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     { id: 'help.editing', group: '도움말', label: '로드맵 고치기 도움말', description: '편집 묶음, 도구와 키, 끌지 않는 길, 보기 모드, 반영을 한 글로 봅니다(정책안 20절).', run: () => setHelp({ topic: 'editing', anchor: null }) },
     { id: 'help.rules', group: '도움말', label: '검사 규칙 설명', description: '규칙 번호(N·E·G·H·S·M·K·Q)마다 뜻과 고치는 법(정책안 20.4).', run: () => setHelp({ topic: 'rules', anchor: null }) },
     { id: 'help.methods', group: '도움말', label: '방법과 분류 체계 도움말', description: '방법군·방법 만들기, 속성 폼, 공개 기준, 데이터베이스 편집기와 나눠 고치기(정책안 8절).', run: () => setHelp({ topic: 'methods', anchor: null }) },
+    { id: 'help.slots', group: '도움말', label: '슬롯, 커버리지, 어휘 도움말', description: '작업에 슬롯 두기, 방법이 모자란 곳 보기, 통제 어휘 고치기(정책안 7절, 9절).', run: () => setHelp({ topic: 'slots', anchor: null }) },
     { id: 'help.shortcuts', group: '도움말', label: '단축키 안내', keys: 'Mod+Shift+/', run: () => setShortcutsOpen(true) },
     { id: 'help.shortcutsCanvas', group: '도움말', label: '단축키 안내(캔버스)', keys: '?', keyScope: 'canvas', run: () => setShortcutsOpen(true) },
     { id: 'help.palette', group: '도움말', label: '명령 팔레트', keys: 'Mod+P', run: () => setPaletteOpen(true) },
@@ -1089,6 +1173,11 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         cmd('view.compare'),
         cmd('view.toggle'),
         SEPARATOR,
+        menuLabel('화면'),
+        cmd('view.canvas'),
+        cmd('view.coverage'),
+        cmd('view.vocab'),
+        SEPARATOR,
         cmd('view.zoomIn'),
         cmd('view.zoomOut'),
         cmd('view.zoom100'),
@@ -1112,7 +1201,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     {
       id: 'node',
       label: '노드',
-      entries: [cmd('node.props'), cmd('node.openInDb'), SEPARATOR, cmd('node.addDecision'), cmd('node.addDeliverable'), SEPARATOR, cmd('node.optional'), cmd('node.up'), cmd('node.down'), SEPARATOR, menuLabel('옮기기(화살표 20px, Shift 100px)'), cmd('node.moveUp'), cmd('node.moveDown'), cmd('node.moveLeft'), cmd('node.moveRight')],
+      entries: [cmd('node.props'), cmd('node.openInDb'), SEPARATOR, cmd('node.slots'), cmd('node.addSlot'), SEPARATOR, cmd('node.addDecision'), cmd('node.addDeliverable'), SEPARATOR, cmd('node.optional'), cmd('node.up'), cmd('node.down'), SEPARATOR, menuLabel('옮기기(화살표 20px, Shift 100px)'), cmd('node.moveUp'), cmd('node.moveDown'), cmd('node.moveLeft'), cmd('node.moveRight')],
     },
     { id: 'edge', label: '엣지', entries: [cmd('edge.add'), SEPARATOR, cmd('edge.source'), cmd('edge.target'), SEPARATOR, cmd('edge.label'), cmd('edge.reverse'), SEPARATOR, cmd('edge.shapeEdit'), cmd('edge.shape')] },
     { id: 'layout', label: '배치', entries: [cmd('tool.autoLayout'), cmd('layout.reset'), cmd('layout.fitPhase')] },
@@ -1141,12 +1230,12 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         cmd('focus.topbar'),
       ],
     },
-    { id: 'help', label: '도움말', entries: [cmd('help.panel'), cmd('help.editing'), cmd('help.methods'), cmd('help.rules'), cmd('help.shortcuts'), cmd('help.palette'), SEPARATOR, cmd('help.about')] },
+    { id: 'help', label: '도움말', entries: [cmd('help.panel'), cmd('help.editing'), cmd('help.methods'), cmd('help.slots'), cmd('help.rules'), cmd('help.shortcuts'), cmd('help.palette'), SEPARATOR, cmd('help.about')] },
   ];
 
   // 단축키: 명령 목록에서 찾습니다. 한 글자 키는 캔버스·도구 상자에 포커스가 있을 때만 동작합니다(WCAG 2.1.4).
   const commandsRef = useRef(commands);
-  const dialogsOpen = paletteOpen || shortcutsOpen || dialog !== null || taxonomyDialog !== null || help !== null;
+  const dialogsOpen = paletteOpen || shortcutsOpen || dialog !== null || taxonomyDialog !== null || slotDialog !== null || help !== null;
   useEffect(() => {
     commandsRef.current = commands;
   });
@@ -1154,8 +1243,8 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || dialogsOpen) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
-      const inCanvasScope = Boolean(target?.closest('[data-region="canvas"], [data-region="toolbox"]'));
-      if (event.code === 'Space' && target?.matches('[data-region="canvas"]')) {
+      const inCanvasScope = Boolean(target?.closest('[data-region="canvas"]:not([data-screen]), [data-region="toolbox"]'));
+      if (event.code === 'Space' && target?.matches('[data-region="canvas"]:not([data-screen])')) {
         event.preventDefault();
         setSpaceHeld(true);
         return;
@@ -1241,7 +1330,9 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         commands={commandMap}
         changed={workspace?.bundle ? workspace.drafts.length + workspace.assets.length : null}
         base={base}
+        screen={extended ? screen : null}
         problemCount={problems.length}
+        problemLevel={problems.some((item) => item.level === 'error') ? 'error' : problems.some((item) => item.level === 'warning') ? 'warning' : problems.length ? 'notice' : null}
         onProblems={() => {
           setLayout({ ...layout, bottom: true });
           setBottomTab('problems');
@@ -1253,6 +1344,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
         <Toolbox
           tool={tool}
           onTool={(next) => {
+            setScreen('canvas');
             if (next === 'decision') return openNode('add-decision', true);
             if (next === 'deliverable') return openNode('add-deliverable', true);
             if (next === 'connect') return startConnect();
@@ -1284,61 +1376,103 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
               </button>
             </p>
           ) : null}
-          <FlowCanvas
-            siteView={siteView}
-            view={view}
-            empty={empty}
-            tool={tool}
-            panning={spaceHeld}
-            mode={mode}
-            editable={!editReason}
-            viewport={viewport}
-            onViewport={setViewport}
-            onResize={setSize}
-            selection={selection}
-            onSelectionChange={(next) => {
-              setSelection(next);
-              // 화살표를 누르면 모양을 바로 고칠 수 있게 속성 탭을 보입니다(도움말 탭을 보고 있었어도).
-              const only = next.size === 1 ? [...next][0] : undefined;
-              if (mode === 'edit' && only && view?.edges.some((edge) => edge.id === only)) setRightTab('props');
-            }}
-            onActivate={activate}
-            onDoubleClick={onCanvasDoubleClick}
-            flow={flow}
-            onFlow={setFlowStart}
-            showGrid={layout.grid}
-            showMinimap={layout.minimap}
-            problemsByTarget={problemsByTarget}
-            arrowsMoveSelection={movable}
-            onZoomStep={zoomBy}
-            onZoomReset={() => zoomTo(1)}
-            onFit={fitAll}
-            onMoveNodes={moveNodes}
-            onResizePhase={resizeBox}
-            connectReason={connectReason}
-            onConnectNodes={connectNodes}
-            onPlace={place}
-            connectFrom={connectFrom}
-            onConnectStart={(id) => {
-              setConnectFrom(id);
-              announce(`엣지 잇기: 출발 ${titleOf(id)}. 도착 노드를 누르세요.`);
-            }}
-            onConnectCancel={() => {
-              setConnectFrom(null);
-              setTool('select');
-            }}
-            inline={inline}
-            onInlineCommit={commitInline}
-            onInlineCancel={() => setInline(null)}
-            compare={mode === 'compare' ? compare : null}
-            shapeOfEdge={(id) => shapeOf(file?.edges.find((edge) => edge.id === id) ?? {})}
-            onEdgeShape={(id, shape) => runEdit('화살표 모양 고치기', (current) => setEdgeShape(current, id, shape))}
-            shapePreview={shapePreview}
-            onRejected={(reason) => onDisabled('캔버스', reason)}
-          />
+          {screen !== 'canvas' && taxonomy ? (
+            <div className="ps-screen" data-region="canvas" data-screen={screen} tabIndex={-1}>
+              {screen === 'coverage' && file && roadmap?.catalog ? (
+                <CoverageView
+                  rows={coverageRows(file, roadmap.catalog, taxonomy.taxonomy, orderOf)}
+                  taxonomy={taxonomy.taxonomy}
+                  vocab={taxonomy.vocab}
+                  titleOf={titleOf}
+                  selected={singleNode?.id ?? null}
+                  editReason={slotReason}
+                  onOpen={openSlot}
+                  onAdd={(task) => {
+                    openSlot(task, null);
+                    addSlotTo(task);
+                  }}
+                />
+              ) : screen === 'vocab' && taxonomy.vocab && uses ? (
+                <VocabView
+                  vocab={taxonomy.vocab}
+                  base={taxonomy.baseVocab}
+                  uses={uses}
+                  pageIds={workspace ? workspace.overlay.kb.pages.filter((page) => page.root === 'content/kb').map((page) => page.id) : []}
+                  group={vocabGroup}
+                  onGroup={(group) => {
+                    setVocabGroup(group);
+                    setMarkedTerm(null);
+                  }}
+                  marked={markedTerm}
+                  editReason={taxonomyReason}
+                  onEdit={(label, change) => void runTaxonomy(label, () => saveVocab(workspace!, change, label))}
+                  onOpenUse={(item) => {
+                    const [task = '', slot = ''] = item.id.split('.');
+                    if (item.kind === 'slot') openSlot(task, slot);
+                    else pick(item.id);
+                  }}
+                />
+              ) : (
+                <p className="ps-empty p-4">이 화면의 자료를 읽지 못했습니다. 문제 목록을 보세요.</p>
+              )}
+            </div>
+          ) : (
+            <FlowCanvas
+              siteView={siteView}
+              view={view}
+              empty={empty}
+              tool={tool}
+              panning={spaceHeld}
+              mode={mode}
+              editable={!editReason}
+              viewport={viewport}
+              onViewport={setViewport}
+              onResize={setSize}
+              selection={selection}
+              onSelectionChange={(next) => {
+                setSelection(next);
+                // 화살표를 누르면 모양을 바로 고칠 수 있게 속성 탭을 보입니다(도움말 탭을 보고 있었어도).
+                const only = next.size === 1 ? [...next][0] : undefined;
+                if (mode === 'edit' && only && view?.edges.some((edge) => edge.id === only)) setRightTab('props');
+              }}
+              onActivate={activate}
+              onDoubleClick={onCanvasDoubleClick}
+              flow={flow}
+              onFlow={setFlowStart}
+              showGrid={layout.grid}
+              showMinimap={layout.minimap}
+              problemsByTarget={problemsByTarget}
+              arrowsMoveSelection={movable}
+              onZoomStep={zoomBy}
+              onZoomReset={() => zoomTo(1)}
+              onFit={fitAll}
+              onMoveNodes={moveNodes}
+              onResizePhase={resizeBox}
+              connectReason={connectReason}
+              onConnectNodes={connectNodes}
+              onPlace={place}
+              connectFrom={connectFrom}
+              onConnectStart={(id) => {
+                setConnectFrom(id);
+                announce(`엣지 잇기: 출발 ${titleOf(id)}. 도착 노드를 누르세요.`);
+              }}
+              onConnectCancel={() => {
+                setConnectFrom(null);
+                setTool('select');
+              }}
+              inline={inline}
+              onInlineCommit={commitInline}
+              onInlineCancel={() => setInline(null)}
+              compare={mode === 'compare' ? compare : null}
+              shapeOfEdge={(id) => shapeOf(file?.edges.find((edge) => edge.id === id) ?? {})}
+              onEdgeShape={(id, shape) => runEdit('화살표 모양 고치기', (current) => setEdgeShape(current, id, shape))}
+              shapePreview={shapePreview}
+              onRejected={(reason) => onDisabled('캔버스', reason)}
+            />
+          )}
           {layout.bottom ? (
             <section aria-label="아래 패널" className="ps-panel ps-panel-bottom" data-region="bottom">
-              <BottomPanel problems={problems} loaded={Boolean(view)} tab={bottomTab} onTab={setBottomTab} onPick={pick} onRuleHelp={(rule) => setHelp({ topic: 'rules', anchor: `help-rules-${rule.toLowerCase()}` })} />
+              <BottomPanel problems={problems} loaded={Boolean(view)} tab={bottomTab} onTab={setBottomTab} onPick={openProblem} onCoverage={extended ? () => setScreen('coverage') : undefined} onRuleHelp={(rule) => setHelp({ topic: 'rules', anchor: `help-rules-${rule.toLowerCase()}` })} />
             </section>
           ) : null}
         </main>
@@ -1363,6 +1497,24 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
               }
               readOnlyReason={editReason}
               taxonomyForm={taxonomyForm}
+              slotPanel={
+                file && singleNode?.type === 'task' ? (
+                  <SlotPanel
+                    key={singleNode.id}
+                    file={file}
+                    task={singleNode.id}
+                    data={taxonomy}
+                    catalog={roadmap?.catalog ?? null}
+                    open={slotId}
+                    onOpen={setSlotId}
+                    editReason={slotReason}
+                    onEdit={runEdit}
+                    onAdd={() => addSlotTo(singleNode.id)}
+                    onDelete={(slot) => deleteSlot(singleNode.id, slot)}
+                    onDisabled={onDisabled}
+                  />
+                ) : null
+              }
               extraTabs={workerPanel ? [{ id: 'worker', label: '작업자 제안', content: workerPanel }] : []}
               view={view}
               selection={selection}
@@ -1479,6 +1631,32 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
           }}
         />
       ) : null}
+      {slotDialog?.kind === 'new' && file && taxonomy?.vocab ? (
+        <NewSlotDialog
+          file={file}
+          task={slotDialog.task}
+          taskTitle={titleOf(slotDialog.task)}
+          taxonomy={taxonomy.taxonomy}
+          vocab={taxonomy.vocab}
+          onCancel={() => setSlotDialog(null)}
+          onConfirm={(slot) => {
+            const { task } = slotDialog;
+            setSlotDialog(null);
+            void runEdit(`슬롯 더하기: ${slot.title}`, (current) => addSlot(current, task, slot)).then((ok) => ok && openSlot(task, slot.id));
+          }}
+        />
+      ) : null}
+      {slotDialog?.kind === 'delete' ? (
+        <DeleteDialog
+          items={[`작업 "${titleOf(slotDialog.task)}"의 슬롯 "${slotDialog.slot.title}"(${slotDialog.slot.id})을 지웁니다.`, '방법과 방법군은 그대로 남습니다. 되돌리기(Ctrl/⌘+Z)로 되살릴 수 있습니다.']}
+          onCancel={() => setSlotDialog(null)}
+          onConfirm={() => {
+            const { task, slot } = slotDialog;
+            setSlotDialog(null);
+            void runEdit(`슬롯 지우기: ${slot.title}`, (current) => removeSlot(current, task, slot.id));
+          }}
+        />
+      ) : null}
       {taxonomyDialog?.kind === 'new' && taxonomy?.vocab && workspace ? (
         <NewNodeDialog
           kind={taxonomyDialog.what}
@@ -1555,6 +1733,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
           { keys: 'Alt+ArrowUp', label: '차례 바꾸기(Alt+↑·↓)', group: '분류 체계' },
           { keys: 'Mod+X', label: '옮길 것 정하기. 넣을 방법군에서 Mod+V', group: '분류 체계' },
           { keys: 'F2', label: '새로 만든 것의 id 바꾸기', group: '분류 체계' },
+          { keys: 'Alt+ArrowUp', label: '슬롯 차례 바꾸기(Alt+↑·↓)', group: '슬롯' },
         ]}
         onClose={() => setShortcutsOpen(false)}
       />

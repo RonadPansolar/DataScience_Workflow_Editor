@@ -43,14 +43,14 @@ const without = (value: Record<string, unknown>, key: string) => Object.fromEntr
 const params = (value: unknown): MethodParam[] => (Array.isArray(value) ? value.filter((item): item is MethodParam => Boolean(item) && typeof item === 'object') : []);
 
 /** 어휘 순서대로 켜고 끕니다. */
-function toggled(values: readonly { readonly key: string }[], now: readonly string[], key: string, on: boolean): string[] {
+export function toggled(values: readonly { readonly key: string }[], now: readonly string[], key: string, on: boolean): string[] {
   const next = new Set(now);
   if (on) next.add(key);
   else next.delete(key);
   return [...values.map((value) => value.key).filter((item) => next.has(item)), ...[...next].filter((item) => !values.some((value) => value.key === item))];
 }
 
-function Group({ label, code, required, missing, hint, children }: { label: string; code: string; required?: boolean; missing?: boolean; hint?: ReactNode; children: ReactNode }) {
+export function Group({ label, code, required, missing, hint, children }: { label: string; code: string; required?: boolean; missing?: boolean; hint?: ReactNode; children: ReactNode }) {
   return (
     <fieldset className="ps-form-group" data-field={code}>
       <legend>
@@ -63,7 +63,7 @@ function Group({ label, code, required, missing, hint, children }: { label: stri
   );
 }
 
-function VocabChecks({ vocab, group, value, onToggle }: { vocab: Vocab; group: keyof Vocab; value: readonly string[]; onToggle: (key: string, on: boolean) => void }) {
+export function VocabChecks({ vocab, group, value, onToggle }: { vocab: Vocab; group: keyof Vocab; value: readonly string[]; onToggle: (key: string, on: boolean) => void }) {
   return (
     <div className="ps-form-checks">
       {vocab[group]
@@ -361,7 +361,7 @@ function FamilyForm({ node, data, roadmap, editReason, onOpenBody, onStep, onPic
           ))}
         </ul>
       ) : (
-        <p className="ps-empty">이 방법군을 받는 작업 슬롯이 아직 없습니다. 슬롯은 다음 판에서 만듭니다.</p>
+        <p className="ps-empty">이 방법군을 받는 작업 슬롯이 아직 없습니다. 캔버스에서 작업을 고르고 오른쪽 "슬롯" 탭에서 만듭니다.</p>
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-import { CircleAlert, Download, Eye, GitCompare, Keyboard, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Undo2 } from 'lucide-react';
+import { BookA, CircleAlert, CircleCheck, Download, Eye, GitCompare, Info, Keyboard, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Table2, TriangleAlert, Undo2, Waypoints } from 'lucide-react';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Command } from '../shared/commands.ts';
 import { ariaKeys, formatKeys } from '../shared/keys.ts';
@@ -164,8 +164,12 @@ interface OptionsBarProps {
   readonly flowActive: boolean;
   readonly onClearFlow: () => void;
   readonly mode: ViewMode;
+  /** 캔버스 자리의 화면(14.5). 라이브러리가 확장을 받지 않으면 null이라 탭을 보이지 않습니다. */
+  readonly screen: ScreenId | null;
   readonly base: string | null;
   readonly problemCount: number;
+  /** 문제 가운데 가장 무거운 등급. 없으면 null */
+  readonly problemLevel: 'error' | 'warning' | 'notice' | null;
   readonly onProblems: () => void;
   readonly selectionText: string;
   readonly onDisabled: (label: string, reason: string) => void;
@@ -188,6 +192,19 @@ const MODES: { id: ViewMode; command: string; label: string; keys: string; icon:
   },
 ];
 
+export type ScreenId = 'canvas' | 'coverage' | 'vocab';
+export const SCREENS: readonly { readonly id: ScreenId; readonly command: string; readonly label: string; readonly icon: typeof Pencil; readonly description: string }[] = [
+  { id: 'canvas', command: 'view.canvas', label: '캔버스', icon: Waypoints, description: '로드맵의 구조를 봅니다.' },
+  { id: 'coverage', command: 'view.coverage', label: '커버리지', icon: Table2, description: '작업의 슬롯마다 고를 수 있는 방법이 몇 개인지 봅니다.' },
+  { id: 'vocab', command: 'view.vocab', label: '어휘', icon: BookA, description: '방법과 슬롯이 함께 쓰는 낱말(통제 어휘)을 더하고 고칩니다.' },
+];
+
+const PROBLEM_LEVEL = {
+  error: { icon: CircleAlert, className: 'has-problems', name: '오류 있음' },
+  warning: { icon: TriangleAlert, className: 'has-warnings', name: '오류 없음, 경고 있음' },
+  notice: { icon: Info, className: '', name: '오류와 경고 없음, 알림만 있음' },
+} as const;
+
 export function OptionsBar(props: OptionsBarProps) {
   const Icon = props.tool.icon;
   const reasonOf = (id: string) => props.commands.get(id)?.disabledReason ?? null;
@@ -198,6 +215,8 @@ export function OptionsBar(props: OptionsBarProps) {
     else command.run();
   };
   const exportReason = reasonOf('file.export');
+  const problem = props.problemLevel ? PROBLEM_LEVEL[props.problemLevel] : null;
+  const ProblemIcon = problem?.icon ?? CircleCheck;
   return (
     <div role="group" aria-label="옵션 막대" className="ps-options" data-region="topbar" tabIndex={-1}>
       <div className="ps-options-tool">
@@ -205,7 +224,7 @@ export function OptionsBar(props: OptionsBarProps) {
         <span className="font-semibold">{props.tool.label}</span>
         <kbd>{formatKeys(props.tool.keys)}</kbd>
       </div>
-      <span className="ps-options-hint">{props.tool.hint}</span>
+      <span className="ps-options-hint" title={props.tool.hint}>{props.tool.hint}</span>
       {props.tool.id === 'flow' ? (
         <div role="group" aria-label="흐름 방향" className="ps-segment">
           {(
@@ -227,6 +246,20 @@ export function OptionsBar(props: OptionsBarProps) {
         <span className="ps-options-selection">{props.selectionText}</span>
       )}
       <div className="ml-auto flex flex-wrap items-center gap-2">
+        {props.screen ? (
+          <div role="group" aria-label="화면" className="ps-segment">
+            {SCREENS.map((screen) => (
+              <Tooltip key={screen.id} label={`${screen.label} 화면`} description={screen.description} reason={reasonOf(screen.command)}>
+                {(trigger) => (
+                  <button {...trigger} type="button" className="ps-segment-item" aria-pressed={props.screen === screen.id} aria-disabled={reasonOf(screen.command) ? true : undefined} onClick={run(screen.command)}>
+                    <screen.icon className="size-3.5" aria-hidden="true" />
+                    {screen.label}
+                  </button>
+                )}
+              </Tooltip>
+            ))}
+          </div>
+        ) : null}
         <div role="group" aria-label="보기 모드" className="ps-segment">
           {MODES.map((mode) => (
             <Tooltip key={mode.id} label={`${mode.label} 모드`} keys={mode.keys} description={mode.description} reason={reasonOf(mode.command)}>
@@ -264,8 +297,8 @@ export function OptionsBar(props: OptionsBarProps) {
         <span className="ps-options-base" title="반영될 판: 불러온 라이브러리의 기준 커밋">
           반영될 판 <code>{props.base ?? '없음'}</code>
         </span>
-        <button type="button" className={`ps-chip-button ${props.problemCount ? 'has-problems' : ''}`} onClick={props.onProblems}>
-          <CircleAlert className="size-3.5" aria-hidden="true" />
+        <button type="button" className={`ps-chip-button ${problem?.className ?? ''}`} title={problem?.name} data-level={props.problemLevel ?? 'none'} onClick={props.onProblems}>
+          <ProblemIcon className="size-3.5" aria-hidden="true" />
           문제 {props.problemCount}
           <span className="sr-only"> 목록 보기</span>
         </button>

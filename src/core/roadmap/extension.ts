@@ -44,6 +44,10 @@ export interface ExtensionIssue {
   readonly target: string | null;
   readonly message: string;
   readonly file: string;
+  /** target 작업의 슬롯 id */
+  readonly slot?: string;
+  /** 어휘 값 `{묶음}.{값}` */
+  readonly term?: string;
 }
 
 /** 불러온 파일에서 어휘와 레시피를 모읍니다. */
@@ -214,6 +218,13 @@ function toBase(roadmap: RoadmapFile | null, kb: KbIndex, files: ExtensionFiles,
   };
 }
 
+/** 문제가 난 슬롯의 id나 어휘 값(`{묶음}.{값}`). 문제를 고르면 그 화면의 그 자리를 엽니다(12.7). */
+function placeOf(file: string, target: string | null): { slot?: string; term?: string } {
+  if (!target) return {};
+  if (file === ROADMAP_FILE && target.includes('.')) return { slot: target.slice(target.indexOf('.') + 1) };
+  return file === VOCAB_PATH ? { term: target } : {};
+}
+
 const slotTask = (target: string) => target.slice(0, target.indexOf('.') < 0 ? undefined : target.indexOf('.'));
 
 /** 확장 규칙(S·M·K·Q)을 봅니다. 기준은 불러온 main이라 K-2·K-3·S-6·M-1·M-5까지 나옵니다. */
@@ -231,6 +242,7 @@ export function checkExtensionRules(input: ExtensionInput & { readonly roadmap: 
       target: finding.file === ROADMAP_FILE && target ? slotTask(target) : isMethodPath(finding.file) ? target : null,
       message: finding.message,
       file: finding.file,
+      ...placeOf(finding.file, target),
     });
   }
   return { issues, catalog };

@@ -11,6 +11,12 @@ export interface RoadmapProblem {
   readonly message: string;
   /** 문제가 난 노드나 엣지 id */
   readonly target: string | null;
+  /** 규칙 번호 */
+  readonly rule?: string;
+  /** 문제가 난 슬롯의 id(target은 그 작업) */
+  readonly slot?: string;
+  /** 문제가 난 어휘 값 `{묶음}.{값}` */
+  readonly term?: string;
 }
 
 export function checkRoadmap(roadmap: RoadmapFile, hasPage: (id: string) => boolean): RoadmapProblem[] {
