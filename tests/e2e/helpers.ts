@@ -104,3 +104,12 @@ export async function sourceMode(page: Page): Promise<void> {
   await expect(page.getByTestId('mode-source')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('page-editor-text').locator('.cm-line').first()).toBeVisible();
 }
+
+/** 두 편집기는 창을 꽉 채우고 칸 안에서만 스크롤합니다. 문서 전체가 창보다 커지면 화면 틀 밖으로 밀려날 수 있습니다. */
+export async function expectNoPageScroll(page: Page, where: string): Promise<void> {
+  const over = await page.evaluate(() => {
+    const root = document.scrollingElement!;
+    return { down: root.scrollHeight - root.clientHeight, right: root.scrollWidth - root.clientWidth };
+  });
+  expect(over, `${where}: 창 전체에 스크롤이 생김`).toEqual({ down: 0, right: 0 });
+}

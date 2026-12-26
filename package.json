@@ -1,6 +1,6 @@
 {
   "name": "datascience-workflow-editor",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "private": true,
   "description": "DataScience 작업 프로세스 라이브러리 편집기 웹앱. 서버 없이 브라우저에서 도는 정적 웹앱입니다.",
   "license": "MIT",
