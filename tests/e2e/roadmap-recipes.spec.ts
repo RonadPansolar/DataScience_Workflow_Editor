@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { readChangeBundle } from '../../src/core/bundle/read.ts';
 import { expectClearControls, expectNoAxeViolations, expectNoPageScroll, watchPage } from './helpers.ts';
 import { createBundle, extensionFiles, loadRoadmapLibrary, methodFiles, openProblems, slottedRoadmap } from './roadmap-helpers.ts';
@@ -182,6 +182,70 @@ test('고칠 파라미터가 없는 방법에는 "다른 값으로 하나 더 �
   await slot.getByRole('checkbox', { name: /KNN/ }).check();
   await again('KNN').locator('summary').click();
   await expect(again('KNN').getByRole('button', { name: '다른 값으로 하나 더 견주기' })).toBeVisible();
+});
+
+test('"고칠 것"에 커서를 올리면 바로 아래에 까닭과 할 일이 보인다', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await loadRoadmapLibrary(page, [...extensionFiles(), ...methodFiles(), slottedRoadmap()]);
+  await createBundle(page);
+  await page.goto('./#/roadmap');
+  await page.getByRole('group', { name: '화면', exact: true }).getByRole('button', { name: '레시피' }).click();
+  await page.getByTestId('recipes').getByRole('button', { name: '레시피 만들기' }).click();
+  const dialog = page.getByTestId('recipe-dialog');
+  await dialog.getByTestId('recipe-title').fill('고객 이탈 예측 기본 실험');
+  await dialog.getByTestId('recipe-id').fill('recipe-churn-test');
+  await dialog.getByRole('button', { name: '레시피 만들기' }).click();
+  const composer = page.getByTestId('recipe-composer');
+  const state = composer.getByTestId('recipe-state');
+  const box = composer.getByRole('tooltip');
+  await expect(state).toHaveText(/고칠 것 1/);
+
+  // 시험용 Firefox는 화면이 다시 그려질 때 커서가 떠난 것처럼 알릴 때가 있어(실제 Firefox에서는 상자가 그대로 남음) 다시 올려 봅니다.
+  const hoverUntilShown = (label: Locator, tip: Locator) =>
+    expect(async () => {
+      await page.mouse.move(700, 850);
+      await label.hover();
+      await expect(tip).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 20_000 });
+
+  // 0.5초가 지나야 보이고, 문구 바로 아래에 뜹니다. 상자로 커서를 옮겨도 남아 있습니다.
+  await state.hover();
+  await page.waitForTimeout(200);
+  await expect(box).toBeHidden();
+  await hoverUntilShown(state, box);
+  await expect(box).toContainText('아직 고르지 않았습니다');
+  await expect(box).toContainText('1개 이상 켜세요');
+  const [label, under] = [(await state.boundingBox())!, (await box.boundingBox())!];
+  expect(under.y - (label.y + label.height)).toBeGreaterThanOrEqual(0);
+  expect(under.y - (label.y + label.height)).toBeLessThan(12);
+  expect(Math.abs(under.x - label.x)).toBeLessThan(2);
+  await expectNoAxeViolations(page);
+  await expect(async () => {
+    await hoverUntilShown(state, box);
+    await box.hover({ timeout: 2000 });
+    await page.waitForTimeout(400);
+    await expect(box).toBeVisible({ timeout: 100 });
+  }).toPass({ timeout: 20_000 });
+  await page.mouse.move(700, 850);
+  await expect(box).toBeHidden();
+
+  // 누르거나 키보드로 옮겨 가면 기다리지 않고, Esc로 닫습니다.
+  await state.click();
+  await expect(box).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(box).toBeHidden();
+  await expectClearControls(page, '레시피 상태');
+
+  // 목록에서도 같은 상자가 보이고, 고르고 나면 문구가 바뀝니다.
+  await composer.getByRole('button', { name: '목록' }).click();
+  const list = page.getByTestId('recipes');
+  await hoverUntilShown(list.getByTestId('recipe-state'), list.getByRole('tooltip'));
+  await expect(list.getByRole('tooltip')).toContainText('아직 고르지 않았습니다');
+  await expectClearControls(page, '레시피 목록');
+  await list.getByRole('button', { name: '고객 이탈 예측 기본 실험', exact: true }).click();
+  await composer.locator('[data-slot]').getByRole('checkbox', { name: /^로지스틱 회귀/ }).check();
+  await expect(composer).toContainText('반영할 수 있음');
+  await expect(state).toHaveCount(0);
 });
 
 test('편집 묶음이 없으면 레시피를 볼 수만 있다', async ({ page }) => {

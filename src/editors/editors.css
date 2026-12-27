@@ -35,6 +35,12 @@
 .editor-tooltip-right {
   transform: translateY(-50%);
 }
+.editor-tooltip-wide {
+  width: max-content;
+  max-width: min(384px, calc(100vw - 16px));
+  padding: 10px 12px;
+  font-size: 13px;
+}
 .editor-tooltip-keys {
   align-self: flex-start;
   padding: 0 5px;
@@ -3827,6 +3833,33 @@ button.obs-link-row:hover {
 }
 .ps-light .ps-cover-ok {
   color: #065f46;
+}
+/* 까닭을 보여 주는 상태 표시: 커서를 올리거나 누를 수 있음을 테두리와 화살표로 알립니다. */
+.ps-state-why {
+  min-height: 26px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: 999px;
+  font-size: 13px;
+}
+.ps-state-why:hover {
+  background: var(--ps-hover);
+}
+.ps-why {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+}
+.ps-why li {
+  display: grid;
+  gap: 1px;
+}
+.ps-why-todo {
+  color: #d4d4d8;
+}
+.ps-recipe-problems .ps-why-todo {
+  display: block;
+  color: var(--ps-muted);
 }
 .ps-vocab-tabs {
   margin-top: 10px;

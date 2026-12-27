@@ -10,13 +10,14 @@ import type { RecipeEntry, TaxonomyWorkspace } from '../../app/taxonomy-actions.
 import type { RoadmapProblem } from '../../core/roadmap/checks.ts';
 import type { RoadmapFile } from '../../core/roadmap/schema.ts';
 import {
-  addBack, adviceFor, applyRecipeChange, backTasks, combinationCount, duplicateOption, fitnessOf, fitnessStates, methodsFor, missingTasks, moveProblem, moveStep, paramFromText, parseRecipe, readSequenceFile, recipeIdProblem, removeOption, removeStep, restoreTask,
-  setMode, setNote, setOmitReason, setParam, toggleMethod, unfilledSlots, type MethodInfo, type RecipeChange, type RecipeOption, type RecipeSave, type RecipeStep, type RecipeTask,
+  addBack, adviceFor, applyRecipeChange, backTasks, combinationCount, duplicateOption, explainProblem, fitnessOf, fitnessStates, methodsFor, missingTasks, moveProblem, moveStep, paramFromText, parseRecipe, readSequenceFile, recipeIdProblem, removeOption, removeStep, restoreTask,
+  setMode, setNote, setOmitReason, setParam, toggleMethod, unfilledSlots, type MethodInfo, type ProblemReason, type RecipeChange, type RecipeOption, type RecipeSave, type RecipeStep, type RecipeTask,
 } from '../../core/roadmap/recipes.ts';
 import { SLOT_MODE_LABEL } from '../../core/roadmap/slots.ts';
 import { EXAMPLE_PROFILES, vocabLabel, type ExampleProfile } from '../../core/roadmap/taxonomy.ts';
 import { Fold, useHint } from '../shared/Fold.tsx';
 import { tidyId, tidyInput } from '../shared/tidy-input.ts';
+import { Tooltip } from '../shared/Tooltip.tsx';
 import { toggled, VocabChecks } from './MethodForm.tsx';
 import { usePendingEdits } from './pending-edits.ts';
 import { TextField } from './PropsEditor.tsx';
@@ -30,25 +31,50 @@ const BADGE = { fit: { mark: '✓', label: '적합' }, prep: { mark: '△', labe
 /** 이 레시피 때문에 난 문제 */
 export const problemsOf = (problems: readonly RoadmapProblem[], path: string): RoadmapProblem[] => problems.filter((problem) => problem.recipe === path);
 
-function RecipeState({ problems }: { problems: readonly RoadmapProblem[] }) {
-  const errors = problems.filter((problem) => problem.level === 'error').length;
-  const warnings = problems.filter((problem) => problem.level === 'warning').length;
-  if (errors)
-    return (
-      <span className="ps-cover-none">
-        <CircleAlert className="size-4" aria-hidden="true" /> 고칠 것 {errors}
-      </span>
-    );
-  if (warnings)
-    return (
-      <span className="ps-cover-few">
-        <TriangleAlert className="size-4" aria-hidden="true" /> 확인할 것 {warnings}
-      </span>
-    );
+/** 상자에 한 번에 보이는 까닭의 수 */
+const REASON_LIMIT = 4;
+
+/** 문제 하나의 까닭과 할 일 */
+export function ReasonLines({ reason }: { reason: ProblemReason }) {
   return (
-    <span className="ps-cover-ok">
-      <Check className="size-4" aria-hidden="true" /> 반영할 수 있음
-    </span>
+    <>
+      <span>{reason.what}</span>
+      {reason.todo ? <span className="ps-why-todo">{reason.todo}</span> : null}
+    </>
+  );
+}
+
+/** 반영할 수 있는지. 고칠 것이 있으면 커서를 0.5초 올리거나 누를 때, 키보드로는 옮겨 가면 바로 아래에 까닭을 보입니다(20.2). */
+function RecipeState({ problems, explain }: { problems: readonly RoadmapProblem[]; explain: (problem: RoadmapProblem) => ProblemReason }) {
+  const errors = problems.filter((problem) => problem.level === 'error');
+  const shown = errors.length ? errors : problems.filter((problem) => problem.level === 'warning');
+  if (shown.length === 0)
+    return (
+      <span className="ps-cover-ok">
+        <Check className="size-4" aria-hidden="true" /> 반영할 수 있음
+      </span>
+    );
+  const Icon = errors.length ? CircleAlert : TriangleAlert;
+  return (
+    <Tooltip
+      label={errors.length ? '이것을 고치면 반영할 수 있습니다' : '반영할 수 있지만 확인해 보세요'}
+      content={
+        <ul className="ps-why">
+          {shown.slice(0, REASON_LIMIT).map((problem) => (
+            <li key={problem.message}>
+              <ReasonLines reason={explain(problem)} />
+            </li>
+          ))}
+          {shown.length > REASON_LIMIT ? <li className="ps-why-todo">그 밖에 {shown.length - REASON_LIMIT}개는 레시피를 열면 오른쪽 "이 레시피의 문제"에 있습니다.</li> : null}
+        </ul>
+      }
+    >
+      {(trigger, showNow) => (
+        <button type="button" className={`ps-state-why ${errors.length ? 'ps-cover-none' : 'ps-cover-few'}`} data-testid="recipe-state" onClick={(event) => showNow(event.currentTarget)} {...trigger}>
+          <Icon className="size-4" aria-hidden="true" /> {errors.length ? '고칠 것' : '확인할 것'} {shown.length}
+        </button>
+      )}
+    </Tooltip>
   );
 }
 
@@ -131,15 +157,16 @@ export function RecipeDialog({ kind, taken, onConfirm, onCancel }: { kind: Recip
 /* ---------------- 목록 ---------------- */
 
 export function RecipeList({
-  recipes, unreadable, problems, vocab, slotCount, editReason, onOpen, onCreate, onDelete,
+  recipes, unreadable, problems, vocab, tasks, methods, titleOf, editReason, onOpen, onCreate, onDelete,
 }: {
   recipes: readonly RecipeEntry[];
   /** 연 레시피를 읽지 못한 까닭 */
   unreadable: string | null;
   problems: readonly RoadmapProblem[];
   vocab: Vocab | null;
-  /** 로드맵의 슬롯 수. 0이면 고를 것이 없음 */
-  slotCount: number;
+  tasks: readonly RecipeTask[];
+  methods: ReadonlyMap<string, MethodInfo>;
+  titleOf: (id: string) => string;
   editReason: string | null;
   onOpen: (path: string) => void;
   onCreate: (kind: RecipeDialogKind) => void;
@@ -168,7 +195,7 @@ export function RecipeList({
       ) : null}
       {recipes.length === 0 ? (
         <p className="ps-empty mt-3">
-          아직 레시피가 없습니다.{slotCount === 0 ? ' 커버리지 화면에서 슬롯을 먼저 만드세요. 슬롯이 있어야 방법을 고를 수 있습니다.' : ''}
+          아직 레시피가 없습니다.{tasks.every((task) => task.slots.length === 0) ? ' 커버리지 화면에서 슬롯을 먼저 만드세요. 슬롯이 있어야 방법을 고를 수 있습니다.' : ''}
         </p>
       ) : (
         <div className="ps-table-wrap" tabIndex={0} role="region" aria-label="레시피 표">
@@ -198,7 +225,7 @@ export function RecipeList({
                     <td>{recipe ? profileNote(recipe, vocab) : '읽지 못함'}</td>
                     <td>{recipe ? `${combinationCount(recipe)}번` : '–'}</td>
                     <td>
-                      <RecipeState problems={problemsOf(problems, entry.path)} />
+                      <RecipeState problems={problemsOf(problems, entry.path)} explain={(problem) => (recipe ? explainProblem(problem, recipe, tasks, methods, titleOf) : { what: problem.message, todo: null })} />
                     </td>
                     <td>
                       <MoreMenu label="더 보기" className="ps-button ps-button-sm">
@@ -568,7 +595,7 @@ export function RecipeComposer({
           <ArrowLeft className="size-3.5" aria-hidden="true" /> 목록
         </button>
         <h2 className="ps-screen-title">{recipe.title}</h2>
-        <RecipeState problems={problems} />
+        <RecipeState problems={problems} explain={(problem) => explainProblem(problem, recipe, tasks, methods, titleOf)} />
         <span className="flex-1" />
         <MoreMenu className="ps-button">
           <button type="button" disabled={Boolean(editReason)} onClick={() => onCreate({ kind: 'copy', recipe })}>복제…</button>

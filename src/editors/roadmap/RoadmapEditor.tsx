@@ -1506,7 +1506,9 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
                     unreadable={recipeEntry && recipeRead && 'problem' in recipeRead ? recipeRead.problem : null}
                     problems={problems}
                     vocab={taxonomy.vocab}
-                    slotCount={recipeTaskList.reduce((sum, task) => sum + task.slots.length, 0)}
+                    tasks={recipeTaskList}
+                    methods={recipeMethods}
+                    titleOf={titleOf}
                     editReason={taxonomyReason}
                     onOpen={openRecipe}
                     onCreate={askRecipe}
@@ -1642,7 +1644,7 @@ export function RoadmapEditor({ focus = null }: { readonly focus?: string | null
               }
               recipePanel={
                 recipeEntry && openedRecipe && taxonomy?.vocab ? (
-                  <RecipePanel key={recipeEntry.path} recipe={openedRecipe} tasks={recipeTaskList} methods={recipeMethods} data={taxonomy} problems={problemsOf(problems, recipeEntry.path)} editReason={taxonomyReason} onSave={saveOpenRecipe} />
+                  <RecipePanel key={recipeEntry.path} recipe={openedRecipe} tasks={recipeTaskList} methods={recipeMethods} data={taxonomy} problems={problemsOf(problems, recipeEntry.path)} titleOf={titleOf} editReason={taxonomyReason} onSave={saveOpenRecipe} />
                 ) : null
               }
               extraTabs={workerPanel ? [{ id: 'worker', label: '작업자 제안', content: workerPanel }] : []}
