@@ -254,7 +254,8 @@ export function convertFrontMatter(raw: string | null, ctx: ConvertContext, repo
       continue;
     }
     if (isEmpty(value)) {
-      if (spec.type === 'list' || spec.type === 'idlist' || spec.type === 'sources') {
+      // 빈 목록은 []로 남깁니다(P-3). 방법의 requires: []는 "필요한 조건 없음"이라는 뜻이고 공개 기준(M-6)이 봅니다.
+      if (spec.type === 'list' || spec.type === 'idlist' || spec.type === 'sources' || (spec.type === 'data' && Array.isArray(value))) {
         if (Array.isArray(value)) out[key] = [];
         else report.norm('P-12');
       } else if (spec.required) {
