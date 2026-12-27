@@ -6,7 +6,7 @@ import { buildKbIndex } from '../../src/core/kb/kb-index.ts';
 import { checkExtensionRules, writeRecipe } from '../../src/core/roadmap/extension.ts';
 import {
   adoptRecipe, addBack, adviceFor, allCombos, backTasks, combinationCount, comboAxes, duplicateOption, executionPlan, fitnessOf, fitnessStates, mayFollow, methodInfos, methodsFor, missingTasks, moveProblem, moveStep,
-  explainProblem, newRecipe, paramFromText, parseRecipe, parseSeeds, readableProblem, readSequenceFile, recipeIdProblem, recipePath, recipeTasks, removeOption, removeStep, restoreTask, setMetric, setMode, setNote, setParam, setStrategy, toggleCombo, toggleMethod, unfilledSlots,
+  explainProblem, newRecipe, paramFromText, parseRecipe, parseSeeds, readableProblem, readSequenceFile, recipeIdProblem, recipePath, recipeTasks, removeOption, removeStep, restoreTask, setMetric, setMode, setNote, setParam, setStrategy, suggestRecipeId, toggleCombo, toggleMethod, unfilledSlots,
 } from '../../src/core/roadmap/recipes.ts';
 import { formatIssue } from '../../src/core/roadmap/rules.ts';
 import { addSlot } from '../../src/core/roadmap/slots.ts';
@@ -55,11 +55,24 @@ describe('레시피 만들기', () => {
     expect(recipeIdProblem('recipe-a', [RECIPE.id])).toBeNull();
   });
 
+  it('새 id를 제안합니다: 복제한 레시피에 번호, 없으면 영문 제목이나 맞힐 변수(8.1, 32-1)', () => {
+    const taken = ['recipe-churn-baseline', 'recipe-churn-baseline-2'];
+    expect(suggestRecipeId({ origin: 'recipe-churn-baseline' }, [])).toBe('recipe-churn-baseline-2');
+    expect(suggestRecipeId({ origin: 'recipe-churn-baseline' }, taken)).toBe('recipe-churn-baseline-3');
+    expect(suggestRecipeId({ origin: 'recipe-churn-baseline-2' }, taken)).toBe('recipe-churn-baseline-3');
+    expect(suggestRecipeId({ origin: 'recipe-2' }, ['recipe-2'])).toBe('recipe-2-2');
+    expect(suggestRecipeId({ title: 'Churn Baseline' }, taken)).toBe('recipe-churn-baseline-3');
+    expect(suggestRecipeId({ title: '이탈 실험 A', target: 'churned' }, taken)).toBe('recipe-churned');
+    expect(suggestRecipeId({ title: '이탈 실험 A' }, taken)).toBeNull();
+    for (const id of [suggestRecipeId({ title: '  Sales: 2026!  ' }, [])!, suggestRecipeId({ origin: 'recipe-a' }, [])!]) expect(recipeIdProblem(id, [])).toBeNull();
+  });
+
   it('시퀀스 파일을 레시피로 가져오고, 모양이 틀리면 거부합니다(10.1, 12.5)', () => {
     const { kind: _kind, id: _id, ...rest } = RECIPE;
     const file = { ...rest, kind: 'dsl.sequence', id: 'seq-01JF8K2T6Y3Q', createdAt: '2026-12-27', basedOn: { ...RECIPE.basedOn, roadmapVersion: 1, catalogRef: 'abc', recipe: 'recipe-x' } };
     const opened = readSequenceFile(JSON.stringify(file));
     if (!('source' in opened)) throw new Error(opened.problem);
+    expect(opened.origin).toBe('recipe-x');
     const recipe = adoptRecipe(opened.source, { id: 'recipe-from-worker', title: '작업자 실험', roadmap: FILE, renamed: new Map([['knn-classifier', 'random-forest-classifier']]) });
     expect(recipe).toMatchObject({ kind: 'dsl.recipe', id: 'recipe-from-worker', basedOn: { roadmap: 'crisp-dm', roadmapVersion: FILE.version } });
     expect(recipe.basedOn).not.toHaveProperty('catalogRef');

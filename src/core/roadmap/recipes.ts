@@ -2,6 +2,7 @@ import { recipeSchema, sequenceSchema, type Recipe } from '@dsl/schema/extension
 import type { FitnessProfile } from '@dsl/validate/fitness';
 import type { MethodInfo, SequenceStep, SequenceTask } from '@dsl/validate/sequence';
 import { explainFinding, readableFinding, type ProblemReason } from '@dsl/validate/sequence-problems';
+import { slug, unique } from './edit.ts';
 import type { RoadmapFile } from './schema.ts';
 import type { Taxonomy } from './taxonomy.ts';
 
@@ -39,6 +40,23 @@ export function recipeIdProblem(id: string, taken: readonly string[]): string | 
   return taken.includes(id) ? '이미 있는 id입니다.' : null;
 }
 
+/**
+ * 새 레시피의 id 제안(8.1의 recipe-{데이터}-{목표}, 32-1). 복제한 레시피가 있으면 그 이름에 번호를 붙이고, 없으면 영문 제목이나
+ * 맞힐 변수의 이름으로 짓습니다. 지을 말이 없으면 null이라 관리자가 적습니다. 공개한 id는 바꾸지 않으므로 늘 고칠 수 있게 보입니다.
+ */
+export function suggestRecipeId(from: { readonly origin?: string | undefined; readonly title?: string | undefined; readonly target?: string | undefined }, taken: readonly string[]): string | null {
+  const { origin } = from;
+  if (origin && !recipeIdProblem(origin, [])) {
+    const stem = origin.replace(/-\d{1,2}$/, '');
+    const base = recipeIdProblem(stem, []) ? origin : stem;
+    return unique(base, new Set([...taken, base]));
+  }
+  // 한글이 섞인 제목은 영문만 남기면 뜻이 사라집니다("이탈 실험 A" → "a").
+  const word = (text: string | undefined) => (text && !/[^\x20-\x7e]/.test(text) ? slug(text) : null);
+  const name = word(from.title) ?? word(from.target);
+  return name ? unique(`recipe-${name.replace(/^recipe-/, '')}`, new Set(taken)) : null;
+}
+
 const stepOf = (task: string, index: number): SequenceStep => ({ key: `s${index + 1}`, task, choices: {} });
 
 /** 필수 작업을 순서대로 담은 새 레시피. 선택 작업은 "뺀 작업"에서 넣습니다. */
@@ -61,7 +79,7 @@ export function copyRecipe(recipe: Recipe, id: string, title: string): Recipe {
 }
 
 /** 작업자의 시퀀스 파일(또는 레시피 파일)을 레시피로(10.1). 모양이 틀리면(Q-1) 거부하고, 나머지 문제는 만든 뒤 보입니다(12.5). */
-export function readSequenceFile(text: string): { readonly source: Recipe; readonly title: string } | { readonly problem: string } {
+export function readSequenceFile(text: string): { readonly source: Recipe; readonly title: string; /** 복제한 레시피의 id(적혀 있으면) */ readonly origin: string | undefined } | { readonly problem: string } {
   let data: unknown;
   try {
     data = JSON.parse(text);
@@ -78,7 +96,7 @@ export function readSequenceFile(text: string): { readonly source: Recipe; reado
   // 작업자가 만든 때와 카탈로그 커밋은 레시피에 남기지 않습니다(정본의 기록은 커밋이 맡음).
   const { createdAt: _created, updatedAt: _updated, basedOn, ...rest } = parsed.data;
   const source: Recipe = { ...rest, kind: 'dsl.recipe', id: 'recipe-new', basedOn: { roadmap: basedOn.roadmap, roadmapVersion: basedOn.roadmapVersion } };
-  return { source, title: parsed.data.title };
+  return { source, title: parsed.data.title, origin: parsed.data.kind === 'dsl.recipe' ? parsed.data.id : basedOn.recipe };
 }
 
 /** 가져온 레시피를 지금 로드맵에 맞춥니다: 판, 이름이 바뀐 방법(former_ids, Q-11) */

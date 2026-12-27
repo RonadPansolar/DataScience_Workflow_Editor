@@ -11,7 +11,7 @@ import type { RoadmapProblem } from '../../core/roadmap/checks.ts';
 import type { RoadmapFile } from '../../core/roadmap/schema.ts';
 import {
   addBack, adviceFor, applyRecipeChange, backTasks, combinationCount, duplicateOption, explainProblem, fitnessOf, fitnessStates, methodsFor, missingTasks, moveProblem, moveStep, paramFromText, parseRecipe, readSequenceFile, recipeIdProblem, removeOption, removeStep, restoreTask,
-  setMode, setNote, setOmitReason, setParam, toggleMethod, unfilledSlots, type MethodInfo, type ProblemReason, type RecipeChange, type RecipeOption, type RecipeSave, type RecipeStep, type RecipeTask,
+  setMode, setNote, setOmitReason, setParam, suggestRecipeId, toggleMethod, unfilledSlots, type MethodInfo, type ProblemReason, type RecipeChange, type RecipeOption, type RecipeSave, type RecipeStep, type RecipeTask,
 } from '../../core/roadmap/recipes.ts';
 import { SLOT_MODE_LABEL } from '../../core/roadmap/slots.ts';
 import { EXAMPLE_PROFILES, vocabLabel, type ExampleProfile } from '../../core/roadmap/taxonomy.ts';
@@ -92,10 +92,20 @@ export type RecipeDialogKind = { readonly kind: 'new' } | { readonly kind: 'copy
 
 export function RecipeDialog({ kind, taken, onConfirm, onCancel }: { kind: RecipeDialogKind; taken: readonly string[]; onConfirm: (input: NewRecipe) => void; onCancel: () => void }) {
   const [title, setTitle] = useState(kind.kind === 'copy' ? `${kind.recipe.title} 사본` : '');
-  const [id, setId] = useState(kind.kind === 'copy' ? `${kind.recipe.id}-copy` : 'recipe-');
+  /** 관리자가 직접 적은 id. 적기 전에는 제안을 보입니다. */
+  const [typed, setTyped] = useState<string | null>(null);
   const [profile, setProfile] = useState(EXAMPLE_PROFILES[0]!.id);
-  const [file, setFile] = useState<{ readonly name: string; readonly source: Recipe } | null>(null);
+  const [file, setFile] = useState<{ readonly name: string; readonly source: Recipe; readonly origin: string | undefined } | null>(null);
   const [wrong, setWrong] = useState<string | null>(null);
+  const suggested =
+    kind.kind === 'copy'
+      ? suggestRecipeId({ origin: kind.recipe.id }, taken)
+      : kind.kind === 'new'
+        ? suggestRecipeId({ title }, taken)
+        : file
+          ? suggestRecipeId({ origin: file.origin, title, target: file.source.dataProfile.target.name }, taken)
+          : null;
+  const id = typed ?? suggested ?? 'recipe-';
   const reason = (kind.kind === 'import' && !file ? '시퀀스 파일을 고르세요.' : null) ?? (title.trim() ? null : '제목을 적으세요.') ?? recipeIdProblem(id === 'recipe-' ? '' : id, taken);
   const confirm = () => {
     const base = { id, title: title.trim() };
@@ -121,7 +131,7 @@ export function RecipeDialog({ kind, taken, onConfirm, onCancel }: { kind: Recip
                   return;
                 }
                 setWrong(null);
-                setFile({ name: picked.name, source: opened.source });
+                setFile({ name: picked.name, source: opened.source, origin: opened.origin });
                 if (!title.trim()) setTitle(opened.title);
               })
             }
@@ -135,8 +145,8 @@ export function RecipeDialog({ kind, taken, onConfirm, onCancel }: { kind: Recip
         <input className="input" value={title} maxLength={80} onChange={(event) => setTitle(event.target.value)} data-testid="recipe-title" />
       </label>
       <label className="grid gap-1">
-        <span>id — recipe-데이터-목표. 만든 뒤에는 바꾸지 않습니다</span>
-        <input className="input" value={id} autoCapitalize="off" spellCheck={false} onChange={(event) => setId(tidyInput(event.target, tidyId))} data-testid="recipe-id" />
+        <span>id — recipe-데이터-목표. {suggested && typed === null ? '제안한 이름입니다. 고칠 수 있지만 ' : ''}만든 뒤에는 바꾸지 않습니다</span>
+        <input className="input" value={id} autoCapitalize="off" spellCheck={false} onChange={(event) => setTyped(tidyInput(event.target, tidyId))} data-testid="recipe-id" />
       </label>
       {kind.kind === 'new' ? (
         <label className="grid gap-1">

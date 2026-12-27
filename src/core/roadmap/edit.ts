@@ -18,7 +18,7 @@ function ids(file: RoadmapFile): Set<string> {
   return new Set([...file.nodes.map((node) => node.id), ...file.edges.map((edge) => edge.id)]);
 }
 
-function unique(base: string, taken: ReadonlySet<string>): string {
+export function unique(base: string, taken: ReadonlySet<string>): string {
   if (!taken.has(base)) return base;
   for (let k = 2; ; k++) if (!taken.has(`${base}-${k}`)) return `${base}-${k}`;
 }
