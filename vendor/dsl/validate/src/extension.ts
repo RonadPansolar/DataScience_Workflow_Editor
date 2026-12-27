@@ -26,6 +26,9 @@ import {
   type VocabValue,
 } from '@dsl/schema/extension';
 import { initialConditions, methodFitness } from './fitness.ts';
+import { combinationCount, mayFollow, type SequenceTask } from './sequence.ts';
+
+export { combinationCount } from './sequence.ts';
 
 export const METHODS_DIR = 'content/kb/methods';
 export const VOCAB_FILE = 'content/roadmap/vocab.json';
@@ -235,15 +238,6 @@ export function publishGaps(page: ExtensionPage, contexts: readonly VocabValue[]
     if (s.impl && body.notebookCells === 0) gaps.push('노트북 셀 1개 이상(impl이 있는 방법)');
   }
   return gaps;
-}
-
-/** 조합 수(10.2): variants로 고른 수의 곱(또는 고른 조합 수) × 시드 수. set은 늘리지 않습니다. */
-export function combinationCount(recipe: Pick<Recipe, 'steps' | 'comparison'>): number {
-  const { strategy, combinations, seeds } = recipe.comparison;
-  if (strategy === 'selected') return (combinations?.length ?? 0) * seeds.length;
-  let n = seeds.length;
-  for (const step of recipe.steps) for (const c of Object.values(step.choices)) if (c.mode === 'variants') n *= Math.max(1, c.options.length);
-  return n;
 }
 
 /** 확장 전체를 검사하고 카탈로그 색인을 만듭니다. 로드맵 파일이 스키마를 통과하지 못했으면(N-1, S-1) 부르지 않습니다. */
@@ -531,26 +525,12 @@ export function checkExtension(input: ExtensionInput): { findings: ExtensionFind
     });
 
     // 되돌아가기: 로드맵에 그 방향의 feedback이나 branch가 있어야 합니다. 같은 단계 안에서 처음 하는 작업의 차례 바꾸기는 됩니다.
+    const order: SequenceTask[] = tasks.map((t) => ({ id: t.id, title: t.id, phase: t.parent, phaseIndex: place.get(t.id)!.phase, order: place.get(t.id)!.order, optional: !!t.optional, slots: t.slots ?? [] }));
     const seen = new Set<string>();
     recipe.steps.forEach((step, i) => {
       const prev = recipe.steps[i - 1];
-      const to = place.get(step.task);
-      const from = prev && place.get(prev.task);
-      if (from && to) {
-        const back = to.phase < from.phase || (to.phase === from.phase && seen.has(step.task));
-        const lands = (id: string) => {
-          const node = roadmap.nodes.find((x) => x.id === id);
-          if (node?.type === 'phase') return phaseOfNode.get(id) === to.phase;
-          return node?.type === 'task' && place.get(id)!.phase === to.phase && place.get(id)!.order <= to.order;
-        };
-        const leaves = (id: string) => {
-          const node = roadmap.nodes.find((x) => x.id === id);
-          if (id === prev.task) return true;
-          return node?.type === 'phase' ? phaseOfNode.get(id) === from.phase : node?.type === 'decision' && phaseOfNode.get(node.parent) === from.phase;
-        };
-        if (back && !roadmap.edges.some((e) => e.type !== 'sequence' && leaves(e.from) && lands(e.to))) {
-          err('Q-7', file, `단계 ${prev.key}(${prev.task})에서 ${step.key}(${step.task})로 되돌아가는 길이 로드맵에 없습니다`, at);
-        }
+      if (prev && !mayFollow(roadmap, order, prev.task, step.task, seen)) {
+        err('Q-7', file, `단계 ${prev.key}(${prev.task})에서 ${step.key}(${step.task})로 되돌아가는 길이 로드맵에 없습니다`, at);
       }
       seen.add(step.task);
     });

@@ -224,7 +224,7 @@ export function prepareRoadmapExport(input: RoadmapPrepareInput): RoadmapPrepare
     summary: input.summary,
     roadmapEditor: ROADMAP_EDITOR_VERSION,
     converter: input.converter,
-    otherFiles: input.drafts.filter((draft) => isExtensionPath(draft.path)).map((draft) => draft.path.split('/').pop()!),
+    otherFiles: input.drafts.filter((draft) => isExtensionPath(draft.path)).map((draft) => `${draft.kind === 'delete' ? 'remove' : draft.isNew ? 'add' : 'update'} ${draft.path.split('/').pop()!}`),
   });
   return {
     drafts,

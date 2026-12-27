@@ -155,13 +155,14 @@ export function roadmapCommitMessage(input: {
   readonly summary: string;
   readonly roadmapEditor: string;
   readonly converter: string | null;
+  /** 어휘·레시피 파일의 동작과 이름. 예: `add recipe-churn-baseline.json` */
   readonly otherFiles?: readonly string[];
 }): string {
   const prefix = input.version === null ? 'roadmap:' : `roadmap: v${input.version}`;
   const entries = [
     ...input.changes.map((change) => `${COMMIT_VERB[change.action]} ${change.id}`),
     ...input.reordered.map((phase) => `reorder ${phase}`),
-    ...(input.otherFiles ?? []).map((path) => `update ${path}`),
+    ...(input.otherFiles ?? []),
   ];
   const head = entries.length === 1 ? `${prefix} ${entries[0]}` : `${prefix} ${input.summary}`;
   const lines = [head];

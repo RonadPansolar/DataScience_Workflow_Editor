@@ -13,7 +13,9 @@
     "./roadmap-edit-format": "./src/roadmap-edit-format.ts",
     "./roadmap-edit": "./src/roadmap-edit.ts",
     "./roadmap-edit-json": "./src/roadmap-edit-json.ts",
-    "./extension": "./src/extension.ts"
+    "./extension": "./src/extension.ts",
+    "./slot-range": "./src/slot-range.ts",
+    "./sequence-json": "./src/sequence-json.ts"
   },
   "dependencies": {
     "zod": "^4.6.7"

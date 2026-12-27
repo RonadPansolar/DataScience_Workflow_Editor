@@ -71,3 +71,13 @@ export function methodFitness(method: FitnessMethod, profile: FitnessProfile, st
   const badge: FitnessBadge = wrongTarget || unsupported.length ? 'unfit' : Object.keys(prep).length || missing.length ? 'prep' : 'fit';
   return { badge, ...(wrongTarget ? { target: wrongTarget } : {}), unsupported, prep, missing };
 }
+
+/** 적합성의 까닭을 화면의 문장으로. label은 어휘의 이름, familyTitle은 방법군의 제목을 돌려줍니다. */
+export function fitnessReasons(fit: Fitness, label: (group: 'target_kinds' | 'var_types' | 'data_conditions', key: string) => string, familyTitle: (id: string) => string): string[] {
+  return [
+    ...(fit.target ? [`맞힐 값이 "${label('target_kinds', fit.target)}"이면 쓰지 않음`] : []),
+    ...(fit.unsupported.length ? [`${fit.unsupported.map((type) => label('var_types', type)).join(', ')} 변수를 받지 않음`] : []),
+    ...Object.entries(fit.prep).map(([type, family]) => `${label('var_types', type)} 변수는 "${familyTitle(family)}" 먼저`),
+    ...(fit.missing.length ? [`먼저 채울 조건: ${fit.missing.map((key) => label('data_conditions', key)).join(', ')}`] : []),
+  ];
+}

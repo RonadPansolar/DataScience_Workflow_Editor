@@ -1,7 +1,7 @@
 import { ArrowLeft, Check, CircleAlert, Plus, TriangleAlert, Upload } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { slotRange, type MethodParam, type ParamValue, type Recipe, type RoadmapSlot, type Vocab } from '@dsl/schema/extension';
-import type { FitnessState } from '@dsl/validate/fitness';
+import { fitnessReasons, type FitnessState } from '@dsl/validate/fitness';
 import { FileDrop } from '../../components/FileDrop.tsx';
 import { FormDialog } from '../../components/FormDialog.tsx';
 import { MoreMenu } from '../../components/MoreMenu.tsx';
@@ -366,6 +366,8 @@ function ParamField({ param, value, onChange }: { param: MethodParam; value: Par
 
 function OptionCard({ option, index, step, slot, method, recipe, vocab, repeated, canRepeat, onEdit }: { option: RecipeOption; index: number; step: RecipeStep; slot: RoadmapSlot; method: MethodInfo | undefined; recipe: Recipe; vocab: Vocab; repeated: boolean; canRepeat: boolean; onEdit: RecipeEdit }) {
   const params = (Array.isArray(method?.data.params) ? method.data.params : []) as MethodParam[];
+  // 고칠 값이 없으면 같은 것을 두 번 견주게 되므로 단추를 두지 않습니다.
+  const canCompare = canRepeat && params.length > 0;
   const now = option.params ?? {};
   const title = method?.title ?? option.method;
   const advice = adviceFor(params, recipe.contexts, now);
@@ -395,9 +397,9 @@ function OptionCard({ option, index, step, slot, method, recipe, vocab, repeated
           ))}
         </ul>
       ) : null}
-      {canRepeat || repeated ? (
+      {canCompare || repeated ? (
         <div className="mt-2 flex gap-1.5">
-          {canRepeat ? (
+          {canCompare ? (
             <button type="button" className="ps-button ps-button-sm" onClick={() => onEdit(`${title}을(를) 다른 값으로 하나 더`, (current) => duplicateOption(current, step.key, slot.id, index))}>
               <Plus className="size-3.5" aria-hidden="true" /> 다른 값으로 하나 더 견주기
             </button>
@@ -424,12 +426,7 @@ function SlotPicker({ step, slot, recipe, methods, state, vocab, familyTitle, on
   const range = min === max ? `${min}개` : min === 0 ? `${max}개까지` : `${min}~${max}개`;
   const label = (method: MethodInfo) => {
     const fit = fitnessOf(recipe, method, state);
-    const why = [
-      ...(fit.target ? [`${vocabLabel(vocab, 'target_kinds', fit.target)}을(를) 맞히지 못함`] : []),
-      ...(fit.unsupported.length ? [`${fit.unsupported.map((type) => vocabLabel(vocab, 'var_types', type)).join(', ')} 변수를 받지 않음`] : []),
-      ...Object.entries(fit.prep).map(([type, family]) => `${vocabLabel(vocab, 'var_types', type)} 변수는 "${familyTitle(family)}" 먼저`),
-      ...(fit.missing.length ? [`먼저 채울 조건: ${fit.missing.map((key) => vocabLabel(vocab, 'data_conditions', key)).join(', ')}`] : []),
-    ];
+    const why = fitnessReasons(fit, (group, key) => vocabLabel(vocab, group, key), familyTitle);
     return { fit, why };
   };
   return (
