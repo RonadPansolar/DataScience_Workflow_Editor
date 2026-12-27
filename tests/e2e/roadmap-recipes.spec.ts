@@ -248,6 +248,61 @@ test('"고칠 것"에 커서를 올리면 바로 아래에 까닭과 할 일이 
   await expect(state).toHaveCount(0);
 });
 
+test('"더 보기"의 목록은 스크롤하지 않아도 모두 보이고 눌린다', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await loadRoadmapLibrary(page, [...extensionFiles(), ...methodFiles(), slottedRoadmap()]);
+  await createBundle(page);
+  await page.goto('./#/roadmap');
+  await page.getByRole('group', { name: '화면', exact: true }).getByRole('button', { name: '레시피' }).click();
+  const list = page.getByTestId('recipes');
+  await list.getByRole('button', { name: '레시피 만들기' }).click();
+  const dialog = page.getByTestId('recipe-dialog');
+  await dialog.getByTestId('recipe-title').fill('고객 이탈 예측 기본 실험');
+  await dialog.getByTestId('recipe-id').fill('recipe-churn-test');
+  await dialog.getByRole('button', { name: '레시피 만들기' }).click();
+  const composer = page.getByTestId('recipe-composer');
+  await expect(composer).toBeVisible();
+
+  /** 열린 목록의 단추가 모두 창 안에 있고, 그 자리를 눌렀을 때 다른 것에 가리지 않는지 봅니다. */
+  const hidden = () =>
+    page.locator('.more-panel').evaluate((panel) =>
+      [...panel.querySelectorAll('button')].filter((button) => {
+        const box = button.getBoundingClientRect();
+        return [box.top + 2, box.bottom - 2].some((y) => !button.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+      }).map((button) => button.textContent),
+    );
+
+  // 목록에 레시피가 하나뿐일 때: 표에 스크롤이 생기지 않고 단추 바로 아래에 보입니다.
+  await composer.getByRole('button', { name: '목록' }).click();
+  const more = list.getByRole('button', { name: '더 보기' });
+  await more.click();
+  await expect(page.locator('.more-panel').getByRole('button')).toHaveCount(2);
+  expect(await hidden()).toEqual([]);
+  const wrap = list.getByRole('region', { name: '레시피 표' });
+  expect(await wrap.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(0);
+  const [button, panel] = [(await more.boundingBox())!, (await page.locator('.more-panel').boundingBox())!];
+  expect(Math.abs(panel.y - (button.y + button.height) - 4)).toBeLessThan(2);
+  await expectNoAxeViolations(page);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.more-panel')).toHaveCount(0);
+  await expect(more).toBeFocused();
+
+  // 단추가 창 아래쪽에 있으면 위로 펼칩니다. 스크롤하면 단추를 따라가고, 단추가 보이지 않게 되면 닫힙니다.
+  await list.getByRole('button', { name: '고객 이탈 예측 기본 실험', exact: true }).click();
+  await page.setViewportSize({ width: 1440, height: 560 });
+  const last = composer.getByRole('button', { name: '순서·메모' }).last();
+  await last.scrollIntoViewIfNeeded();
+  await last.click();
+  await expect(page.locator('.more-panel').getByRole('button')).toHaveCount(5);
+  expect(await hidden()).toEqual([]);
+  await composer.evaluate((element) => {
+    let box: Element | null = element;
+    while (box && !(box.scrollTop > 0)) box = box.parentElement;
+    (box ?? element).scrollTop = 0;
+  });
+  await expect(page.locator('.more-panel')).toHaveCount(0);
+});
+
 test('편집 묶음이 없으면 레시피를 볼 수만 있다', async ({ page }) => {
   const recipe = readFileSync(new URL('../../samples/extension/content/roadmap/recipes/recipe-churn-baseline.json', import.meta.url));
   await loadRoadmapLibrary(page, [...extensionFiles(), ...methodFiles(), slottedRoadmap(), ['content/roadmap/recipes/recipe-churn-baseline.json', new Uint8Array(recipe)]]);
