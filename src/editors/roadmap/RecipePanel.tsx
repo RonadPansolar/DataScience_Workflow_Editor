@@ -3,9 +3,10 @@ import { COMBINATION_LIMITS, type Recipe } from '@dsl/schema/extension';
 import type { TaxonomyWorkspace } from '../../app/taxonomy-actions.ts';
 import { useDraftsArrived } from '../../app/workspace.ts';
 import type { RoadmapProblem } from '../../core/roadmap/checks.ts';
-import { allCombos, applyRecipeChange, combinationCount, comboAxes, executionPlan, parseSeeds, readableProblem, sameCombo, setMetric, setSeeds, setStrategy, toggleCombo, type MethodInfo, type PlanItem, type RecipeOption, type RecipeSave, type RecipeTask } from '../../core/roadmap/recipes.ts';
+import { allCombos, applyRecipeChange, combinationCount, comboAxes, executionPlan, explainProblem, parseSeeds, sameCombo, setMetric, setSeeds, setStrategy, toggleCombo, type MethodInfo, type PlanItem, type RecipeOption, type RecipeSave, type RecipeTask } from '../../core/roadmap/recipes.ts';
 import { TextField } from './PropsEditor.tsx';
 import { usePendingEdits } from './pending-edits.ts';
+import { ReasonLines } from './RecipeView.tsx';
 
 // 레시피 요약(정책안 10.4, 14.5): 견줄 조합의 수, 실행할 차례, 이 레시피의 문제. 작성 화면의 오른쪽 패널에 보입니다.
 
@@ -17,7 +18,7 @@ function optionName(option: RecipeOption, methods: ReadonlyMap<string, MethodInf
   return `${methods.get(option.method)?.title ?? option.method}${params.length ? ` (${params.map(([name, value]) => `${name} = ${String(value)}`).join(', ')})` : ''}`;
 }
 
-export function RecipePanel({ recipe: stored, tasks, methods, data, problems, editReason, onSave }: { recipe: Recipe; tasks: readonly RecipeTask[]; methods: ReadonlyMap<string, MethodInfo>; data: TaxonomyWorkspace; problems: readonly RoadmapProblem[]; editReason: string | null; onSave: RecipeSave }) {
+export function RecipePanel({ recipe: stored, tasks, methods, data, problems, titleOf, editReason, onSave }: { recipe: Recipe; tasks: readonly RecipeTask[]; methods: ReadonlyMap<string, MethodInfo>; data: TaxonomyWorkspace; problems: readonly RoadmapProblem[]; titleOf: (id: string) => string; editReason: string | null; onSave: RecipeSave }) {
   const { value: recipe, edit: onEdit } = usePendingEdits(stored, useDraftsArrived(data.bundleId, data.loadedStamp), applyRecipeChange, onSave);
   const id = useId();
   const [wrong, setWrong] = useState<string | null>(null);
@@ -159,7 +160,7 @@ export function RecipePanel({ recipe: stored, tasks, methods, data, problems, ed
             {listed.map((problem) => (
               <li key={problem.message} className={problem.level === 'error' ? 'ps-form-missing' : undefined}>
                 <span className="sr-only">{problem.level === 'error' ? '오류: ' : '경고: '}</span>
-                {readableProblem(problem.message, recipe, tasks, methods)}
+                <ReasonLines reason={explainProblem(problem, recipe, tasks, methods, titleOf)} />
               </li>
             ))}
           </ul>

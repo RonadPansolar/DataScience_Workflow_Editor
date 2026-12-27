@@ -6,7 +6,7 @@ import { buildKbIndex } from '../../src/core/kb/kb-index.ts';
 import { checkExtensionRules, writeRecipe } from '../../src/core/roadmap/extension.ts';
 import {
   adoptRecipe, addBack, adviceFor, allCombos, backTasks, combinationCount, comboAxes, duplicateOption, executionPlan, fitnessOf, fitnessStates, mayFollow, methodInfos, methodsFor, missingTasks, moveProblem, moveStep,
-  newRecipe, paramFromText, parseRecipe, parseSeeds, readableProblem, readSequenceFile, recipeIdProblem, recipePath, recipeTasks, removeOption, removeStep, restoreTask, setMetric, setMode, setNote, setParam, setStrategy, toggleCombo, toggleMethod, unfilledSlots,
+  explainProblem, newRecipe, paramFromText, parseRecipe, parseSeeds, readableProblem, readSequenceFile, recipeIdProblem, recipePath, recipeTasks, removeOption, removeStep, restoreTask, setMetric, setMode, setNote, setParam, setStrategy, toggleCombo, toggleMethod, unfilledSlots,
 } from '../../src/core/roadmap/recipes.ts';
 import { formatIssue } from '../../src/core/roadmap/rules.ts';
 import { addSlot } from '../../src/core/roadmap/slots.ts';
@@ -204,5 +204,19 @@ describe('검사 문장을 화면의 이름으로(화면 규칙 5)', () => {
     expect(shown(slotless)).toContain(`"${title}": 슬롯 "${slot.title}"에서 1개 이상 골라야 합니다`);
     const reversed = { ...RECIPE, steps: [...RECIPE.steps].reverse() };
     for (const text of [...shown(slotless), ...shown(reversed), ...shown({ ...RECIPE, omitted: [] })]) expect(text).not.toMatch(/단계 s\d|\bs\d+\(|^\[|recipes\//);
+  });
+
+  it('까닭과 함께 어디에서 무엇을 할지 알립니다', () => {
+    const slot = TASKS.find((task) => task.id === 'mo-build-model')!.slots[0]!;
+    const title = TASKS.find((task) => task.id === 'mo-build-model')!.title;
+    const explain = (recipe: Recipe, methods = METHODS) => check(recipe).map((issue) => explainProblem({ rule: issue.rule, message: formatIssue({ ...issue, fix: '고치기' }) }, recipe, TASKS, methods, () => '모델링'));
+    const empty = { ...RECIPE, steps: RECIPE.steps.map((step) => ({ ...step, choices: {} })) };
+    expect(explain(empty)).toContainEqual({ what: `"${slot.title}"에 쓸 방법을 아직 고르지 않았습니다.`, todo: `"모델링" 단계의 "${title}"에서 "${slot.title}" 아래의 방법을 1개 이상 켜세요.` });
+    // 고를 방법이 하나도 없으면 방법부터 만들게 합니다.
+    expect(explain(empty, new Map()).find((item) => item.what.includes(slot.title))!.todo).toContain('방법을 먼저 만드세요');
+    const back = explain({ ...RECIPE, steps: [...RECIPE.steps].reverse() });
+    expect(back.some((item) => item.todo?.includes('순서·메모'))).toBe(true);
+    const less = explain({ ...RECIPE, steps: RECIPE.steps.filter((step) => step.task !== 'dp-clean-data'), omitted: [] });
+    expect(less.some((item) => item.todo?.includes('뺀 작업'))).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import { recipeSchema, sequenceSchema, type Recipe } from '@dsl/schema/extension';
 import type { FitnessProfile } from '@dsl/validate/fitness';
-import type { MethodInfo, SequenceStep, SequenceTask } from '@dsl/validate/sequence';
+import { methodsFor, type MethodInfo, type SequenceStep, type SequenceTask } from '@dsl/validate/sequence';
 import type { RoadmapFile } from './schema.ts';
 import { slotKey } from './slots.ts';
 import type { Taxonomy } from './taxonomy.ts';
@@ -128,4 +128,47 @@ export function readableProblem(message: string, recipe: Recipe, tasks: readonly
     return name ? `"${name}"` : whole;
   });
   return text.replace(/\b[a-z]{2}-\d+[a-z0-9-]*\b|\btask-[a-z0-9-]+\b/g, (id) => place.get(id)?.title ?? id);
+}
+
+export interface ProblemReason {
+  /** 무엇이 문제인지 */
+  readonly what: string;
+  /** 어디에서 무엇을 하면 되는지. 정해 둔 길이 없는 문제는 null */
+  readonly todo: string | null;
+}
+
+/** 규칙마다 이 화면에서 할 일. 문장으로 갈리는 Q-2·Q-3은 아래에서 고릅니다. */
+const TODO: Readonly<Record<string, string>> = {
+  'Q-4': '"기본 정보와 데이터"의 값이 맞는지 보고, 맞으면 이 방법을 끄고 다른 방법을 고르세요.',
+  'Q-5': '오른쪽 "견줄 조합"에서 시드를 줄이거나 "골라서 견주기"로 조합을 줄이세요.',
+  'Q-6': '오른쪽 "견줄 조합"에서 시드를 줄이거나 "골라서 견주기"로 조합을 줄이세요.',
+  'Q-7': '그 작업의 "순서·메모"에서 자리를 바꾸거나 빼세요.',
+  'Q-8': '맨 아래 "뺀 작업"에서 까닭을 적거나 "넣기"를 누르세요.',
+  'Q-10': '이 방법을 끄고 다른 방법을 고르세요.',
+};
+
+/** 문제의 까닭과 할 일(제목 옆 "고칠 것 N"의 상자, 오른쪽 "이 레시피의 문제") */
+export function explainProblem(
+  problem: { readonly message: string; readonly rule?: string | undefined },
+  recipe: Recipe,
+  tasks: readonly SequenceTask[],
+  methods: ReadonlyMap<string, MethodInfo>,
+  phaseTitle: (id: string) => string,
+): ProblemReason {
+  const what = readableProblem(problem.message, recipe, tasks, methods);
+  const task = tasks.find((item) => item.id === recipe.steps.find((step) => step.key === /단계 (s\d+)/.exec(problem.message)?.[1])?.task);
+  const place = task ? `"${phaseTitle(task.phase)}" 단계의 "${task.title}"에서` : '';
+  const empty = /슬롯 "[a-z0-9-]+\.([a-z0-9-]+)"에서 (\d+)개 이상 골라야/.exec(problem.message);
+  const slot = task?.slots.find((item) => item.id === empty?.[1]);
+  if (task && slot) {
+    return {
+      what: `"${slot.title}"에 쓸 방법을 아직 고르지 않았습니다.`,
+      todo: methodsFor(slot, methods).length
+        ? `${place} "${slot.title}" 아래의 방법을 ${empty![2]}개 이상 켜세요.`
+        : `이 자리에 고를 방법이 아직 없습니다. 캔버스 화면의 "분류 체계"에서 방법을 먼저 만드세요.`,
+    };
+  }
+  if (problem.rule === 'Q-2' && problem.message.includes('공개 상태가 아닙니다')) return { what, todo: `${place} 공개한 방법으로 바꾸거나, 이 방법을 먼저 공개하세요.`.trim() };
+  if (problem.rule === 'Q-3' && task) return { what, todo: `${place} 방법을 켜거나 꺼서 수를 맞추세요.` };
+  return { what, todo: TODO[problem.rule ?? ''] ?? null };
 }
