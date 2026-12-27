@@ -24,7 +24,10 @@ if (browsers.has('chromium')) {
   projects.push({ name: 'chromium-offline', use: { ...chromeUse, serviceWorkers: 'allow' }, testMatch: /offline\.spec\.ts/ });
 }
 if (browsers.has('firefox')) {
-  projects.push({ name: 'firefox', use: { ...devices['Desktop Firefox'], serviceWorkers: 'block' }, testIgnore: /offline\.spec\.ts/ });
+  // 시험용 Firefox는 커서를 0.5초 멈추면 페이지가 아니라 브라우저 자체의 툴팁을 띄우며, 페이지에 "커서가 창을 떠남"을 알릴 때가 있습니다.
+  // 그러면 편집기의 툴팁(같은 0.5초)이 뜨기 직전에 닫힙니다. 실제 Firefox에서는 생기지 않아 시험에서만 브라우저 툴팁을 끕니다.
+  const firefoxUserPrefs = { 'browser.chrome.toolbar_tips': false, 'ui.tooltip.delay_ms': 600_000 };
+  projects.push({ name: 'firefox', use: { ...devices['Desktop Firefox'], serviceWorkers: 'block', launchOptions: { firefoxUserPrefs } }, testIgnore: /offline\.spec\.ts/ });
 }
 if (browsers.has('webkit')) {
   projects.push({ name: 'webkit', use: { ...devices['Desktop Safari'], serviceWorkers: 'block' }, testIgnore: /offline\.spec\.ts/ });
