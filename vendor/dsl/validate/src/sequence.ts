@@ -501,3 +501,47 @@ export function unfilledSlots(recipe: SequenceBody, tasks: readonly SequenceTask
   const place = byTask(tasks);
   return recipe.steps.flatMap((step) => (place.get(step.task)?.slots ?? []).filter((slot) => slotRange(slot).min > 0 && !step.choices[slot.id]?.options.length).map((slot) => `${step.key}.${slot.id}`));
 }
+
+/* ---------------- 시퀀스 만들기와 맞추기(10.5) ---------------- */
+
+/** 필수 작업을 순서대로 담은 새 단계. 선택 작업은 "뺀 작업"에서 넣습니다. */
+export const startSteps = (tasks: readonly SequenceTask[]): SequenceBody['steps'] => tasks.filter((task) => !task.optional).map((task, index) => ({ key: `s${index + 1}`, task: task.id, choices: {} }));
+
+const ULID = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+/** 시퀀스 id: seq- 뒤에 ULID(만든 때 10자 + 무작위 16자). random은 0~255의 수 16개 */
+export function sequenceId(now: number, random: ArrayLike<number>): string {
+  let time = '';
+  for (let rest = now, i = 0; i < 10; i += 1, rest = Math.floor(rest / 32)) time = ULID[rest % 32]! + time;
+  return `seq-${time}${Array.from({ length: 16 }, (_, i) => ULID[(random[i] ?? 0) % 32]).join('')}`;
+}
+
+export interface Refreshed<T> {
+  readonly body: T;
+  /** 이름이 바뀌어 새 id로 바꾼 방법 */
+  readonly renamed: readonly { readonly from: string; readonly to: string }[];
+}
+
+/**
+ * 저장해 둔 것을 지금 라이브러리에 맞춥니다(10.5): 이름이 바뀐 방법(former_ids)은 새 id로 바꾸고, 기준 판을 지금 판으로 적습니다.
+ * 폐기되거나 사라진 방법과 작업은 그대로 두고 검사가 알립니다. 바뀐 것이 없으면 받은 것을 그대로 돌려줍니다.
+ */
+export function refreshSequence<T extends SequenceBody & Pick<Recipe, 'basedOn'>>(body: T, roadmapVersion: number, former: ReadonlyMap<string, string>): Refreshed<T> {
+  const renamed = new Map<string, string>();
+  const nameOf = (id: string) => {
+    const to = former.get(id);
+    if (!to) return id;
+    renamed.set(id, to);
+    return to;
+  };
+  const steps = body.steps.map((step) => ({
+    ...step,
+    choices: Object.fromEntries(Object.entries(step.choices).map(([slot, choice]) => [slot, { ...choice, options: choice.options.map((option) => ({ ...option, method: nameOf(option.method) })) }])),
+  }));
+  const metric = body.comparison.primaryMetric ? nameOf(body.comparison.primaryMetric) : undefined;
+  if (renamed.size === 0 && body.basedOn.roadmapVersion === roadmapVersion) return { body, renamed: [] };
+  return {
+    body: { ...body, basedOn: { ...body.basedOn, roadmapVersion }, steps, comparison: metric ? { ...body.comparison, primaryMetric: metric } : body.comparison },
+    renamed: [...renamed].map(([from, to]) => ({ from, to })),
+  };
+}

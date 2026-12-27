@@ -306,3 +306,21 @@ test('편집 묶음이 없으면 레시피를 볼 수만 있다', async ({ page 
   await expectClearControls(page, '레시피(읽기)');
   await expectNoAxeViolations(page);
 });
+
+test('편집 묶음이 없으면 "더 보기"의 복제·지우기가 흐리게 보이고 눌리지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const recipe = readFileSync('samples/extension/content/roadmap/recipes/recipe-churn-baseline.json');
+  await loadRoadmapLibrary(page, [...extensionFiles(), ...methodFiles(), slottedRoadmap(), ['content/roadmap/recipes/recipe-churn-baseline.json', new Uint8Array(recipe)]]);
+  await page.goto('./#/roadmap');
+  await page.getByRole('group', { name: '화면', exact: true }).getByRole('button', { name: '레시피' }).click();
+  const list = page.getByTestId('recipes');
+  await list.getByRole('button', { name: '더 보기' }).click();
+  const items = page.locator('.more-panel').getByRole('button');
+  await expect(items).toHaveCount(2);
+  for (const item of await items.all()) {
+    await expect(item).toBeDisabled();
+    await expect(item).toHaveCSS('opacity', '0.5');
+  }
+  await expectClearControls(page, '읽기 전용 레시피의 더 보기');
+  await expectNoAxeViolations(page);
+});

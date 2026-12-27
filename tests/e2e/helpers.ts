@@ -128,6 +128,12 @@ export async function expectClearControls(page: Page, where: string): Promise<vo
       const name = `${element.tagName.toLowerCase()} "${(element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 30)}"`;
       const off = element.matches(':disabled, [aria-disabled="true"]');
       if (off ? style.cursor !== 'not-allowed' : !/pointer|grab|resize|crosshair/.test(style.cursor)) out.push(`${name}: 커서 ${style.cursor}`);
+      // 지금 쓸 수 없는 단추는 흐리게(읽기 전용 폼의 칸은 값을 읽어야 하므로 보지 않음): 투명도를 낮추거나 둘레의 글과 다른 색으로 그립니다.
+      if (off && element.matches('button, [role="button"], [role="menuitem"]')) {
+        let opacity = 1;
+        for (let up: HTMLElement | null = element; up; up = up.parentElement) opacity *= Number(getComputedStyle(up).opacity);
+        if (opacity === 1 && element.parentElement && style.color === getComputedStyle(element.parentElement).color) out.push(`${name}: 쓸 수 없는데 흐리지 않음`);
+      }
       // 밑줄만 있는 단추는 다른 자리로 가는 것에만 씁니다. 표 안의 아이콘 달린 단추는 무엇을 바꾸는 일이므로 테두리가 있어야 합니다.
       if (element.matches('table button') && element.querySelector('svg') && style.borderTopStyle === 'none') out.push(`${name}: 테두리 없음`);
     }
