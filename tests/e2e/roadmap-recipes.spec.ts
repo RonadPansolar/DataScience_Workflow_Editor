@@ -97,6 +97,7 @@ test('레시피를 만들어 방법을 고르고, 조합을 정하고, 반영 zi
   await composer.getByRole('button', { name: '목록' }).click();
   await list.getByRole('button', { name: '더 보기' }).click();
   await list.getByRole('button', { name: /^복제/ }).click();
+  await expect(dialog.getByTestId('recipe-id')).toHaveValue('recipe-churn-test-2');
   await dialog.getByTestId('recipe-id').fill('recipe-churn-copy');
   await dialog.getByRole('button', { name: '복제하기' }).click();
   for (const name of [/^로지스틱 회귀 △/, /KNN/]) await slot.getByRole('checkbox', { name }).uncheck();
@@ -151,10 +152,15 @@ test('레시피를 만들어 방법을 고르고, 조합을 정하고, 반영 zi
   const input = dialog.getByTestId('sequence-drop').locator('input[type=file]');
   await input.setInputFiles({ name: 'wrong.json', mimeType: 'application/json', buffer: Buffer.from('{"kind":"dsl.roadmap-edit"}') });
   await expect(dialog.getByRole('alert')).toContainText('실험 시퀀스 파일');
-  const sequence = { ...recipe, kind: 'dsl.sequence', id: 'seq-01JF8K2T6Y3Q', title: '내 이탈 실험', createdAt: '2026-12-27' };
+  const sequence = { ...recipe, kind: 'dsl.sequence', id: 'seq-01JF8K2T6Y3Q', title: '내 이탈 실험', createdAt: '2026-12-27', basedOn: { roadmap: 'crisp-dm', roadmapVersion: 1, recipe: 'recipe-churn-test' } };
   await input.setInputFiles({ name: 'mine.dsl-sequence.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(sequence)) });
   await expect(dialog.getByTestId('recipe-title')).toHaveValue('내 이탈 실험');
+  // id는 복제한 레시피의 이름에 번호를 붙여 제안하고, 고칠 수 있습니다(32-1).
+  await expect(dialog.getByTestId('recipe-id')).toHaveValue('recipe-churn-test-2');
+  await expect(dialog.getByRole('button', { name: '레시피로 가져오기' })).toBeEnabled();
+  await expectNoAxeViolations(page);
   await dialog.getByTestId('recipe-id').fill('recipe-worker-churn');
+  await expect(dialog.getByTestId('recipe-id')).toHaveValue('recipe-worker-churn');
   await dialog.getByRole('button', { name: '레시피로 가져오기' }).click();
   await expect(composer.getByRole('heading', { level: 2 })).toHaveText('내 이탈 실험');
   await expect(panel.getByTestId('recipe-count')).toContainText('4번 실행');

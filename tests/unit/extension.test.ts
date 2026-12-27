@@ -186,6 +186,10 @@ describe('방법·방법군 페이지(데이터베이스 편집기)', () => {
       const twice = convertPage(reversePage(once.output, { fileId: ctx.fileId, index: library.index }).source, ctx);
       expect(twice.output).toBe(once.output);
     }
+    // 빈 목록은 "없음"이라는 뜻이라 지우지 않습니다(P-3, M-6). 랜덤 포레스트처럼 필요한 조건이 없는 방법
+    const none = KNN.text.replace('requires: [no-missing, scaled]', 'requires: []');
+    const at = contextFor(library, KNN.path, { today: '2026-12-25' });
+    expect(convertPage(reversePage(none, { fileId: at.fileId, index: library.index }).source, at).output).toContain('\nrequires: []\n');
     const ctx = contextFor(library, KNN.path, { today: '2026-12-25' });
     const output = convertPage(reversePage(KNN.text, { fileId: ctx.fileId, index: library.index }).source, ctx).output;
     expect(output).toContain('  with_prep:\n    nominal: fam-encoding\n');
