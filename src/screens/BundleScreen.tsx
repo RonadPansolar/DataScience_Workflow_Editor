@@ -592,7 +592,7 @@ function BundleDetail({ bundle, state }: { bundle: EditBundle; state: AppState }
               기준 <code>{shortSha(bundle.baseCommit)}</code> · {bundle.exportedAt ? `내보낸 때 ${formatDateTime(bundle.exportedAt)}` : `바뀐 때 ${formatDateTime(bundle.updatedAt)}`}
             </span>
           </p>
-          {state.latestMain && state.latestMain.repo === bundle.repo && bundle.baseCommit && state.latestMain.commit !== bundle.baseCommit ? (
+          {bundle.status !== 'merged' && state.latestMain && state.latestMain.repo === bundle.repo && bundle.baseCommit && state.latestMain.commit !== bundle.baseCommit ? (
             <p className="text-sm">
               <StatusChip tone="warn">새 {state.latestMain.ref} 있음</StatusChip> 최신은 <code>{shortSha(state.latestMain.commit)}</code>입니다({formatDateTime(state.latestMain.checkedAt)} 확인).
             </p>

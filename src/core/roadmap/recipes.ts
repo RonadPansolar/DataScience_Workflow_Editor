@@ -1,8 +1,8 @@
 import { recipeSchema, sequenceSchema, type Recipe } from '@dsl/schema/extension';
 import type { FitnessProfile } from '@dsl/validate/fitness';
-import { methodsFor, type MethodInfo, type SequenceStep, type SequenceTask } from '@dsl/validate/sequence';
+import type { MethodInfo, SequenceStep, SequenceTask } from '@dsl/validate/sequence';
+import { explainFinding, readableFinding, type ProblemReason } from '@dsl/validate/sequence-problems';
 import type { RoadmapFile } from './schema.ts';
-import { slotKey } from './slots.ts';
 import type { Taxonomy } from './taxonomy.ts';
 
 // 레시피(정책안 10절): 단계 순서, 작업마다 고른 방법, 견줄 조합. 고치는 계산(순서, 고르기, 조합, 적합성, 실행할 차례)은
@@ -10,6 +10,7 @@ import type { Taxonomy } from './taxonomy.ts';
 // 여기에는 편집기에만 있는 일을 둡니다: 레시피 파일 읽기와 만들기, 시퀀스 가져오기, 분류 체계 잇기, 검사 문장 다듬기.
 
 export * from '@dsl/validate/sequence';
+export type { ProblemReason } from '@dsl/validate/sequence-problems';
 export { sequenceTasks as recipeTasks, type SequenceChoice as RecipeChoice, type SequenceOption as RecipeOption, type SequenceStep as RecipeStep, type SequenceTask as RecipeTask } from '@dsl/validate/sequence';
 
 export const RECIPES_DIR = 'content/roadmap/recipes';
@@ -108,67 +109,30 @@ export function methodInfos(taxonomy: Taxonomy): Map<string, MethodInfo> {
   return infos;
 }
 
-/**
- * 검사 문장의 id를 화면의 이름으로 바꿉니다(화면 규칙 5): 단계 key → 작업 제목, 작업·방법·슬롯 id → 제목.
- * 앞의 `[규칙] 레시피 파일`은 뗍니다. 어느 문장인지는 rule로 압니다.
- */
-export function readableProblem(message: string, recipe: Recipe, tasks: readonly SequenceTask[], methods: ReadonlyMap<string, MethodInfo>): string {
-  const place = new Map(tasks.map((task) => [task.id, task]));
-  const slots = new Map(tasks.flatMap((task) => task.slots.map((slot) => [slotKey(task.id, slot.id), slot.title] as const)));
-  let text = message.replace(/^\[[A-Z]+-\d+\]\s*/, '');
-  // 뒤의 고치는 법은 뗍니다: 고칠 자리가 바로 이 화면입니다. Q-1은 " — " 뒤가 까닭입니다.
-  if (!message.startsWith('[Q-1]')) text = text.split(' — ')[0]!;
+/** 앞의 `[규칙] 레시피 파일`과 뒤의 고치는 법을 뗍니다: 고칠 자리가 바로 이 화면입니다. Q-1은 " — " 뒤가 까닭이라 남깁니다. */
+function bareMessage(message: string, recipe: Recipe): string {
+  const text = message.replace(/^\[[A-Z]+-\d+\]\s*/, '');
+  const kept = message.startsWith('[Q-1]') ? text : text.split(' — ')[0]!;
   const where = `${recipePath(recipe.id)} `;
-  if (text.startsWith(where)) text = text.slice(where.length);
-  const taskOf = new Map(recipe.steps.map((step) => [step.key, place.get(step.task)?.title ?? step.task]));
-  text = text.replace(/(뒤의 )?단계 (s\d+)(?:\([a-z0-9-]+\))?/g, (whole, later: string | undefined, key: string) => (taskOf.has(key) ? `${later ?? ''}"${taskOf.get(key)}"` : whole));
-  text = text.replace(/ (s\d+)\([a-z0-9-]+\)/g, (whole, key: string) => (taskOf.has(key) ? ` "${taskOf.get(key)}"` : whole));
-  text = text.replace(/"([a-z0-9-]+(?:\.[a-z0-9-]+)?)"/g, (whole, id: string) => {
-    const name = methods.get(id)?.title ?? slots.get(id) ?? place.get(id)?.title;
-    return name ? `"${name}"` : whole;
-  });
-  return text.replace(/\b[a-z]{2}-\d+[a-z0-9-]*\b|\btask-[a-z0-9-]+\b/g, (id) => place.get(id)?.title ?? id);
+  return kept.startsWith(where) ? kept.slice(where.length) : kept;
 }
 
-export interface ProblemReason {
-  /** 무엇이 문제인지 */
-  readonly what: string;
-  /** 어디에서 무엇을 하면 되는지. 정해 둔 길이 없는 문제는 null */
-  readonly todo: string | null;
-}
+/** 검사 문장의 id를 화면의 이름으로 바꿉니다(화면 규칙 5): 단계 key → 작업 제목, 작업·방법·슬롯 id → 제목 */
+export const readableProblem = (message: string, recipe: Recipe, tasks: readonly SequenceTask[], methods: ReadonlyMap<string, MethodInfo>): string =>
+  readableFinding(bareMessage(message, recipe), recipe, tasks, methods);
 
-/** 규칙마다 이 화면에서 할 일. 문장으로 갈리는 Q-2·Q-3은 아래에서 고릅니다. */
-const TODO: Readonly<Record<string, string>> = {
-  'Q-4': '"기본 정보와 데이터"의 값이 맞는지 보고, 맞으면 이 방법을 끄고 다른 방법을 고르세요.',
-  'Q-5': '오른쪽 "견줄 조합"에서 시드를 줄이거나 "골라서 견주기"로 조합을 줄이세요.',
-  'Q-6': '오른쪽 "견줄 조합"에서 시드를 줄이거나 "골라서 견주기"로 조합을 줄이세요.',
-  'Q-7': '그 작업의 "순서·메모"에서 자리를 바꾸거나 빼세요.',
-  'Q-8': '맨 아래 "뺀 작업"에서 까닭을 적거나 "넣기"를 누르세요.',
-  'Q-10': '이 방법을 끄고 다른 방법을 고르세요.',
-};
-
-/** 문제의 까닭과 할 일(제목 옆 "고칠 것 N"의 상자, 오른쪽 "이 레시피의 문제") */
-export function explainProblem(
+/** 문제의 까닭과 할 일(제목 옆 "고칠 것 N"의 상자, 오른쪽 "이 레시피의 문제"). 글은 사이트의 시퀀스 작성기와 같습니다. */
+export const explainProblem = (
   problem: { readonly message: string; readonly rule?: string | undefined },
   recipe: Recipe,
   tasks: readonly SequenceTask[],
   methods: ReadonlyMap<string, MethodInfo>,
   phaseTitle: (id: string) => string,
-): ProblemReason {
-  const what = readableProblem(problem.message, recipe, tasks, methods);
-  const task = tasks.find((item) => item.id === recipe.steps.find((step) => step.key === /단계 (s\d+)/.exec(problem.message)?.[1])?.task);
-  const place = task ? `"${phaseTitle(task.phase)}" 단계의 "${task.title}"에서` : '';
-  const empty = /슬롯 "[a-z0-9-]+\.([a-z0-9-]+)"에서 (\d+)개 이상 골라야/.exec(problem.message);
-  const slot = task?.slots.find((item) => item.id === empty?.[1]);
-  if (task && slot) {
-    return {
-      what: `"${slot.title}"에 쓸 방법을 아직 고르지 않았습니다.`,
-      todo: methodsFor(slot, methods).length
-        ? `${place} "${slot.title}" 아래의 방법을 ${empty![2]}개 이상 켜세요.`
-        : `이 자리에 고를 방법이 아직 없습니다. 캔버스 화면의 "분류 체계"에서 방법을 먼저 만드세요.`,
-    };
-  }
-  if (problem.rule === 'Q-2' && problem.message.includes('공개 상태가 아닙니다')) return { what, todo: `${place} 공개한 방법으로 바꾸거나, 이 방법을 먼저 공개하세요.`.trim() };
-  if (problem.rule === 'Q-3' && task) return { what, todo: `${place} 방법을 켜거나 꺼서 수를 맞추세요.` };
-  return { what, todo: TODO[problem.rule ?? ''] ?? null };
-}
+): ProblemReason =>
+  explainFinding({ rule: problem.rule ?? '', message: bareMessage(problem.message, recipe) }, recipe, {
+    tasks,
+    methods,
+    phaseTitle,
+    noMethod: '이 자리에 고를 방법이 아직 없습니다. 캔버스 화면의 "분류 체계"에서 방법을 먼저 만드세요.',
+    unpublished: '공개한 방법으로 바꾸거나, 이 방법을 먼저 공개하세요.',
+  });

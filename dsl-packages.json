@@ -1,7 +1,7 @@
 {
   "note": "라이브러리 공용 부품의 고정 사본(로드맵 편집기 정책안 24.7). vendor/dsl/은 손으로 고치지 않고 node scripts/dsl-sync.ts <커밋>으로 받습니다. pnpm check가 사본과 이 파일을 견줍니다.",
   "repo": "RonadPansolar/DataScience_Workflow_Library",
-  "commit": "bc0b4801583b0b222eb90d29149feede429bf7c3",
+  "commit": "5251cf75c6541707fe09d879f91e31433e5515e6",
   "packages": [
     "schema",
     "validate",
@@ -31,7 +31,7 @@
     "packages/schema/src/slot-range.ts": "7944fe09f75e64175c49590f3546e9e4a53b20cc",
     "packages/schema/src/slots.ts": "99af72b6312f0891b48546e69173f116c0e2ab42",
     "packages/schema/src/vocab.ts": "54bfde576b4d5aea2f95903ff28ac9d63d81f52e",
-    "packages/validate/package.json": "3e0cb7b1af1a5797defa1a3ee39bf31f98097347",
+    "packages/validate/package.json": "e42895924a8566c108aad8f07a328eb11825a5da",
     "packages/validate/src/edge-route.ts": "c528f105267c31f329a09197f247fe61cc040eb1",
     "packages/validate/src/edge-shape.ts": "02abbf1116f9d6fd0a10af2bbacc110e3cc26fa3",
     "packages/validate/src/edges.ts": "c70d085ac2c185cbdce0eeb0ecf0ecd7f2855d1e",
@@ -41,6 +41,7 @@
     "packages/validate/src/roadmap-edit-check.ts": "6d98a89fe8be00863eadda425cdbe5ee507305d9",
     "packages/validate/src/roadmap-edit.ts": "a07a19993eb7c5590a54a4f5afbbc83def3f3ad9",
     "packages/validate/src/roadmap.ts": "9cef59948b0a34de1d1501d495fe140ae0ba5a30",
-    "packages/validate/src/sequence.ts": "3724530db8a03087942c3241c5c2532be62511f9"
+    "packages/validate/src/sequence-problems.ts": "6d37ae93dc8026d2de9d0900e2667e350ecb759c",
+    "packages/validate/src/sequence.ts": "8ff45612c941305f5baad41f3c441e2dc755dcd1"
   }
 }

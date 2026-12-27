@@ -142,6 +142,10 @@
     @apply flex min-h-9 w-full items-center gap-2 rounded-md px-3 text-left text-sm whitespace-nowrap hover:bg-slate-100 dark:hover:bg-slate-800;
   }
 
+  .more-panel :is(:disabled, [aria-disabled='true']) {
+    @apply opacity-50 hover:bg-transparent dark:hover:bg-transparent;
+  }
+
   /* 접는 칸(Fold): 줄 전체를 누를 수 있고, 올리면 바탕이 바뀝니다. */
   .fold > summary {
     @apply -mx-2 flex min-h-9 list-none items-center gap-1.5 rounded-md px-2 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800;
